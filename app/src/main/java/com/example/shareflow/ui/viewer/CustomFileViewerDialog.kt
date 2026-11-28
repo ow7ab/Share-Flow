@@ -1,4 +1,4 @@
-package com.exampleshareflow.ui.viewer
+package com.example.shareflow.ui.viewer
 
 import android.content.Context
 import android.net.Uri
