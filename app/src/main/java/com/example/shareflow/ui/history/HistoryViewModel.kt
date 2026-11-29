@@ -3,14 +3,17 @@ package com.example.shareflow.ui.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shareflow.core.common.AppResult
+import com.example.shareflow.data.apps.LogicalTransferGrouper
 import com.example.shareflow.domain.model.TransferDirection
 import com.example.shareflow.domain.model.TransferRecord
 import com.example.shareflow.domain.model.TransferStatus
 import com.example.shareflow.domain.repository.TransferHistoryRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,52 +34,80 @@ data class TransferHistoryUiState(
     val sessionFileCounts: Map<String, Int> = emptyMap(),
     val totalFilteredBytes: Long = 0L,
     val distinctSessionCount: Int = 0,
+    val totalRecordCount: Int = 0,
+    val hasMore: Boolean = false,
     val localDeviceName: String = "This Device",
     val errorMessage: String? = null
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HistoryViewModel(
     private val repository: TransferHistoryRepository,
+    private val pageSize: Int = DEFAULT_PAGE_SIZE,
     private val localDeviceNameProvider: () -> String = { "This Device" }
 ) : ViewModel() {
 
+    private data class QueryParams(
+        val filter: HistoryFilter,
+        val query: String,
+        val limit: Int
+    )
+
     private val filterState = MutableStateFlow(HistoryFilter.ALL)
     private val queryState = MutableStateFlow("")
+    private val pageLimitState = MutableStateFlow(pageSize.coerceAtLeast(1))
     private val errorState = MutableStateFlow<String?>(null)
 
-    val uiState: StateFlow<TransferHistoryUiState> = combine(
-        repository.observeAllRecords(),
+    private val queryParams = combine(
         filterState,
         queryState,
-        errorState
-    ) { allRecords, filter, query, error ->
-        val trimmedQuery = query.trim()
-        val filtered = allRecords.filter { record ->
-            val matchesFilter = when (filter) {
-                HistoryFilter.ALL -> true
-                HistoryFilter.SENT -> record.direction == TransferDirection.SENT
-                HistoryFilter.RECEIVED -> record.direction == TransferDirection.RECEIVED
-                HistoryFilter.FAILED -> record.status == TransferStatus.FAILED
-                HistoryFilter.CANCELLED -> record.status == TransferStatus.CANCELLED
-            }
-            val matchesQuery = trimmedQuery.isEmpty() ||
-                record.fileName.contains(trimmedQuery, ignoreCase = true) ||
-                record.peerDeviceName.contains(trimmedQuery, ignoreCase = true) ||
-                record.sessionId.contains(trimmedQuery, ignoreCase = true)
-            matchesFilter && matchesQuery
-        }
+        pageLimitState
+    ) { filter, query, limit ->
+        QueryParams(filter = filter, query = query, limit = limit)
+    }
 
-        val sessionCounts = allRecords.groupingBy { it.sessionId }.eachCount()
+    private val pagedRecordsFlow = queryParams.flatMapLatest { params ->
+        val direction = when (params.filter) {
+            HistoryFilter.SENT -> TransferDirection.SENT
+            HistoryFilter.RECEIVED -> TransferDirection.RECEIVED
+            else -> null
+        }
+        val status = when (params.filter) {
+            HistoryFilter.FAILED -> TransferStatus.FAILED
+            HistoryFilter.CANCELLED -> TransferStatus.CANCELLED
+            else -> null
+        }
+        // Request limit + 1 via indexed SQL query to know accurately whether another page exists
+        repository.observeFilteredPage(
+            limit = params.limit + 1,
+            direction = direction,
+            status = status,
+            searchQuery = params.query
+        )
+    }
+
+    val uiState: StateFlow<TransferHistoryUiState> = combine(
+        pagedRecordsFlow,
+        repository.observeTotalCount(),
+        queryParams,
+        errorState
+    ) { fetchedRaw, totalCount, params, error ->
+        val hasMore = fetchedRaw.size > params.limit
+        val pageSlice = if (hasMore) fetchedRaw.take(params.limit) else fetchedRaw
+        val unified = LogicalTransferGrouper.unifyHistoryRecordsForDisplay(pageSlice)
+        val sessionCounts = unified.groupingBy { it.sessionId }.eachCount()
 
         TransferHistoryUiState(
             isLoading = false,
-            allRecords = allRecords,
-            records = filtered,
-            selectedFilter = filter,
-            searchQuery = query,
+            allRecords = unified,
+            records = unified,
+            selectedFilter = params.filter,
+            searchQuery = params.query,
             sessionFileCounts = sessionCounts,
-            totalFilteredBytes = filtered.sumOf { it.fileSizeBytes.coerceAtLeast(0L) },
-            distinctSessionCount = filtered.map { it.sessionId }.distinct().size,
+            totalFilteredBytes = unified.sumOf { it.fileSizeBytes.coerceAtLeast(0L) },
+            distinctSessionCount = unified.map { it.sessionId }.distinct().size,
+            totalRecordCount = totalCount,
+            hasMore = hasMore,
             localDeviceName = localDeviceNameProvider(),
             errorMessage = error
         )
@@ -87,16 +118,39 @@ class HistoryViewModel(
     )
 
     fun selectFilter(filter: HistoryFilter) {
-        filterState.value = filter
+        if (filterState.value != filter) {
+            pageLimitState.value = pageSize.coerceAtLeast(1)
+            filterState.value = filter
+        }
     }
 
     fun onSearchQueryChange(query: String) {
-        queryState.value = query
+        if (queryState.value != query) {
+            pageLimitState.value = pageSize.coerceAtLeast(1)
+            queryState.value = query
+        }
+    }
+
+    fun loadNextPage() {
+        val current = uiState.value
+        if (!current.hasMore) return
+        val step = pageSize.coerceAtLeast(1)
+        pageLimitState.value = (pageLimitState.value + step).coerceAtMost(MAX_LOADED_ITEMS)
     }
 
     fun deleteRecord(recordId: String) {
         viewModelScope.launch {
-            when (val result = repository.deleteRecordById(recordId)) {
+            val matching = uiState.value.allRecords.firstOrNull { it.id == recordId }
+            val result = repository.deleteRecordById(recordId)
+            // If this was a legacy pre-v5 flat split bundle consolidated at read time, also remove sibling rows
+            if (matching != null && !matching.id.startsWith("grp_") && matching.components.size > 1) {
+                matching.components.forEach { comp ->
+                    if (comp.componentId != recordId) {
+                        repository.deleteRecordById(comp.componentId)
+                    }
+                }
+            }
+            when (result) {
                 is AppResult.Success -> errorState.value = null
                 is AppResult.Failure -> errorState.value = result.error.message
             }
@@ -109,7 +163,10 @@ class HistoryViewModel(
     fun clearHistory() {
         viewModelScope.launch {
             when (val result = repository.clearAllRecords()) {
-                is AppResult.Success -> errorState.value = null
+                is AppResult.Success -> {
+                    pageLimitState.value = pageSize.coerceAtLeast(1)
+                    errorState.value = null
+                }
                 is AppResult.Failure -> errorState.value = result.error.message
             }
         }
@@ -117,5 +174,10 @@ class HistoryViewModel(
 
     fun dismissError() {
         errorState.value = null
+    }
+
+    companion object {
+        const val DEFAULT_PAGE_SIZE: Int = 40
+        private const val MAX_LOADED_ITEMS: Int = 10_000
     }
 }

@@ -1,6 +1,7 @@
 package com.example.shareflow.domain.repository
 
 import com.example.shareflow.core.common.AppResult
+import com.example.shareflow.domain.model.TransferComponentRecord
 import com.example.shareflow.domain.model.TransferItem
 import com.example.shareflow.domain.model.TransferRecord
 import com.example.shareflow.domain.model.TransferSession
@@ -46,6 +47,19 @@ interface TransferRepository {
         historyRecord: TransferRecord,
         sessionUpdatedAtEpochMillis: Long
     ): AppResult<Unit>
+
+    /**
+     * Atomically persists a verified component item belonging to a multi-part logical application
+     * package (e.g., Split APK) and updates the single parent history record + child component rows.
+     * Enforces that [parentHistoryRecord] is ONLY marked COMPLETED_VERIFIED once all required
+     * components are verified.
+     */
+    suspend fun commitLogicalGroupComponentCompletion(
+        completedItem: TransferItem,
+        parentHistoryRecord: TransferRecord,
+        components: List<TransferComponentRecord>,
+        sessionUpdatedAtEpochMillis: Long
+    ): AppResult<Unit> = upsertItem(completedItem)
 
     suspend fun deleteSession(sessionId: String): AppResult<Unit>
 }

@@ -18,6 +18,7 @@ import com.example.shareflow.core.common.DispatcherProvider
 import com.example.shareflow.domain.model.ConnectionState
 import com.example.shareflow.domain.model.LocalFileEntry
 import com.example.shareflow.domain.model.PeerDevice
+import com.example.shareflow.domain.model.TransferSourceItem
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -75,6 +76,9 @@ class LocalSessionController(
 
     private val _selectedRelativePaths = MutableStateFlow<Map<String, String>>(emptyMap())
     val selectedRelativePaths: StateFlow<Map<String, String>> = _selectedRelativePaths.asStateFlow()
+
+    private val _selectedSourceMetadata = MutableStateFlow<Map<String, TransferSourceItem>>(emptyMap())
+    val selectedSourceMetadata: StateFlow<Map<String, TransferSourceItem>> = _selectedSourceMetadata.asStateFlow()
 
     private val _recentFiles = MutableStateFlow<List<LocalFileEntry>>(emptyList())
     val recentFiles: StateFlow<List<LocalFileEntry>> = _recentFiles.asStateFlow()
@@ -246,7 +250,8 @@ class LocalSessionController(
 
     fun addSelectedFiles(
         entries: List<LocalFileEntry>,
-        relativePathsByUri: Map<String, String> = emptyMap()
+        relativePathsByUri: Map<String, String> = emptyMap(),
+        sourceMetadataByUri: Map<String, TransferSourceItem> = emptyMap()
     ) {
         if (entries.isEmpty()) return
         _selectedSendFiles.update { current ->
@@ -256,17 +261,22 @@ class LocalSessionController(
         if (relativePathsByUri.isNotEmpty()) {
             _selectedRelativePaths.update { current -> current + relativePathsByUri }
         }
+        if (sourceMetadataByUri.isNotEmpty()) {
+            _selectedSourceMetadata.update { current -> current + sourceMetadataByUri }
+        }
         recordRecentFiles(entries)
     }
 
     fun removeSelectedFile(uriString: String) {
         _selectedSendFiles.update { current -> current.filterNot { it.uriString == uriString } }
         _selectedRelativePaths.update { current -> current - uriString }
+        _selectedSourceMetadata.update { current -> current - uriString }
     }
 
     fun clearSelectedFiles() {
         _selectedSendFiles.value = emptyList()
         _selectedRelativePaths.value = emptyMap()
+        _selectedSourceMetadata.value = emptyMap()
     }
 
     fun recordRecentFiles(entries: List<LocalFileEntry>) {

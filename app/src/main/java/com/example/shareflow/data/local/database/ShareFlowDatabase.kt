@@ -20,6 +20,7 @@ import com.example.shareflow.data.local.database.entity.MediaPlaybackStateEntity
 import com.example.shareflow.data.local.database.entity.MusicPlaylistEntity
 import com.example.shareflow.data.local.database.entity.MusicPlaylistTrackEntity
 import com.example.shareflow.data.local.database.entity.StorageSnapshotEntity
+import com.example.shareflow.data.local.database.entity.TransferComponentEntity
 import com.example.shareflow.data.local.database.entity.TransferHistoryEntity
 import com.example.shareflow.data.local.database.entity.TransferItemEntity
 import com.example.shareflow.data.local.database.entity.TransferSessionEntity
@@ -35,6 +36,7 @@ import com.example.shareflow.data.local.database.entity.VaultItemEntity
 @Database(
     entities = [
         TransferHistoryEntity::class,
+        TransferComponentEntity::class,
         TrustedDeviceEntity::class,
         VaultItemEntity::class,
         TransferSessionEntity::class,
@@ -46,7 +48,7 @@ import com.example.shareflow.data.local.database.entity.VaultItemEntity
         FavoriteFileEntity::class,
         StorageSnapshotEntity::class
     ],
-    version = 4,
+    version = 6,
     exportSchema = false
 )
 abstract class ShareFlowDatabase : RoomDatabase() {
@@ -272,6 +274,117 @@ abstract class ShareFlowDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Safe non-destructive migration from v4 to v5:
+         * - Extends `transfer_history` and `transfer_items` with logical application transfer & package metadata columns.
+         * - Creates `transfer_components` child table with CASCADE foreign key to `transfer_history`.
+         * - Adds compound query indexes for fast history filtering and pagination.
+         * - Preserves 100% of existing historical records, sessions, trusted devices, vault items, and playlists.
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `transfer_history` ADD COLUMN `logical_transfer_type` TEXT NOT NULL DEFAULT 'SINGLE_FILE'")
+                db.execSQL("ALTER TABLE `transfer_history` ADD COLUMN `logical_group_id` TEXT")
+                db.execSQL("ALTER TABLE `transfer_history` ADD COLUMN `package_name` TEXT")
+                db.execSQL("ALTER TABLE `transfer_history` ADD COLUMN `app_name` TEXT")
+                db.execSQL("ALTER TABLE `transfer_history` ADD COLUMN `version_name` TEXT")
+                db.execSQL("ALTER TABLE `transfer_history` ADD COLUMN `version_code` INTEGER")
+                db.execSQL("ALTER TABLE `transfer_history` ADD COLUMN `component_count` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `transfer_history` ADD COLUMN `completed_component_count` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `transfer_history` ADD COLUMN `icon_cache_path` TEXT")
+                db.execSQL("ALTER TABLE `transfer_history` ADD COLUMN `average_speed_bytes_per_sec` INTEGER")
+
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_direction_started_at_epoch_millis` ON `transfer_history` (`direction`, `started_at_epoch_millis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_status_started_at_epoch_millis` ON `transfer_history` (`status`, `started_at_epoch_millis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_logical_group_id` ON `transfer_history` (`logical_group_id`)"
+                )
+
+                db.execSQL("ALTER TABLE `transfer_items` ADD COLUMN `logical_group_id` TEXT")
+                db.execSQL("ALTER TABLE `transfer_items` ADD COLUMN `package_name` TEXT")
+                db.execSQL("ALTER TABLE `transfer_items` ADD COLUMN `app_name` TEXT")
+                db.execSQL("ALTER TABLE `transfer_items` ADD COLUMN `version_name` TEXT")
+                db.execSQL("ALTER TABLE `transfer_items` ADD COLUMN `version_code` INTEGER")
+                db.execSQL("ALTER TABLE `transfer_items` ADD COLUMN `is_base_apk` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `transfer_items` ADD COLUMN `split_name` TEXT")
+                db.execSQL("ALTER TABLE `transfer_items` ADD COLUMN `expected_component_count` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `transfer_items` ADD COLUMN `icon_cache_path` TEXT")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_items_session_id_logical_group_id` ON `transfer_items` (`session_id`, `logical_group_id`)"
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `transfer_components` (
+                        `component_id` TEXT NOT NULL,
+                        `parent_transfer_id` TEXT NOT NULL,
+                        `session_id` TEXT NOT NULL,
+                        `file_name` TEXT NOT NULL,
+                        `relative_path` TEXT NOT NULL,
+                        `file_size_bytes` INTEGER NOT NULL,
+                        `bytes_transferred` INTEGER NOT NULL,
+                        `sha256_checksum` TEXT,
+                        `is_checksum_verified` INTEGER NOT NULL,
+                        `is_base_apk` INTEGER NOT NULL,
+                        `split_name` TEXT,
+                        `local_uri` TEXT,
+                        `status` TEXT NOT NULL,
+                        PRIMARY KEY(`component_id`),
+                        FOREIGN KEY(`parent_transfer_id`) REFERENCES `transfer_history`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_components_parent_transfer_id` ON `transfer_components` (`parent_transfer_id`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_components_session_id` ON `transfer_components` (`session_id`)"
+                )
+            }
+        }
+
+        /**
+         * Safe non-destructive migration from v5 to v6:
+         * - Adds composite keyset pagination indexes and lookup indexes on `transfer_history`
+         *   (`started_at_epoch_millis + id`, `direction + started_at_epoch_millis + id`,
+         *   `status + started_at_epoch_millis + id`, `file_type + started_at_epoch_millis`,
+         *   `peer_device_id + started_at_epoch_millis`, `completed_at_epoch_millis`,
+         *   `file_name`, `package_name`) to accelerate long, paginated history queries.
+         * - Preserves 100% of existing rows across all tables.
+         */
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_started_at_epoch_millis_id` ON `transfer_history` (`started_at_epoch_millis`, `id`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_direction_started_at_epoch_millis_id` ON `transfer_history` (`direction`, `started_at_epoch_millis`, `id`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_status_started_at_epoch_millis_id` ON `transfer_history` (`status`, `started_at_epoch_millis`, `id`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_file_type_started_at_epoch_millis` ON `transfer_history` (`file_type`, `started_at_epoch_millis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_peer_device_id_started_at_epoch_millis` ON `transfer_history` (`peer_device_id`, `started_at_epoch_millis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_completed_at_epoch_millis` ON `transfer_history` (`completed_at_epoch_millis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_file_name` ON `transfer_history` (`file_name`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_package_name` ON `transfer_history` (`package_name`)"
+                )
+            }
+        }
+
         fun create(context: Context): ShareFlowDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -279,7 +392,13 @@ abstract class ShareFlowDatabase : RoomDatabase() {
                 DATABASE_NAME
             )
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6
+                )
                 .build()
     }
 }

@@ -55,6 +55,15 @@ class EncryptedPeerChannel(
     private val receiveLock = Any()
     private val sendCipher: Cipher = Cipher.getInstance(GCM_TRANSFORMATION)
     private val receiveCipher: Cipher = Cipher.getInstance(GCM_TRANSFORMATION)
+    private val sessionIdUtf8: ByteArray = sessionId.toByteArray(Charsets.UTF_8)
+    private val sendIvBuf = ByteArray(12).also { System.arraycopy(sendDirectionPrefix, 0, it, 0, 4) }
+    private val receiveIvBuf = ByteArray(12).also { System.arraycopy(receiveDirectionPrefix, 0, it, 0, 4) }
+    private val sendAadBuf = ByteArray(sessionIdUtf8.size + 9).also {
+        System.arraycopy(sessionIdUtf8, 0, it, 0, sessionIdUtf8.size)
+    }
+    private val receiveAadBuf = ByteArray(sessionIdUtf8.size + 9).also {
+        System.arraycopy(sessionIdUtf8, 0, it, 0, sessionIdUtf8.size)
+    }
 
     val isOpen: Boolean
         get() = !socket.isClosed && socket.isConnected
@@ -66,10 +75,11 @@ class EncryptedPeerChannel(
     fun sendEncryptedFrame(frameType: Byte, plaintext: ByteArray): AppResult<Unit> = runCatching {
         synchronized(sendLock) {
             val seq = sendSequence.getAndIncrement()
-            val iv = buildIv(sendDirectionPrefix, seq)
-            val aad = buildAad(sessionId, frameType, seq)
-            sendCipher.init(Cipher.ENCRYPT_MODE, sendKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-            sendCipher.updateAAD(aad)
+            writeLongBigEndian(sendIvBuf, 4, seq)
+            sendAadBuf[sessionIdUtf8.size] = frameType
+            writeLongBigEndian(sendAadBuf, sessionIdUtf8.size + 1, seq)
+            sendCipher.init(Cipher.ENCRYPT_MODE, sendKey, GCMParameterSpec(GCM_TAG_BITS, sendIvBuf))
+            sendCipher.updateAAD(sendAadBuf)
             val cipherText = sendCipher.doFinal(plaintext)
 
             output.writeByte(frameType.toInt())
@@ -99,10 +109,11 @@ class EncryptedPeerChannel(
                 val cipherText = ByteArray(cipherLen)
                 input.readFully(cipherText)
 
-                val iv = buildIv(receiveDirectionPrefix, seq)
-                val aad = buildAad(sessionId, frameType, seq)
-                receiveCipher.init(Cipher.DECRYPT_MODE, receiveKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-                receiveCipher.updateAAD(aad)
+                writeLongBigEndian(receiveIvBuf, 4, seq)
+                receiveAadBuf[sessionIdUtf8.size] = frameType
+                writeLongBigEndian(receiveAadBuf, sessionIdUtf8.size + 1, seq)
+                receiveCipher.init(Cipher.DECRYPT_MODE, receiveKey, GCMParameterSpec(GCM_TAG_BITS, receiveIvBuf))
+                receiveCipher.updateAAD(receiveAadBuf)
                 val plain = receiveCipher.doFinal(cipherText)
                 expectedReceiveSequence.incrementAndGet()
                 DecryptedFrame(frameType = frameType, sequence = seq, payload = plain)
@@ -116,27 +127,22 @@ class EncryptedPeerChannel(
         runCatching { socket.close() }
     }
 
-    private fun buildIv(prefix4Bytes: ByteArray, seq: Long): ByteArray {
-        val buf = ByteBuffer.allocate(12)
-        buf.put(prefix4Bytes, 0, 4)
-        buf.putLong(seq)
-        return buf.array()
-    }
-
-    private fun buildAad(sessionId: String, frameType: Byte, seq: Long): ByteArray {
-        val sidBytes = sessionId.toByteArray(Charsets.UTF_8)
-        val buf = ByteBuffer.allocate(sidBytes.size + 1 + 8)
-        buf.put(sidBytes)
-        buf.put(frameType)
-        buf.putLong(seq)
-        return buf.array()
+    private fun writeLongBigEndian(target: ByteArray, offset: Int, value: Long) {
+        target[offset] = (value ushr 56).toByte()
+        target[offset + 1] = (value ushr 48).toByte()
+        target[offset + 2] = (value ushr 40).toByte()
+        target[offset + 3] = (value ushr 32).toByte()
+        target[offset + 4] = (value ushr 24).toByte()
+        target[offset + 5] = (value ushr 16).toByte()
+        target[offset + 6] = (value ushr 8).toByte()
+        target[offset + 7] = value.toByte()
     }
 
     companion object {
         private const val GCM_TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
         private const val GCM_TAG_BYTES = 16
-        private const val MAX_FRAME_BYTES = 1024 * 1024
+        private const val MAX_FRAME_BYTES = 2 * 1024 * 1024
 
         const val FRAME_AUTH_CONFIRM: Byte = 0x01
         const val FRAME_PING: Byte = 0x02
@@ -712,7 +718,7 @@ class PeerHandshakeProtocol(
     companion object {
         private val CLIENT_TO_SERVER_IV_PREFIX = byteArrayOf(0x43, 0x32, 0x53, 0x02)
         private val SERVER_TO_CLIENT_IV_PREFIX = byteArrayOf(0x53, 0x32, 0x43, 0x02)
-        private const val SOCKET_STREAM_BUFFER_BYTES = 64 * 1024
-        private const val SOCKET_TCP_BUFFER_BYTES = 256 * 1024
+        private const val SOCKET_STREAM_BUFFER_BYTES = 128 * 1024
+        private const val SOCKET_TCP_BUFFER_BYTES = 512 * 1024
     }
 }

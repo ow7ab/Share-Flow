@@ -1452,6 +1452,18 @@
     <string name="settings_keep_screen_on_desc">منع قفل أو إطفاء الشاشة تلقائياً أثناء إرسال واستقبال الملفات الكبيرة.</string>
     <string name="transfer_keep_screen_on_active_badge">الشاشة مضاءة</string>
     <string name="transfer_keep_screen_on_toggle_cd">تبديل خيار إبقاء الشاشة مضاءة أثناء النقل</string>
+
+    <!-- تجميع حزم التطبيقات وملفات Split APK الموحّدة -->
+    <string name="transfer_app_package_components_badge">حزمة تطبيق • %1$d مكونات</string>
+    <string name="transfer_app_components_verified_format">تم التحقق من %1$d/%2$d مكونات</string>
+    <string name="transfer_app_component_base_badge">APK أساسي</string>
+    <string name="transfer_app_component_split_badge">Split APK</string>
+    <string name="transfer_app_expand_components_cd">عرض مكونات التطبيق</string>
+    <string name="transfer_app_collapse_components_cd">إخفاء مكونات التطبيق</string>
+    <string name="transfer_app_components_header">مكونات الحزمة (%1$d)</string>
+    <string name="transfer_app_incomplete_package_warning">حزمة غير مكتملة — مكونات مطلوبة مفقودة</string>
+    <string name="transfer_app_install_verified_action">تثبيت التطبيق</string>
+    <string name="history_load_more_action">تحميل المزيد من السجل</string>
 </resources>
 
 

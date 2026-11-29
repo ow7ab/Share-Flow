@@ -107,7 +107,9 @@ import com.example.shareflow.ui.common.TransferItemVisualAvatar
 import com.example.shareflow.ui.files.FileSharesheetHelper
 import com.example.shareflow.ui.receive.ReceivedAppsInstallerCard
 import com.example.shareflow.ui.viewer.CustomFileViewerDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun TransferProgressScreen(
@@ -142,6 +144,7 @@ fun TransferProgressScreen(
     var previewFile by remember { mutableStateOf<LocalFileEntry?>(null) }
     var resumeTick by remember { mutableIntStateOf(0) }
     val resolvedPackagesByKey = remember { mutableStateMapOf<String, String>() }
+    val launchablePackagesMap = remember { mutableStateMapOf<String, Boolean>() }
     val receivedApkByPath = remember(receivedApks) {
         receivedApks.associateBy { it.filePath }
     }
@@ -173,35 +176,55 @@ fun TransferProgressScreen(
     }
 
     LaunchedEffect(uiState.recentCompletedSessions, receivedApks) {
-        uiState.recentCompletedSessions
+        val appDisplayItems = uiState.recentCompletedSessions
             .filter { it.direction == TransferDirection.RECEIVED && it.state == TransferState.COMPLETED }
             .flatMap { TransferDisplayPresentation.groupTransferItemsForDisplay(it.transferItems) }
             .filter { it.isApp }
-            .forEach { displayItem ->
-                val matchedPkg = receivedApks.firstOrNull { apk ->
-                    val targetFile = displayItem.iconApkPathOrUri?.let(AppIconBitmapCache::resolveLocalApkFile)
-                    (targetFile != null && apk.filePath == targetFile.absolutePath) ||
-                        (!displayItem.bundleFolderName.isNullOrBlank() && apk.filePath.contains(displayItem.bundleFolderName)) ||
-                        apk.fileName.equals(displayItem.rawFileName, ignoreCase = true) ||
-                        apk.appLabel.equals(displayItem.displayTitle, ignoreCase = true)
-                }?.packageName
 
-                val pkg = matchedPkg?.takeIf { it.isNotBlank() }
-                    ?: displayItem.iconApkPathOrUri?.let {
-                        AppIconBitmapCache.loadPackageNameForApkPathOrUri(context, it)
+        val resolved = withContext(Dispatchers.IO) {
+            buildMap {
+                appDisplayItems.forEach { displayItem ->
+                    val explicitPkg = displayItem.packageName?.takeIf { it.isNotBlank() }
+                    if (explicitPkg != null) {
+                        put(displayItem.key, explicitPkg)
+                        return@forEach
                     }
-                if (!pkg.isNullOrBlank()) {
-                    resolvedPackagesByKey[displayItem.key] = pkg
+                    val targetFile = displayItem.iconApkPathOrUri?.let(AppIconBitmapCache::resolveLocalApkFile)
+                    val matchedPkg = receivedApks.firstOrNull { apk ->
+                        (targetFile != null && apk.filePath == targetFile.absolutePath) ||
+                            (!displayItem.bundleFolderName.isNullOrBlank() && apk.filePath.contains(displayItem.bundleFolderName)) ||
+                            apk.fileName.equals(displayItem.rawFileName, ignoreCase = true) ||
+                            apk.appLabel.equals(displayItem.displayTitle, ignoreCase = true)
+                    }?.packageName
+
+                    val pkg = matchedPkg?.takeIf { it.isNotBlank() }
+                        ?: displayItem.iconApkPathOrUri?.let {
+                            AppIconBitmapCache.loadPackageNameForApkPathOrUri(context, it)
+                        }
+                    if (!pkg.isNullOrBlank()) {
+                        put(displayItem.key, pkg)
+                    }
                 }
             }
+        }
+        resolvedPackagesByKey.putAll(resolved)
+    }
+
+    // Offload PackageManager.getLaunchIntentForPackage() IPC strictly off the Main Thread
+    LaunchedEffect(resolvedPackagesByKey.values.toSet(), resumeTick, installState) {
+        val packagesToCheck = resolvedPackagesByKey.values.toSet()
+        if (packagesToCheck.isEmpty()) return@LaunchedEffect
+        val results = withContext(Dispatchers.IO) {
+            packagesToCheck.associateWith { pkg ->
+                container.applicationInstallationManager.isAppLaunchable(pkg)
+            }
+        }
+        launchablePackagesMap.putAll(results)
     }
 
     fun resolvePackageForDisplayItem(displayItem: TransferDisplayItem): String? {
+        displayItem.packageName?.takeIf { it.isNotBlank() }?.let { return it }
         resolvedPackagesByKey[displayItem.key]?.let { return it }
-        val targetPath = displayItem.iconApkPathOrUri?.let(AppIconBitmapCache::resolveLocalApkFile)?.absolutePath
-        if (targetPath != null) {
-            receivedApkByPath[targetPath]?.packageName?.let { return it }
-        }
         receivedApkByLowerFileName[displayItem.rawFileName.lowercase()]?.packageName?.let { return it }
         receivedApkByLowerLabel[displayItem.displayTitle.lowercase()]?.packageName?.let { return it }
         val bundle = displayItem.bundleFolderName
@@ -212,15 +235,12 @@ fun TransferProgressScreen(
     }
 
     fun canQuickOpenDisplayItem(displayItem: TransferDisplayItem): Boolean {
-        // Read resumeTick & installState so Compose re-evaluates immediately after system installer completes
-        val tick = resumeTick
-        val currentInstall = installState
-        if (tick < 0) return false
         val pkg = resolvePackageForDisplayItem(displayItem) ?: return false
+        val currentInstall = installState
         if (currentInstall is AppInstallSessionState.Succeeded && currentInstall.packageName == pkg) {
             return true
         }
-        return container.applicationInstallationManager.isAppLaunchable(pkg)
+        return launchablePackagesMap[pkg] == true
     }
 
     fun quickOpenTransferredApp(displayItem: TransferDisplayItem) {
@@ -694,7 +714,14 @@ fun TransferSessionProgressCard(
                         )
                         if (primaryDisplayItem?.isApp == true) {
                             StatusPill(
-                                label = stringResource(R.string.transfer_app_badge),
+                                label = if (primaryDisplayItem.componentCount > 1) {
+                                    stringResource(
+                                        R.string.transfer_app_package_components_badge,
+                                        primaryDisplayItem.componentCount
+                                    )
+                                } else {
+                                    stringResource(R.string.transfer_app_badge)
+                                },
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
@@ -1016,9 +1043,20 @@ private fun TransferDisplayItemRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${ShareFlowFormatters.formatBytes(item.fileSizeBytes, locale)} • ${
-                            ShareFlowFormatters.formatPercentage(item.progressFraction, locale)
-                        }",
+                        text = buildString {
+                            append(ShareFlowFormatters.formatBytes(item.fileSizeBytes, locale))
+                            append(" • ")
+                            append(ShareFlowFormatters.formatPercentage(item.progressFraction, locale))
+                            if (item.isApp && item.componentCount > 1) {
+                                append(" • ")
+                                append(
+                                    stringResource(
+                                        R.string.transfer_app_package_components_badge,
+                                        item.componentCount
+                                    )
+                                )
+                            }
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

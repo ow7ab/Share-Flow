@@ -5,7 +5,9 @@ import android.graphics.drawable.Drawable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shareflow.core.common.AppResult
+import com.example.shareflow.data.apps.ApkMetadataExtractor
 import com.example.shareflow.data.repository.AndroidAppSharingRepository
+import com.example.shareflow.domain.model.AppPackageMetadata
 import com.example.shareflow.domain.model.ConnectionState
 import com.example.shareflow.domain.model.FileCategory
 import com.example.shareflow.domain.model.LocalFileEntry
@@ -197,14 +199,52 @@ class AppSharingViewModel(
                     }
                     is AppResult.Success -> {
                         val artifacts = extractResult.data
+                        val metadataByGroupId = artifacts
+                            .filterNot { it.isBundleManifest }
+                            .groupBy {
+                                it.logicalGroupId
+                                    ?: ApkMetadataExtractor.buildLogicalGroupId(it.packageName, it.versionCode)
+                            }
+                            .mapValues { (groupId, groupArtifacts) ->
+                                val base = groupArtifacts.firstOrNull { it.isBaseApk } ?: groupArtifacts.first()
+                                AppPackageMetadata(
+                                    logicalGroupId = groupId,
+                                    packageName = base.packageName,
+                                    appName = base.appName,
+                                    versionName = base.versionName,
+                                    versionCode = base.versionCode,
+                                    isSplitBundle = groupArtifacts.size > 1 || base.isSplitPart,
+                                    baseApkFileName = base.fileName,
+                                    componentCount = maxOf(groupArtifacts.size, base.expectedComponentCount),
+                                    splitNames = groupArtifacts.mapNotNull { it.splitName }.distinct(),
+                                    iconCachePath = base.iconCachePath
+                                )
+                            }
+
                         val sources = artifacts.map { artifact ->
+                            val groupId = artifact.logicalGroupId
+                                ?: ApkMetadataExtractor.buildLogicalGroupId(artifact.packageName, artifact.versionCode)
                             TransferSourceItem(
                                 uriString = artifact.uriString,
                                 fileName = artifact.fileName,
                                 relativePath = artifact.relativePath,
-                                mimeType = AndroidAppSharingRepository.APK_MIME_TYPE,
-                                fileType = TransferFileType.APK,
-                                fileSizeBytes = artifact.sizeBytes
+                                mimeType = if (artifact.isBundleManifest) {
+                                    "application/json"
+                                } else {
+                                    AndroidAppSharingRepository.APK_MIME_TYPE
+                                },
+                                fileType = if (artifact.isBundleManifest) {
+                                    TransferFileType.OTHER
+                                } else {
+                                    TransferFileType.APK
+                                },
+                                fileSizeBytes = artifact.sizeBytes,
+                                precomputedSha256 = artifact.sha256Checksum.takeIf { it.isNotBlank() },
+                                logicalGroupId = groupId,
+                                appMetadata = metadataByGroupId[groupId],
+                                isBaseApk = artifact.isBaseApk,
+                                splitName = artifact.splitName,
+                                isInternalArtifact = artifact.isBundleManifest
                             )
                         }
 
@@ -229,15 +269,20 @@ class AppSharingViewModel(
                                     } else {
                                         "${artifact.relativePath}/${artifact.fileName}"
                                     },
-                                    mimeType = AndroidAppSharingRepository.APK_MIME_TYPE,
+                                    mimeType = if (artifact.isBundleManifest) {
+                                        "application/json"
+                                    } else {
+                                        AndroidAppSharingRepository.APK_MIME_TYPE
+                                    },
                                     sizeBytes = artifact.sizeBytes,
                                     lastModifiedEpochMillis = now,
-                                    category = FileCategory.APKS,
+                                    category = if (artifact.isBundleManifest) FileCategory.OTHER else FileCategory.APKS,
                                     isDirectory = false
                                 )
                             }
                             val relativePaths = artifacts.associate { it.uriString to it.relativePath }
-                            localSessionController.addSelectedFiles(entries, relativePaths)
+                            val sourceMetadata = sources.associateBy { it.uriString }
+                            localSessionController.addSelectedFiles(entries, relativePaths, sourceMetadata)
                             localState.update { it.copy(selectedPackages = emptySet()) }
                             onQueuedForConfirm()
                         }

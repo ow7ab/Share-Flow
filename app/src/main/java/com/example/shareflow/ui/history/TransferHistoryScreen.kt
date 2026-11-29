@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -29,6 +31,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -148,10 +152,57 @@ fun TransferHistoryScreen(
         onDeleteRecord = viewModel::deleteRecord,
         onFilterSelected = viewModel::selectFilter,
         onSearchQueryChange = viewModel::onSearchQueryChange,
+        onLoadMore = viewModel::loadNextPage,
         onDismissError = viewModel::dismissError,
         onPreviewRecord = { record ->
             if (!record.localUri.isNullOrBlank()) {
                 previewRecord = record
+            }
+        },
+        onInstallAppRecord = { record ->
+            if (!record.isCompleteInstallablePackage) return@TransferHistoryContent
+            val baseUri = record.components.firstOrNull { it.isBaseApk }?.localUri ?: record.localUri
+            val parsed = baseUri?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+            val baseFile = when {
+                parsed?.scheme.equals("file", ignoreCase = true) -> parsed?.path?.let { java.io.File(it) }
+                !baseUri.isNullOrBlank() && !baseUri.startsWith("content://") -> java.io.File(baseUri)
+                else -> null
+            }
+            if (baseFile != null && baseFile.exists()) {
+                val componentPaths = record.components.mapNotNull { comp ->
+                    val uri = comp.localUri ?: return@mapNotNull null
+                    val p = runCatching { android.net.Uri.parse(uri) }.getOrNull()
+                    val f = if (p?.scheme.equals("file", ignoreCase = true)) p?.path?.let { java.io.File(it) } else java.io.File(uri)
+                    f?.takeIf { it.exists() && it.isFile }?.absolutePath
+                }
+                scope.launch {
+                    if (record.isSplitAppPackage && componentPaths.size > 1) {
+                        val info = com.example.shareflow.domain.model.ReceivedApkInfo(
+                            id = record.id,
+                            fileName = baseFile.name,
+                            filePath = baseFile.absolutePath,
+                            fileSizeBytes = record.fileSizeBytes,
+                            packageName = record.packageName,
+                            appLabel = record.resolvedDisplayName,
+                            versionName = record.versionName,
+                            versionCode = record.versionCode,
+                            expectedSha256 = record.components.firstOrNull { it.isBaseApk }?.sha256Checksum ?: record.sha256Checksum,
+                            actualSha256 = null,
+                            integrityStatus = com.example.shareflow.domain.model.ReceivedApkIntegrityStatus.VERIFIED_INSTALLABLE,
+                            statusDetail = "",
+                            receivedAtEpochMillis = record.completedAtEpochMillis ?: record.startedAtEpochMillis,
+                            peerDeviceName = record.peerDeviceName,
+                            isSplitBundle = true,
+                            splitBundleApkPaths = componentPaths
+                        )
+                        container.applicationInstallationManager.startInstallation(info)
+                    } else {
+                        container.applicationInstallationManager.startInstallationFromFile(
+                            apkFile = baseFile,
+                            expectedSha256 = record.sha256Checksum
+                        )
+                    }
+                }
             }
         },
         snackbarHostState = snackbarHostState,
@@ -167,8 +218,10 @@ fun TransferHistoryContent(
     onDeleteRecord: (String) -> Unit,
     onFilterSelected: (HistoryFilter) -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
+    onLoadMore: () -> Unit = {},
     onDismissError: () -> Unit = {},
     onPreviewRecord: ((TransferRecord) -> Unit)? = null,
+    onInstallAppRecord: ((TransferRecord) -> Unit)? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -192,7 +245,7 @@ fun TransferHistoryContent(
         )
     }
 
-    val hasAnyRecords = uiState.allRecords.isNotEmpty() || uiState.records.isNotEmpty()
+    val hasAnyRecords = uiState.totalRecordCount > 0 || uiState.allRecords.isNotEmpty() || uiState.records.isNotEmpty()
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -240,7 +293,22 @@ fun TransferHistoryContent(
                 }
 
                 else -> {
+                    val listState = rememberLazyListState()
+                    val shouldLoadMore by remember(uiState.hasMore, uiState.records.size) {
+                        derivedStateOf {
+                            if (!uiState.hasMore || uiState.records.isEmpty()) return@derivedStateOf false
+                            val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                            val totalItems = listState.layoutInfo.totalItemsCount
+                            totalItems > 0 && lastVisibleIndex >= totalItems - 6
+                        }
+                    }
+                    LaunchedEffect(shouldLoadMore, uiState.records.size) {
+                        if (shouldLoadMore) {
+                            onLoadMore()
+                        }
+                    }
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .widthIn(max = spacing.maxContentWidth)
@@ -380,11 +448,16 @@ fun TransferHistoryContent(
                                 val canPreview = onPreviewRecord != null &&
                                     record.status == TransferStatus.COMPLETED_VERIFIED &&
                                     !record.localUri.isNullOrBlank()
+                                val canInstallApp = onInstallAppRecord != null &&
+                                    record.direction == TransferDirection.RECEIVED &&
+                                    record.isApplicationPackage &&
+                                    record.isCompleteInstallablePackage
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     TransferCard(
                                         record = record,
                                         onClick = if (canPreview) ({ onPreviewRecord?.invoke(record) }) else null,
                                         onDelete = { onDeleteRecord(record.id) },
+                                        onInstallApp = if (canInstallApp) ({ onInstallAppRecord?.invoke(record) }) else null,
                                         modifier = Modifier.testTag("history_record_${record.id}")
                                     )
                                     Surface(
@@ -416,6 +489,25 @@ fun TransferHistoryContent(
                                                 style = ShareFlowMonoStyle,
                                                 color = MaterialTheme.colorScheme.primary
                                             )
+                                        }
+                                    }
+                                }
+                            }
+                            if (uiState.hasMore) {
+                                item(key = "history_load_more", contentType = "load_more") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = spacing.sm),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = onLoadMore,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("history_load_more_button")
+                                        ) {
+                                            Text(text = stringResource(R.string.history_load_more_action))
                                         }
                                     }
                                 }

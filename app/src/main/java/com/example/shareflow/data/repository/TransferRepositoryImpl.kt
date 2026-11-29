@@ -134,6 +134,37 @@ class TransferRepositoryImpl(
         )
     }
 
+    override suspend fun commitLogicalGroupComponentCompletion(
+        completedItem: TransferItem,
+        parentHistoryRecord: TransferRecord,
+        components: List<com.example.shareflow.domain.model.TransferComponentRecord>,
+        sessionUpdatedAtEpochMillis: Long
+    ): AppResult<Unit> = withContext(dispatchers.io) {
+        if (parentHistoryRecord.status == com.example.shareflow.domain.model.TransferStatus.COMPLETED_VERIFIED) {
+            val allVerified = parentHistoryRecord.isChecksumVerified &&
+                parentHistoryRecord.completedComponentCount >= parentHistoryRecord.componentCount.coerceAtLeast(1) &&
+                components.all {
+                    it.isChecksumVerified && it.status == com.example.shareflow.domain.model.TransferStatus.COMPLETED_VERIFIED
+                }
+            if (!allVerified) {
+                return@withContext AppResult.Failure(
+                    AppError.Validation("Cannot mark logical application transfer COMPLETED_VERIFIED until all required components are verified")
+                )
+            }
+        }
+        runCatching {
+            dao.commitLogicalGroupComponentCompletion(
+                completedItem = completedItem.toEntity(),
+                parentHistoryRecord = parentHistoryRecord.toEntity(),
+                components = components.map { it.toEntity() },
+                sessionUpdatedAtEpochMillis = sessionUpdatedAtEpochMillis
+            )
+        }.fold(
+            onSuccess = { AppResult.Success(Unit) },
+            onFailure = { AppResult.Failure(AppError.Storage("Atomic logical group DB commit failed", it)) }
+        )
+    }
+
     override suspend fun deleteSession(sessionId: String): AppResult<Unit> =
         withContext(dispatchers.io) {
             runCatching { dao.deleteSession(sessionId) }.fold(

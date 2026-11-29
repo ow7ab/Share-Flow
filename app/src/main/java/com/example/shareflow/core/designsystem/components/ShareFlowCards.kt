@@ -56,13 +56,15 @@ fun TransferCard(
     record: TransferRecord,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    onInstallApp: (() -> Unit)? = null
 ) {
     SFTransferCard(
         record = record,
         modifier = modifier,
         onClick = onClick,
-        onDelete = onDelete
+        onDelete = onDelete,
+        onInstallApp = onInstallApp
     )
 }
 

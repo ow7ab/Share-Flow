@@ -214,12 +214,14 @@ class ShareFlowDatabaseTest {
         v1Helper.writableDatabase.close()
         v1Helper.close()
 
-        // Open with Room v4 + MIGRATION_1_2, MIGRATION_2_3 & MIGRATION_3_4 (without destructive migration)
+        // Open with Room v6 + MIGRATION_1_2 .. MIGRATION_5_6 (without destructive migration)
         val migratedDb = Room.databaseBuilder(context, ShareFlowDatabase::class.java, dbName)
             .addMigrations(
                 ShareFlowDatabase.MIGRATION_1_2,
                 ShareFlowDatabase.MIGRATION_2_3,
-                ShareFlowDatabase.MIGRATION_3_4
+                ShareFlowDatabase.MIGRATION_3_4,
+                ShareFlowDatabase.MIGRATION_4_5,
+                ShareFlowDatabase.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()

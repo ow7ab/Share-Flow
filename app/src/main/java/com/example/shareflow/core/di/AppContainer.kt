@@ -10,11 +10,13 @@ import com.example.shareflow.core.common.DispatcherProvider
 import com.example.shareflow.core.common.SystemClock
 import com.example.shareflow.core.performance.DevicePerformanceClassifier
 import com.example.shareflow.core.performance.DevicePerformanceProfile
+import com.example.shareflow.core.performance.DevicePerformanceTier
 import com.example.shareflow.core.permissions.PermissionManager
 import com.example.shareflow.core.security.AndroidKeystoreCipher
 import com.example.shareflow.core.security.ChecksumVerifier
 import com.example.shareflow.core.security.KeystoreCipher
 import com.example.shareflow.core.security.Sha256ChecksumVerifier
+import com.example.shareflow.data.apps.ApkMetadataExtractor
 import com.example.shareflow.data.apps.ApplicationInstallationManager
 import com.example.shareflow.data.files.ReceivedMediaStorePublisher
 import com.example.shareflow.data.update.AndroidApkPackageSecurityInspector
@@ -153,6 +155,10 @@ interface AppContainer {
     val devicePerformanceProfile: DevicePerformanceProfile
         get() = DevicePerformanceProfile.defaultBalanced()
 
+    /** Optional APK metadata & icon extraction service for installed and external APK transfers. */
+    val apkMetadataExtractor: ApkMetadataExtractor?
+        get() = null
+
     /** True only after [vaultManager] has been accessed, preventing eager DB/Keystore init on app launch. */
     val isVaultInitialized: Boolean
         get() = true
@@ -250,11 +256,16 @@ class DefaultAppContainer(context: Context) : AppContainer {
         )
     }
 
+    override val apkMetadataExtractor: ApkMetadataExtractor by lazy {
+        ApkMetadataExtractor(context = appContext)
+    }
+
     override val appSharingRepository: AppSharingRepository by lazy {
         AndroidAppSharingRepository(
             context = appContext,
             transferHistoryRepository = transferHistoryRepository,
             checksumVerifier = checksumVerifier,
+            apkMetadataExtractor = apkMetadataExtractor,
             ioDispatcher = dispatchers.io
         )
     }
@@ -431,7 +442,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
                 chunkProcessor = chunkProcessor,
                 verifier = transferVerifier,
                 transferRepository = transferRepository,
-                clock = clock
+                clock = clock,
+                apkMetadataExtractor = apkMetadataExtractor
             ),
             transferReceiver = TransferReceiver(
                 chunkProcessor = chunkProcessor,
@@ -440,7 +452,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
                 transferRepository = transferRepository,
                 clock = clock,
                 receivedFilePublisher = ReceivedMediaStorePublisher(appContext),
-                onFilePublished = { fileManagerRepository.notifyStorageChanged() }
+                onFilePublished = { fileManagerRepository.notifyStorageChanged() },
+                apkMetadataExtractor = apkMetadataExtractor
             ),
             recoveryManager = transferRecoveryManager,
             destinationRootProvider = { ChunkProcessor.defaultReceiveRoot(appContext) },
@@ -448,6 +461,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
             clock = clock,
             requireExplicitOfferApproval = true,
             chunkProcessor = chunkProcessor,
+            apkMetadataExtractor = apkMetadataExtractor,
+            isLowRamDevice = devicePerformanceProfile.tier == DevicePerformanceTier.LOW,
             onActiveTransferPresenceChanged = { hasActiveTransfer ->
                 if (hasActiveTransfer) {
                     com.example.shareflow.network.transfer.TransferForegroundService.startOrSync(appContext)

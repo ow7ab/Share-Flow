@@ -1,5 +1,12 @@
 package com.example.shareflow.core.designsystem.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,12 +14,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Computer
@@ -22,6 +37,7 @@ import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.TabletAndroid
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,11 +46,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -51,11 +72,13 @@ import com.example.shareflow.domain.model.ConnectionType
 import com.example.shareflow.domain.model.DeviceType
 import com.example.shareflow.domain.model.PeerConnectionStatus
 import com.example.shareflow.domain.model.PeerDevice
+import com.example.shareflow.domain.model.TransferComponentRecord
 import com.example.shareflow.domain.model.TransferDirection
 import com.example.shareflow.domain.model.TransferRecord
 import com.example.shareflow.domain.model.TransferStatus
 import com.example.shareflow.ui.common.ReceivedHistoryAppIcon
 import com.example.shareflow.ui.common.TransferDisplayPresentation
+import com.example.shareflow.ui.common.rememberAppIconBitmap
 
 /**
  * Share Flow 2.0 Device Card (`SFDeviceCard`) built on [SFGlassCard] with crisp outlined iconography
@@ -210,18 +233,27 @@ fun SFDeviceCard(
 
 /**
  * Share Flow 2.0 Transfer History Card (`SFTransferCard`) built on [SFGlassCard].
+ *
+ * Displays unified application packages (single APK or Split APK bundles) as ONE card with
+ * authentic app icon, app name, combined size, compact `"Application Package • N Components"`
+ * indicator, overall progress/status/verification, and an expandable component details section.
  */
 @Composable
 fun SFTransferCard(
     record: TransferRecord,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    onInstallApp: (() -> Unit)? = null
 ) {
     val spacing = ShareFlowDesign.spacing
     val semantic = ShareFlowDesign.semanticColors
     val locale = ShareFlowDesign.locale
     val isSent = record.direction == TransferDirection.SENT
+    val isApp = record.isApplicationPackage
+    val isSplitPackage = record.isSplitAppPackage
+    val hasExpandableComponents = record.components.size > 1
+    var expanded by rememberSaveable(record.id) { mutableStateOf(false) }
 
     val statusLabel = when (record.status) {
         TransferStatus.QUEUED -> stringResource(R.string.ds_status_queued)
@@ -239,124 +271,452 @@ fun SFTransferCard(
         else -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
     }
 
+    val displayName = if (isApp) {
+        record.appName?.takeIf { it.isNotBlank() }
+            ?: TransferDisplayPresentation.cleanAppDisplayName(record.fileName)
+    } else {
+        record.fileName
+    }
+
+    val showIncompleteWarning = isSplitPackage && !record.isCompleteInstallablePackage &&
+        (record.status == TransferStatus.FAILED ||
+            record.status == TransferStatus.CANCELLED ||
+            record.completedComponentCount < record.componentCount)
+
     SFGlassCard(
         onClick = onClick,
         contentPadding = PaddingValues(spacing.cardPadding),
         modifier = modifier
             .fillMaxWidth()
-            .semantics(mergeDescendants = true) {}
+            .semantics(mergeDescendants = false) {}
     ) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+            verticalArrangement = Arrangement.spacedBy(spacing.xs)
         ) {
-            val isReceivedApp = !isSent && (
-                record.mimeType.equals("application/vnd.android.package-archive", ignoreCase = true) ||
-                    record.fileName.endsWith(".apk", ignoreCase = true)
-                )
-            if (isReceivedApp) {
-                ReceivedHistoryAppIcon(
-                    apkPathOrUri = record.localUri,
-                    appDisplayName = TransferDisplayPresentation.cleanAppDisplayName(record.fileName),
-                    recordKey = record.id,
-                    iconSize = 44.dp,
-                    modifier = Modifier.testTag("history_received_app_icon_${record.id}")
-                )
-            } else {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(ShareFlowDesign.shapes.iconContainer)
-                        .background(
-                            if (isSent) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                            }
-                        )
-                ) {
-                    Icon(
-                        imageVector = if (isSent) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
-                        contentDescription = stringResource(
-                            if (isSent) R.string.history_direction_sent else R.string.history_direction_received
-                        ),
-                        tint = if (isSent) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
             ) {
-                Text(
-                    text = record.fileName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Start,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = ShareFlowFormatters.formatBytes(record.fileSizeBytes, locale),
-                        style = ShareFlowMonoStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (isApp && !isSent) {
+                    ReceivedHistoryAppIcon(
+                        apkPathOrUri = record.localUri,
+                        appDisplayName = displayName,
+                        recordKey = record.id,
+                        iconSize = 44.dp,
+                        packageName = record.packageName,
+                        iconCachePath = record.iconCachePath,
+                        modifier = Modifier.testTag("history_received_app_icon_${record.id}")
                     )
-                    Text(
-                        text = "•",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
+                } else if (isApp && isSent) {
+                    SentHistoryAppIcon(
+                        packageName = record.packageName,
+                        apkPathOrUri = record.localUri,
+                        iconCachePath = record.iconCachePath,
+                        appDisplayName = displayName,
+                        modifier = Modifier.testTag("history_sent_app_icon_${record.id}")
                     )
-                    Text(
-                        text = record.peerDeviceName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StatusPill(
-                        label = statusLabel,
-                        containerColor = statusContainer,
-                        contentColor = statusContent
-                    )
-                    if (record.isChecksumVerified) {
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(ShareFlowDesign.shapes.iconContainer)
+                            .background(
+                                if (isSent) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                                }
+                            )
+                    ) {
                         Icon(
-                            imageVector = Icons.Outlined.Verified,
-                            contentDescription = stringResource(R.string.history_status_verified),
-                            tint = semantic.verifiedBadge,
-                            modifier = Modifier.size(16.dp)
+                            imageVector = if (isSent) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
+                            contentDescription = stringResource(
+                                if (isSent) R.string.history_direction_sent else R.string.history_direction_received
+                            ),
+                            tint = if (isSent) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            },
+                            modifier = Modifier.size(20.dp)
                         )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        record.versionName?.takeIf { isApp && it.isNotBlank() }?.let { ver ->
+                            Text(
+                                text = "v$ver",
+                                style = ShareFlowMonoStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = ShareFlowFormatters.formatBytes(record.fileSizeBytes, locale),
+                            style = ShareFlowMonoStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                        Text(
+                            text = record.peerDeviceName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        record.averageSpeedBytesPerSec?.takeIf { it > 0L }?.let { bps ->
+                            Text(
+                                text = "•",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                            Text(
+                                text = ShareFlowFormatters.formatTransferSpeed(bps, locale),
+                                style = ShareFlowMonoStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (isSplitPackage) {
+                        StatusPill(
+                            label = stringResource(
+                                R.string.transfer_app_package_components_badge,
+                                record.componentCount.coerceAtLeast(record.components.size)
+                            ),
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.testTag("history_package_badge_${record.id}")
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusPill(
+                            label = statusLabel,
+                            containerColor = statusContainer,
+                            contentColor = statusContent
+                        )
+                        if (record.isChecksumVerified) {
+                            Icon(
+                                imageVector = Icons.Outlined.Verified,
+                                contentDescription = stringResource(R.string.history_status_verified),
+                                tint = semantic.verifiedBadge,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        if (isSplitPackage && record.componentCount > 1) {
+                            Text(
+                                text = stringResource(
+                                    R.string.transfer_app_components_verified_format,
+                                    record.completedComponentCount.coerceAtMost(record.componentCount),
+                                    record.componentCount
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (record.isCompleteInstallablePackage) {
+                                    semantic.verifiedBadge
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasExpandableComponents) {
+                        IconButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("history_expand_components_${record.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = stringResource(
+                                    if (expanded) {
+                                        R.string.transfer_app_collapse_components_cd
+                                    } else {
+                                        R.string.transfer_app_expand_components_cd
+                                    }
+                                ),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (onDelete != null) {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = stringResource(R.string.ds_cd_delete_record),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
 
-            if (onDelete != null) {
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.minimumInteractiveComponentSize()
+            // Show overall progress bar for active or partially completed transfers
+            if (record.status == TransferStatus.IN_PROGRESS ||
+                record.status == TransferStatus.VERIFYING ||
+                (record.status == TransferStatus.FAILED && record.bytesTransferred > 0L && record.fileSizeBytes > 0L)
+            ) {
+                ShareFlowSignatureProgressBar(
+                    progress = record.progressFraction,
+                    height = 6.dp
+                )
+            }
+
+            // Incomplete Split APK protection banner
+            if (showIncompleteWarning) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("history_incomplete_package_${record.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Delete,
-                        contentDescription = stringResource(R.string.ds_cd_delete_record),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        imageVector = Icons.Filled.WarningAmber,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.transfer_app_incomplete_package_warning),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            // Expandable Split APK component inspection list (individual APK components appear ONLY here)
+            AnimatedVisibility(
+                visible = expanded && hasExpandableComponents,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .testTag("history_components_panel_${record.id}"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                    Text(
+                        text = stringResource(R.string.transfer_app_components_header, record.components.size),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    record.components.forEach { component ->
+                        TransferComponentDetailRow(
+                            component = component,
+                            locale = locale
+                        )
+                    }
+                    if (!isSent && onInstallApp != null && record.isCompleteInstallablePackage) {
+                        FilledTonalButton(
+                            onClick = onInstallApp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("history_install_package_${record.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.InstallMobile,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.transfer_app_install_verified_action),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SentHistoryAppIcon(
+    packageName: String?,
+    apkPathOrUri: String?,
+    iconCachePath: String?,
+    appDisplayName: String,
+    modifier: Modifier = Modifier
+) {
+    val appIcon = rememberAppIconBitmap(
+        packageName = packageName,
+        apkPathOrUri = apkPathOrUri,
+        iconCachePath = iconCachePath
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.size(48.dp)
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.80f),
+            modifier = Modifier.size(44.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (appIcon != null) {
+                    Image(
+                        bitmap = appIcon,
+                        contentDescription = appDisplayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(MaterialTheme.shapes.small)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Android,
+                        contentDescription = appDisplayName,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surfaceContainerLow),
+            modifier = Modifier
+                .size(18.dp)
+                .align(Alignment.BottomEnd)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Filled.ArrowUpward,
+                    contentDescription = stringResource(R.string.history_direction_sent),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransferComponentDetailRow(
+    component: TransferComponentRecord,
+    locale: java.util.Locale
+) {
+    val semantic = ShareFlowDesign.semanticColors
+    Surface(
+        shape = ShareFlowDesign.shapes.chip,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("history_component_row_${component.componentId}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = component.fileName,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (component.isBaseApk) {
+                                R.string.transfer_app_component_base_badge
+                            } else {
+                                R.string.transfer_app_component_split_badge
+                            }
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                    Text(
+                        text = ShareFlowFormatters.formatBytes(component.fileSizeBytes, locale),
+                        style = ShareFlowMonoStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (component.isChecksumVerified && component.status == TransferStatus.COMPLETED_VERIFIED) {
+                Icon(
+                    imageVector = Icons.Outlined.Verified,
+                    contentDescription = stringResource(R.string.history_status_verified),
+                    tint = semantic.verifiedBadge,
+                    modifier = Modifier.size(16.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.WarningAmber,
+                    contentDescription = stringResource(R.string.ds_status_failed),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }

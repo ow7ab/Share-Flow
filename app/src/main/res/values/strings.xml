@@ -1452,6 +1452,18 @@
     <string name="settings_keep_screen_on_desc">Prevent the device from sleeping while sending or receiving large files.</string>
     <string name="transfer_keep_screen_on_active_badge">Screen awake</string>
     <string name="transfer_keep_screen_on_toggle_cd">Toggle keep screen on during transfers</string>
+
+    <!-- Unified Application Package & Split APK Grouping -->
+    <string name="transfer_app_package_components_badge">Application Package • %1$d Components</string>
+    <string name="transfer_app_components_verified_format">%1$d/%2$d components verified</string>
+    <string name="transfer_app_component_base_badge">Base APK</string>
+    <string name="transfer_app_component_split_badge">Split APK</string>
+    <string name="transfer_app_expand_components_cd">Show application components</string>
+    <string name="transfer_app_collapse_components_cd">Hide application components</string>
+    <string name="transfer_app_components_header">Package Components (%1$d)</string>
+    <string name="transfer_app_incomplete_package_warning">Incomplete package — missing required components</string>
+    <string name="transfer_app_install_verified_action">Install App</string>
+    <string name="history_load_more_action">Load more history</string>
 </resources>
 
 

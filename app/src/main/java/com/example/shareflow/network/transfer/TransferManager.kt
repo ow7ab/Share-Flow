@@ -5,6 +5,7 @@ import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.core.common.Clock
 import com.example.shareflow.core.common.DispatcherProvider
 import com.example.shareflow.core.common.SystemClock
+import com.example.shareflow.data.apps.ApkMetadataExtractor
 import com.example.shareflow.domain.model.ConnectionState
 import com.example.shareflow.domain.model.IncomingTransferOffer
 import com.example.shareflow.domain.model.PeerDevice
@@ -59,7 +60,9 @@ class TransferManager(
     private val clock: Clock = SystemClock(),
     private val requireExplicitOfferApproval: Boolean = false,
     private val chunkProcessor: ChunkProcessor? = null,
-    private val onActiveTransferPresenceChanged: (Boolean) -> Unit = {}
+    private val onActiveTransferPresenceChanged: (Boolean) -> Unit = {},
+    private val apkMetadataExtractor: ApkMetadataExtractor? = null,
+    private val isLowRamDevice: Boolean = false
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val sendStartMutex = Mutex()
@@ -179,19 +182,29 @@ class TransferManager(
             return@withLock AppResult.Success(duplicateActiveSession)
         }
 
+        val enrichedSources = apkMetadataExtractor?.enrichAndGroupSources(deduplicatedSources)
+            ?: deduplicatedSources
+
         val sessionId = "tx_${UUID.randomUUID().toString().replace("-", "").take(16)}"
         val now = clock.nowEpochMillis()
-        val chunkSize = config.validatedChunkSizeBytes
+        val totalBytes = enrichedSources.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
+        val effectiveConfig = if (config == TransferConfig()) {
+            TransferConfig.optimalFor(totalPayloadBytes = totalBytes, isLowRamDevice = isLowRamDevice)
+        } else {
+            config
+        }
+        val chunkSize = effectiveConfig.validatedChunkSizeBytes
 
         val batch = TransferQueue.QueuedTransferBatch(
             batchId = sessionId,
-            items = deduplicatedSources,
+            items = enrichedSources,
             enqueuedAtEpochMillis = now
         )
         transferQueue.enqueue(batch)
         val dequeued = transferQueue.dequeue() ?: batch
 
         val items = dequeued.items.mapIndexed { idx, src ->
+            val meta = src.appMetadata
             TransferItem(
                 itemId = "${sessionId}_$idx",
                 sessionId = sessionId,
@@ -202,10 +215,20 @@ class TransferManager(
                 fileSizeBytes = src.fileSizeBytes.coerceAtLeast(0L),
                 chunkSizeBytes = chunkSize,
                 totalChunks = ChunkProcessor.calculateTotalChunks(src.fileSizeBytes, chunkSize),
+                expectedSha256 = src.precomputedSha256?.takeIf { it.length == 64 }.orEmpty(),
                 sourceUri = src.uriString,
                 state = TransferState.PENDING,
                 isRecoverable = true,
-                startedAtEpochMillis = now
+                startedAtEpochMillis = now,
+                logicalGroupId = src.logicalGroupId ?: meta?.logicalGroupId,
+                packageName = meta?.packageName,
+                appName = meta?.appName,
+                versionName = meta?.versionName?.takeIf { it.isNotBlank() },
+                versionCode = meta?.versionCode?.takeIf { it > 0L },
+                isBaseApk = src.isBaseApk,
+                splitName = src.splitName,
+                expectedComponentCount = meta?.componentCount?.coerceAtLeast(1) ?: 1,
+                iconCachePath = meta?.iconCachePath
             )
         }
 
@@ -232,7 +255,7 @@ class TransferManager(
                 transferSender.sendSession(
                     channel = channel,
                     initialSession = session,
-                    config = config,
+                    config = effectiveConfig,
                     controlHandle = handle
                 ) { updated ->
                     publishLiveSession(updated)

@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import com.example.shareflow.data.local.database.entity.TransferComponentEntity
 import com.example.shareflow.data.local.database.entity.TransferHistoryEntity
 import com.example.shareflow.data.local.database.entity.TransferItemEntity
 import com.example.shareflow.data.local.database.entity.TransferSessionEntity
@@ -41,6 +42,9 @@ interface TransferSessionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHistory(history: TransferHistoryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertComponents(components: List<TransferComponentEntity>)
 
     @Transaction
     suspend fun saveSessionWithItems(
@@ -107,6 +111,26 @@ interface TransferSessionDao {
     ) {
         upsertItem(completedItem)
         upsertHistory(historyRecord)
+        touchSession(completedItem.sessionId, sessionUpdatedAtEpochMillis)
+    }
+
+    /**
+     * Atomic DB commit for a logical multi-component application transfer (e.g., Split APK bundle).
+     * Persists the verified child [TransferItemEntity], updates the single parent [TransferHistoryEntity],
+     * upserts all child [TransferComponentEntity] rows, and touches the session in one SQLite transaction.
+     */
+    @Transaction
+    suspend fun commitLogicalGroupComponentCompletion(
+        completedItem: TransferItemEntity,
+        parentHistoryRecord: TransferHistoryEntity,
+        components: List<TransferComponentEntity>,
+        sessionUpdatedAtEpochMillis: Long
+    ) {
+        upsertItem(completedItem)
+        upsertHistory(parentHistoryRecord)
+        if (components.isNotEmpty()) {
+            upsertComponents(components)
+        }
         touchSession(completedItem.sessionId, sessionUpdatedAtEpochMillis)
     }
 

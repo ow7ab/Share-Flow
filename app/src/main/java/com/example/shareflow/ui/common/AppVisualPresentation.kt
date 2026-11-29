@@ -74,6 +74,8 @@ import com.example.shareflow.domain.model.LocalFileEntry
 import com.example.shareflow.domain.model.TransferFileType
 import com.example.shareflow.domain.model.TransferItem
 import com.example.shareflow.domain.model.TransferState
+import android.graphics.BitmapFactory
+import com.example.shareflow.data.apps.LogicalTransferGrouper
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -107,13 +109,34 @@ object AppIconBitmapCache {
         }
     }
 
+    suspend fun loadForIconCachePath(iconCachePath: String): ImageBitmap? {
+        if (iconCachePath.isBlank()) return null
+        val key = "cache:$iconCachePath"
+        get(key)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val file = File(iconCachePath)
+                if (!file.exists() || !file.isFile || file.length() <= 0L) return@runCatching null
+                val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return@runCatching null
+                val imageBitmap = bitmap.asImageBitmap()
+                put(key, imageBitmap)
+                imageBitmap
+            }.getOrNull()
+        }
+    }
+
     @Suppress("DEPRECATION")
     suspend fun loadForApkPathOrUri(context: Context, pathOrUri: String, sizePx: Int = 96): ImageBitmap? {
         if (pathOrUri.isBlank()) return null
-        val resolvedFile = resolveLocalApkFile(pathOrUri) ?: return null
-        val key = "apk:${resolvedFile.absolutePath}:${resolvedFile.lastModified()}"
-        get(key)?.let { return it }
+        val uriKey = "apk_uri:$pathOrUri"
+        get(uriKey)?.let { return it }
         return withContext(Dispatchers.IO) {
+            val resolvedFile = resolveLocalApkFile(pathOrUri) ?: return@withContext null
+            val fileKey = "apk:${resolvedFile.absolutePath}:${resolvedFile.lastModified()}"
+            get(fileKey)?.let { cached ->
+                put(uriKey, cached)
+                return@withContext cached
+            }
             runCatching {
                 val pm = context.packageManager
                 val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -130,7 +153,8 @@ object AppIconBitmapCache {
                 appInfo.publicSourceDir = resolvedFile.absolutePath
                 val drawable = appInfo.loadIcon(pm)
                 val bitmap = drawable.toBitmap(width = sizePx, height = sizePx).asImageBitmap()
-                put(key, bitmap)
+                put(fileKey, bitmap)
+                put(uriKey, bitmap)
                 bitmap
             }.getOrNull()
         }
@@ -233,26 +257,28 @@ object AppIconBitmapCache {
 @Composable
 fun rememberAppIconBitmap(
     packageName: String? = null,
-    apkPathOrUri: String? = null
+    apkPathOrUri: String? = null,
+    iconCachePath: String? = null
 ): ImageBitmap? {
     val context = LocalContext.current
-    val cacheKey = when {
-        !packageName.isNullOrBlank() -> "pkg:$packageName"
-        !apkPathOrUri.isNullOrBlank() -> {
-            val file = AppIconBitmapCache.resolveLocalApkFile(apkPathOrUri)
-            if (file != null) "apk:${file.absolutePath}:${file.lastModified()}" else null
-        }
-        else -> null
+    // Pure in-memory O(1) LRU lookup during composition — ZERO File.exists()/lastModified() on Main Thread!
+    val initial = remember(iconCachePath, packageName, apkPathOrUri) {
+        iconCachePath?.takeIf { it.isNotBlank() }?.let { AppIconBitmapCache.get("cache:$it") }
+            ?: packageName?.takeIf { it.isNotBlank() }?.let { AppIconBitmapCache.get("pkg:$it") }
+            ?: apkPathOrUri?.takeIf { it.isNotBlank() }?.let { AppIconBitmapCache.get("apk_uri:$it") }
     }
-    val initial = cacheKey?.let { AppIconBitmapCache.get(it) }
 
-    val icon by produceState(initialValue = initial, key1 = packageName, key2 = apkPathOrUri) {
+    val icon by produceState(
+        initialValue = initial,
+        key1 = iconCachePath,
+        key2 = packageName,
+        key3 = apkPathOrUri
+    ) {
         if (value != null) return@produceState
-        val loaded = when {
-            !packageName.isNullOrBlank() -> AppIconBitmapCache.loadForPackage(context, packageName)
-            !apkPathOrUri.isNullOrBlank() -> AppIconBitmapCache.loadForApkPathOrUri(context, apkPathOrUri)
-            else -> null
-        }
+        val loaded =
+            iconCachePath?.takeIf { it.isNotBlank() }?.let { AppIconBitmapCache.loadForIconCachePath(it) }
+                ?: packageName?.takeIf { it.isNotBlank() }?.let { AppIconBitmapCache.loadForPackage(context, it) }
+                ?: apkPathOrUri?.takeIf { it.isNotBlank() }?.let { AppIconBitmapCache.loadForApkPathOrUri(context, it) }
         if (loaded != null) {
             value = loaded
         }
@@ -262,7 +288,7 @@ fun rememberAppIconBitmap(
 
 /**
  * Consumer-friendly representation of a transferring or completed item, hiding split-APK internals
- * (`base.apk`, `split_config.*.apk`, `shareflow_apk_bundle.json`) and raw package identifiers.
+ * (`base.apk`, `split_config.*.apk`, `shareflow_app_manifest.json`) and raw package identifiers.
  */
 data class TransferDisplayItem(
     val key: String,
@@ -276,7 +302,13 @@ data class TransferDisplayItem(
     val localUri: String?,
     val iconApkPathOrUri: String?,
     val rawFileName: String,
-    val bundleFolderName: String? = null
+    val bundleFolderName: String? = null,
+    val packageName: String? = null,
+    val versionName: String? = null,
+    val componentCount: Int = 1,
+    val completedComponentCount: Int = 0,
+    val iconCachePath: String? = null,
+    val components: List<TransferItem> = emptyList()
 ) {
     val progressFraction: Float
         get() = when {
@@ -290,11 +322,15 @@ data class TransferDisplayItem(
 }
 
 object TransferDisplayPresentation {
-    private const val BUNDLE_MANIFEST_FILE_NAME = "shareflow_apk_bundle.json"
+    private const val BUNDLE_MANIFEST_FILE_NAME = "shareflow_app_manifest.json"
+    private const val LEGACY_BUNDLE_MANIFEST_FILE_NAME = "shareflow_apk_bundle.json"
     private val VERSION_SUFFIX_REGEX = Regex("([_\\-. ]v?\\d+(?:\\.\\d+){0,3})+$", RegexOption.IGNORE_CASE)
 
-    fun isHiddenInternalArtifact(fileName: String): Boolean =
-        fileName.equals(BUNDLE_MANIFEST_FILE_NAME, ignoreCase = true)
+    fun isHiddenInternalArtifact(fileName: String): Boolean {
+        val leaf = fileName.substringAfterLast('/')
+        return leaf.equals(BUNDLE_MANIFEST_FILE_NAME, ignoreCase = true) ||
+            leaf.equals(LEGACY_BUNDLE_MANIFEST_FILE_NAME, ignoreCase = true)
+    }
 
     fun isSplitBundleFolder(relativePath: String): Boolean {
         val folder = relativePath.trim().trim('/').substringBefore('/')
@@ -335,48 +371,59 @@ object TransferDisplayPresentation {
     }
 
     /**
-     * Groups split-APK bundle files into a single clean App item and strips internal manifests,
+     * Groups split-APK bundle files (by explicit [TransferItem.logicalGroupId] or legacy
+     * `*_split_apk` folder) into a single clean App item and strips internal manifests,
      * while preserving normal files (photos, videos, audio, documents, archives) for viewing.
      */
     fun groupTransferItemsForDisplay(items: List<TransferItem>): List<TransferDisplayItem> {
         if (items.isEmpty()) return emptyList()
 
         val result = mutableListOf<TransferDisplayItem>()
-        val splitGroups = linkedMapOf<String, MutableList<TransferItem>>()
+        val logicalGroups = linkedMapOf<String, MutableList<TransferItem>>()
         val orderedEntries = mutableListOf<Pair<String?, TransferItem?>>()
 
         items.forEach { item ->
-            if (isSplitBundleFolder(item.relativePath)) {
-                val folderKey = item.relativePath.trim().trim('/').substringBefore('/')
-                if (folderKey !in splitGroups) {
-                    splitGroups[folderKey] = mutableListOf()
-                    orderedEntries.add(folderKey to null)
+            val groupKey = LogicalTransferGrouper.resolveLogicalGroupKey(item)
+            if (groupKey != null) {
+                if (groupKey !in logicalGroups) {
+                    logicalGroups[groupKey] = mutableListOf()
+                    orderedEntries.add(groupKey to null)
                 }
-                splitGroups[folderKey]?.add(item)
+                logicalGroups[groupKey]?.add(item)
             } else if (!isHiddenInternalArtifact(item.fileName)) {
                 orderedEntries.add(null to item)
             }
         }
 
-        orderedEntries.forEach { (bundleFolder, singleItem) ->
-            if (bundleFolder != null) {
-                val parts = splitGroups[bundleFolder].orEmpty()
-                if (parts.isEmpty()) return@forEach
-                val basePart = parts.firstOrNull { it.fileName.equals("base.apk", ignoreCase = true) }
-                    ?: parts.firstOrNull { it.fileName.endsWith(".apk", ignoreCase = true) }
-                    ?: parts.first()
-                val totalBytes = parts.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
-                val transferredBytes = parts.sumOf {
+        orderedEntries.forEach { (groupKey, singleItem) ->
+            if (groupKey != null) {
+                val allParts = logicalGroups[groupKey].orEmpty()
+                if (allParts.isEmpty()) return@forEach
+                val apkParts = allParts.filterNot { isHiddenInternalArtifact(it.fileName) }
+                    .ifEmpty { allParts }
+                val basePart = apkParts.firstOrNull { it.isBaseApk }
+                    ?: apkParts.firstOrNull { it.fileName.equals("base.apk", ignoreCase = true) }
+                    ?: apkParts.firstOrNull { it.fileName.endsWith(".apk", ignoreCase = true) }
+                    ?: apkParts.first()
+                val totalBytes = apkParts.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
+                val transferredBytes = apkParts.sumOf {
                     if (it.state == TransferState.COMPLETED) it.fileSizeBytes else it.bytesTransferred.coerceAtLeast(0L)
                 }
-                val combinedState = resolveCombinedState(parts)
+                val combinedState = resolveCombinedState(allParts)
                 val localUri = basePart.destinationUri ?: basePart.sourceUri
                 val iconPath = basePart.destinationUri ?: basePart.sourceUri ?: basePart.tempFilePath
+                val folderName = basePart.relativePath.trim().trim('/').substringBefore('/').takeIf { it.isNotBlank() }
+                val resolvedTitle = basePart.appName?.takeIf { it.isNotBlank() }
+                    ?: cleanAppDisplayName(basePart.fileName, folderName.orEmpty())
+                val declaredCount = apkParts.maxOfOrNull { it.expectedComponentCount }
+                    ?.coerceAtLeast(apkParts.size)
+                    ?: apkParts.size
+                val completedCount = apkParts.count { it.state == TransferState.COMPLETED }
 
                 result.add(
                     TransferDisplayItem(
-                        key = "bundle_$bundleFolder",
-                        displayTitle = cleanAppDisplayName(basePart.fileName, bundleFolder),
+                        key = "bundle_$groupKey",
+                        displayTitle = resolvedTitle,
                         fileType = TransferFileType.APK,
                         mimeType = "application/vnd.android.package-archive",
                         isApp = true,
@@ -386,13 +433,20 @@ object TransferDisplayPresentation {
                         localUri = localUri,
                         iconApkPathOrUri = iconPath,
                         rawFileName = basePart.fileName,
-                        bundleFolderName = bundleFolder
+                        bundleFolderName = folderName,
+                        packageName = basePart.packageName,
+                        versionName = basePart.versionName,
+                        componentCount = declaredCount,
+                        completedComponentCount = completedCount,
+                        iconCachePath = basePart.iconCachePath ?: apkParts.firstNotNullOfOrNull { it.iconCachePath },
+                        components = apkParts
                     )
                 )
             } else if (singleItem != null) {
                 val isApp = isAppItem(singleItem)
                 val cleanTitle = if (isApp) {
-                    cleanAppDisplayName(singleItem.fileName, singleItem.relativePath)
+                    singleItem.appName?.takeIf { it.isNotBlank() }
+                        ?: cleanAppDisplayName(singleItem.fileName, singleItem.relativePath)
                 } else {
                     singleItem.displayPath
                 }
@@ -413,7 +467,13 @@ object TransferDisplayPresentation {
                         state = singleItem.state,
                         localUri = localUri,
                         iconApkPathOrUri = if (isApp) (localUri ?: singleItem.tempFilePath) else null,
-                        rawFileName = singleItem.fileName
+                        rawFileName = singleItem.fileName,
+                        packageName = singleItem.packageName,
+                        versionName = singleItem.versionName,
+                        componentCount = if (isApp) singleItem.expectedComponentCount.coerceAtLeast(1) else 1,
+                        completedComponentCount = if (singleItem.state == TransferState.COMPLETED) 1 else 0,
+                        iconCachePath = singleItem.iconCachePath,
+                        components = if (isApp) listOf(singleItem) else emptyList()
                     )
                 )
             }
@@ -482,7 +542,11 @@ fun TransferItemVisualAvatar(
 ) {
     val context = LocalContext.current
     val appIcon = if (item.isApp) {
-        rememberAppIconBitmap(apkPathOrUri = item.iconApkPathOrUri)
+        rememberAppIconBitmap(
+            packageName = item.packageName,
+            apkPathOrUri = item.iconApkPathOrUri,
+            iconCachePath = item.iconCachePath
+        )
     } else {
         null
     }
@@ -677,9 +741,15 @@ fun ReceivedHistoryAppIcon(
     appDisplayName: String,
     recordKey: String,
     iconSize: Dp = 44.dp,
+    packageName: String? = null,
+    iconCachePath: String? = null,
     modifier: Modifier = Modifier
 ) {
-    val appIcon = rememberAppIconBitmap(apkPathOrUri = apkPathOrUri)
+    val appIcon = rememberAppIconBitmap(
+        packageName = packageName,
+        apkPathOrUri = apkPathOrUri,
+        iconCachePath = iconCachePath
+    )
     val glowPrimary = ShareFlowMarpleColors.Coral
     val glowSecondary = ShareFlowMarpleColors.Peach
 

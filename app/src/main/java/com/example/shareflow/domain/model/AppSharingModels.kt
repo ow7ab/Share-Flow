@@ -143,7 +143,13 @@ data class ExtractedApkArtifact(
     val sizeBytes: Long,
     val sha256Checksum: String,
     val isSplitPart: Boolean,
-    val isBundleManifest: Boolean = false
+    val isBundleManifest: Boolean = false,
+    val versionCode: Long = 0L,
+    val logicalGroupId: String? = null,
+    val isBaseApk: Boolean = false,
+    val splitName: String? = null,
+    val expectedComponentCount: Int = 1,
+    val iconCachePath: String? = null
 )
 
 /**

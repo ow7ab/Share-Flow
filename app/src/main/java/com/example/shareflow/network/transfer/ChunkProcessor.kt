@@ -130,6 +130,27 @@ class ChunkProcessor(
         chunkSizeBytes: Int,
         startChunkIndex: Int,
         onChunk: suspend (chunkIndex: Int, byteOffset: Long, data: ByteArray, sha256: ByteArray) -> AppResult<Unit>
+    ): AppResult<Unit> = streamSourceChunksZeroCopy(
+        sourceUri = sourceUri,
+        fileSizeBytes = fileSizeBytes,
+        chunkSizeBytes = chunkSizeBytes,
+        startChunkIndex = startChunkIndex
+    ) { chunkIndex, byteOffset, buffer, bytesRead, sha256 ->
+        val chunkBytes = if (bytesRead == buffer.size) buffer.copyOf() else buffer.copyOf(bytesRead)
+        onChunk(chunkIndex, byteOffset, chunkBytes, sha256)
+    }
+
+    /**
+     * Zero-copy streaming chunk reader: reuses a single [chunkSizeBytes] buffer across the entire file
+     * and computes SHA-256 over the active `[0, bytesRead)` slice without allocating a copy per chunk.
+     * Callers MUST consume or encode [buffer] before returning from [onChunk].
+     */
+    suspend fun streamSourceChunksZeroCopy(
+        sourceUri: String,
+        fileSizeBytes: Long,
+        chunkSizeBytes: Int,
+        startChunkIndex: Int,
+        onChunk: suspend (chunkIndex: Int, byteOffset: Long, buffer: ByteArray, bytesRead: Int, sha256: ByteArray) -> AppResult<Unit>
     ): AppResult<Unit> {
         val streamResult = dataSource.openInputStream(sourceUri)
         if (streamResult is AppResult.Failure) return streamResult
@@ -142,7 +163,6 @@ class ChunkProcessor(
 
         val input = (streamResult as AppResult.Success).data
         return input.use { stream ->
-            // Skip to resume offset reliably using bounded skip loop
             if (startOffset > 0L) {
                 val skipped = skipFully(stream, startOffset)
                 if (!skipped) {
@@ -166,9 +186,8 @@ class ChunkProcessor(
                         AppError.Storage("Unexpected EOF while streaming source file at offset $currentOffset")
                     )
                 }
-                val chunkBytes = buffer.copyOf(bytesRead)
-                val digest = computeChunkSha256(chunkBytes)
-                val emitResult = onChunk(chunkIndex, currentOffset, chunkBytes, digest)
+                val digest = computeChunkSha256(buffer, bytesRead)
+                val emitResult = onChunk(chunkIndex, currentOffset, buffer, bytesRead, digest)
                 if (emitResult is AppResult.Failure) {
                     return@use emitResult
                 }
@@ -509,10 +528,13 @@ class ChunkProcessor(
             return ((fileSizeBytes + cs - 1L) / cs).toInt()
         }
 
-        fun computeChunkSha256(data: ByteArray): ByteArray {
+        fun computeChunkSha256(data: ByteArray, length: Int = data.size): ByteArray {
             val digest = chunkSha256ThreadLocal.get() ?: MessageDigest.getInstance("SHA-256")
             digest.reset()
-            return digest.digest(data)
+            if (length > 0) {
+                digest.update(data, 0, length)
+            }
+            return digest.digest()
         }
 
         fun verifyChunkSha256(data: ByteArray, expectedDigest: ByteArray): Boolean {

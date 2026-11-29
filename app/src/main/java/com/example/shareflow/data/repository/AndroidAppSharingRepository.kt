@@ -8,11 +8,13 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
+import android.util.LruCache
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import com.example.shareflow.core.common.AppError
 import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.core.security.ChecksumVerifier
+import com.example.shareflow.data.apps.ApkMetadataExtractor
 import com.example.shareflow.domain.model.ApkExtractionStatus
 import com.example.shareflow.domain.model.ExtractedApkArtifact
 import com.example.shareflow.domain.model.InstalledAppInfo
@@ -107,10 +109,17 @@ class AndroidAppSharingRepository(
     private val transferHistoryRepository: TransferHistoryRepository,
     private val checksumVerifier: ChecksumVerifier,
     private val apkArchiveInspector: ApkArchiveInspector = AndroidApkArchiveInspector(context),
+    private val apkMetadataExtractor: ApkMetadataExtractor? = null,
     private val receiveRootProvider: () -> File = { ChunkProcessor.defaultReceiveRoot(context) },
     private val exportRootProvider: () -> File = { File(context.cacheDir, APK_EXPORT_DIR_NAME) },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AppSharingRepository {
+
+    /**
+     * Bounded LRU cache avoiding repeated full-file SHA-256 disk hashing and PackageManager archive
+     * parsing on every Room transfer_history emission when APK files on disk are unchanged.
+     */
+    private val receivedApkVerificationCache = LruCache<String, ReceivedApkInfo>(RECEIVED_APK_CACHE_ENTRIES)
 
     override suspend fun listShareableApps(includeSystemApps: Boolean): AppResult<List<InstalledAppInfo>> =
         when (val result = discoverInstalledApps(includeSystemApps)) {
@@ -215,6 +224,22 @@ class AndroidAppSharingRepository(
             }
 
             val safeAppStem = sanitizeSegment("${app.appName}_v${app.versionName}")
+            val logicalGroupId = ApkMetadataExtractor.buildLogicalGroupId(app.packageName, app.versionCode)
+            val expectedComponentCount = if (app.isSplitApk && app.splitApkPaths.isNotEmpty()) {
+                1 + app.splitApkPaths.size
+            } else {
+                1
+            }
+            val extractedMeta = apkMetadataExtractor?.buildMetadataForInstalledApp(
+                app = app,
+                baseApkFileName = if (app.isSplitApk && app.splitApkPaths.isNotEmpty()) "base.apk" else "$safeAppStem.apk",
+                splitNames = app.splitApkPaths.mapNotNull { path ->
+                    ApkMetadataExtractor.inferSplitNameFromFileName(File(path).name)
+                        ?: File(path).nameWithoutExtension.takeIf { it.isNotBlank() }
+                }
+            )
+            val iconCachePath = extractedMeta?.iconCachePath
+
             if (app.isSplitApk && app.splitApkPaths.isNotEmpty()) {
                 val relativeFolder = "${safeAppStem}_split_apk"
                 val targetFolder = File(batchDir, relativeFolder).apply { mkdirs() }
@@ -243,7 +268,13 @@ class AndroidAppSharingRepository(
                                 uriString = Uri.fromFile(baseDest).toString(),
                                 sizeBytes = copyRes.data.sizeBytes,
                                 sha256Checksum = copyRes.data.sha256Hex,
-                                isSplitPart = true
+                                isSplitPart = true,
+                                versionCode = app.versionCode,
+                                logicalGroupId = logicalGroupId,
+                                isBaseApk = true,
+                                splitName = null,
+                                expectedComponentCount = expectedComponentCount,
+                                iconCachePath = iconCachePath
                             )
                         )
                     }
@@ -261,6 +292,8 @@ class AndroidAppSharingRepository(
                     val rawSplitStem = splitSource.nameWithoutExtension.ifBlank { "split_${idx + 1}" }
                     val splitDestName = "${sanitizeSegment(rawSplitStem)}.apk"
                     val splitDest = allocateUniqueExportFile(targetFolder, splitDestName)
+                    val resolvedSplitName = ApkMetadataExtractor.inferSplitNameFromFileName(splitDest.name)
+                        ?: rawSplitStem
                     when (val splitCopy = streamCopyWithSha256(splitSource, splitDest)) {
                         is AppResult.Failure -> return@withContext splitCopy
                         is AppResult.Success -> {
@@ -283,7 +316,13 @@ class AndroidAppSharingRepository(
                                     uriString = Uri.fromFile(splitDest).toString(),
                                     sizeBytes = splitCopy.data.sizeBytes,
                                     sha256Checksum = splitCopy.data.sha256Hex,
-                                    isSplitPart = true
+                                    isSplitPart = true,
+                                    versionCode = app.versionCode,
+                                    logicalGroupId = logicalGroupId,
+                                    isBaseApk = false,
+                                    splitName = resolvedSplitName,
+                                    expectedComponentCount = expectedComponentCount,
+                                    iconCachePath = iconCachePath
                                 )
                             )
                         }
@@ -317,7 +356,13 @@ class AndroidAppSharingRepository(
                         sizeBytes = manifestFile.length(),
                         sha256Checksum = manifestSha,
                         isSplitPart = true,
-                        isBundleManifest = true
+                        isBundleManifest = true,
+                        versionCode = app.versionCode,
+                        logicalGroupId = logicalGroupId,
+                        isBaseApk = false,
+                        splitName = null,
+                        expectedComponentCount = expectedComponentCount,
+                        iconCachePath = iconCachePath
                     )
                 )
             } else {
@@ -337,7 +382,13 @@ class AndroidAppSharingRepository(
                                 uriString = Uri.fromFile(destFile).toString(),
                                 sizeBytes = copyRes.data.sizeBytes,
                                 sha256Checksum = copyRes.data.sha256Hex,
-                                isSplitPart = false
+                                isSplitPart = false,
+                                versionCode = app.versionCode,
+                                logicalGroupId = logicalGroupId,
+                                isBaseApk = true,
+                                splitName = null,
+                                expectedComponentCount = 1,
+                                iconCachePath = iconCachePath
                             )
                         )
                     }
@@ -362,7 +413,17 @@ class AndroidAppSharingRepository(
                 val results = mutableListOf<ReceivedApkInfo>()
 
                 for (rec in receivedApkRecords) {
-                    val resolvedFile = resolveLocalFileFromUri(rec.localUri)
+                    // Track all child component canonical paths so the fallback disk scan doesn't duplicate them
+                    rec.components.forEach { comp ->
+                        resolveLocalFileFromUri(comp.localUri)?.let { compFile ->
+                            runCatching { compFile.canonicalPath }.getOrNull()?.let { seenCanonicalPaths.add(it) }
+                        }
+                    }
+
+                    val baseComponent = rec.components.firstOrNull { it.isBaseApk }
+                        ?: rec.components.firstOrNull { it.fileName.equals("base.apk", ignoreCase = true) }
+                        ?: rec.components.firstOrNull()
+                    val resolvedFile = resolveLocalFileFromUri(baseComponent?.localUri ?: rec.localUri)
                     if (resolvedFile == null) {
                         results.add(
                             ReceivedApkInfo(
@@ -370,11 +431,11 @@ class AndroidAppSharingRepository(
                                 fileName = rec.fileName.substringAfterLast('/'),
                                 filePath = rec.localUri.orEmpty(),
                                 fileSizeBytes = rec.fileSizeBytes,
-                                packageName = null,
-                                appLabel = null,
-                                versionName = null,
-                                versionCode = null,
-                                expectedSha256 = rec.sha256Checksum,
+                                packageName = rec.packageName,
+                                appLabel = rec.appName,
+                                versionName = rec.versionName,
+                                versionCode = rec.versionCode,
+                                expectedSha256 = baseComponent?.sha256Checksum ?: rec.sha256Checksum,
                                 actualSha256 = null,
                                 integrityStatus = ReceivedApkIntegrityStatus.FILE_MISSING,
                                 statusDetail = "Received APK file path is unavailable on disk.",
@@ -384,20 +445,23 @@ class AndroidAppSharingRepository(
                         )
                         continue
                     }
-                    // For split APK bundles, represent the entire bundle via base.apk instead of showing
-                    // separate entries for resource/ABI config splits (which PackageManager cannot parse standalone).
+                    // For legacy flat split APK rows, represent the bundle via base.apk only.
                     val parentHasManifest = resolvedFile.parentFile?.let {
                         File(it, BUNDLE_MANIFEST_FILE_NAME).exists()
                     } == true
-                    if (parentHasManifest && !resolvedFile.name.equals("base.apk", ignoreCase = true)) {
+                    if (parentHasManifest &&
+                        rec.components.isEmpty() &&
+                        !resolvedFile.name.equals("base.apk", ignoreCase = true)
+                    ) {
                         runCatching { resolvedFile.canonicalPath }.getOrNull()?.let { seenCanonicalPaths.add(it) }
                         continue
                     }
                     runCatching { resolvedFile.canonicalPath }.getOrNull()?.let { seenCanonicalPaths.add(it) }
+                    val expectedBaseSha = baseComponent?.sha256Checksum ?: rec.sha256Checksum
                     results.add(
-                        verifyReceivedApkInternal(
+                        verifyReceivedApkCached(
                             apkFile = resolvedFile,
-                            expectedSha256 = rec.sha256Checksum,
+                            expectedSha256 = expectedBaseSha,
                             recordId = rec.id,
                             peerDeviceName = rec.peerDeviceName,
                             receivedAtEpochMillis = rec.completedAtEpochMillis ?: rec.startedAtEpochMillis
@@ -426,7 +490,7 @@ class AndroidAppSharingRepository(
                             val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
                             if (seenCanonicalPaths.add(canonical)) {
                                 results.add(
-                                    verifyReceivedApkInternal(
+                                    verifyReceivedApkCached(
                                         apkFile = file,
                                         expectedSha256 = null,
                                         recordId = "disk_${canonical.hashCode()}",
@@ -670,6 +734,41 @@ class AndroidAppSharingRepository(
         }
     }
 
+    private fun verifyReceivedApkCached(
+        apkFile: File,
+        expectedSha256: String?,
+        recordId: String,
+        peerDeviceName: String?,
+        receivedAtEpochMillis: Long
+    ): ReceivedApkInfo {
+        if (!apkFile.exists() || !apkFile.isFile) {
+            return verifyReceivedApkInternal(
+                apkFile = apkFile,
+                expectedSha256 = expectedSha256,
+                recordId = recordId,
+                peerDeviceName = peerDeviceName,
+                receivedAtEpochMillis = receivedAtEpochMillis
+            )
+        }
+        val siblingCount = apkFile.parentFile?.listFiles()?.size ?: 0
+        val cacheKey = "${apkFile.absolutePath}|${apkFile.length()}|${apkFile.lastModified()}|$siblingCount|${expectedSha256.orEmpty()}|$recordId"
+        receivedApkVerificationCache.get(cacheKey)?.let { cached ->
+            return cached.copy(
+                peerDeviceName = peerDeviceName,
+                receivedAtEpochMillis = receivedAtEpochMillis
+            )
+        }
+        val computed = verifyReceivedApkInternal(
+            apkFile = apkFile,
+            expectedSha256 = expectedSha256,
+            recordId = recordId,
+            peerDeviceName = peerDeviceName,
+            receivedAtEpochMillis = receivedAtEpochMillis
+        )
+        receivedApkVerificationCache.put(cacheKey, computed)
+        return computed
+    }
+
     private fun verifyReceivedApkInternal(
         apkFile: File,
         expectedSha256: String?,
@@ -897,7 +996,8 @@ class AndroidAppSharingRepository(
         const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         const val APK_EXPORT_DIR_NAME = "shareflow_apk_exports"
         const val BUNDLE_MANIFEST_FILE_NAME = "shareflow_app_manifest.json"
-        private const val STREAM_BUFFER_BYTES = 64 * 1024
+        private const val STREAM_BUFFER_BYTES = 128 * 1024
+        private const val RECEIVED_APK_CACHE_ENTRIES = 128
         private const val EXPORT_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
     }
 }

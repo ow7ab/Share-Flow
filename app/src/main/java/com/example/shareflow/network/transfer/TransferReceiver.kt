@@ -5,8 +5,11 @@ import com.example.shareflow.core.common.AppError
 import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.core.common.Clock
 import com.example.shareflow.core.common.SystemClock
+import com.example.shareflow.data.apps.ApkMetadataExtractor
+import com.example.shareflow.data.apps.LogicalTransferGrouper
 import com.example.shareflow.data.files.ReceivedFilePublisher
 import com.example.shareflow.domain.model.IncomingTransferOffer
+import com.example.shareflow.domain.model.LogicalTransferType
 import com.example.shareflow.domain.model.TransferConfig
 import com.example.shareflow.domain.model.TransferDirection
 import com.example.shareflow.domain.model.TransferFileType
@@ -31,11 +34,11 @@ fun interface IncomingTransferOfferCallback {
 /**
  * Streaming, integrity-enforced file transfer receiver operating over [EncryptedPeerChannel].
  * Validates metadata, checks free storage space, verifies every chunk's SHA-256, prevents duplicate
- * overwrites, and ONLY marks a file COMPLETED after:
+ * overwrites, and ONLY marks a file or logical Split APK package COMPLETED after:
  * 1. All expected chunks arrive,
  * 2. The destination file is finalized safely without overwriting existing files,
  * 3. Streaming SHA-256 verification succeeds, and
- * 4. The atomic Room database transaction commits.
+ * 4. All required package components are verified and committed in an atomic Room transaction.
  */
 class TransferReceiver(
     private val chunkProcessor: ChunkProcessor,
@@ -44,7 +47,8 @@ class TransferReceiver(
     private val transferRepository: TransferRepository,
     private val clock: Clock = SystemClock(),
     private val receivedFilePublisher: ReceivedFilePublisher? = null,
-    private val onFilePublished: () -> Unit = {}
+    private val onFilePublished: () -> Unit = {},
+    private val apkMetadataExtractor: ApkMetadataExtractor? = null
 ) {
     /**
      * Handles a single incoming transfer session starting from an already-received [offerPayload]
@@ -99,6 +103,17 @@ class TransferReceiver(
         val now = clock.nowEpochMillis()
         val peer = channel.remotePeer
 
+        // Persist any pre-transfer application icon manifests immediately so the UI renders authentic icons before chunks arrive
+        val iconCacheByGroupId = HashMap<String, String>()
+        val manifestByGroupId = HashMap<String, TransferWireProtocol.WireAppMetadataManifest>()
+        for (manifest in offer.appManifests) {
+            manifestByGroupId[manifest.logicalGroupId] = manifest
+            if (manifest.iconBytes.isNotEmpty()) {
+                apkMetadataExtractor?.saveReceivedIconBytes(manifest.logicalGroupId, manifest.iconBytes)
+                    ?.let { iconCacheByGroupId[manifest.logicalGroupId] = it }
+            }
+        }
+
         // 1. Resolve verified resume checkpoints for each item (never trust unverified partials)
         val resumeDecisions = mutableListOf<TransferWireProtocol.ItemResumeDecision>()
         val items = mutableListOf<TransferItem>()
@@ -126,6 +141,8 @@ class TransferReceiver(
                     resumeByteOffset = resumeByteOffset
                 )
             )
+            val groupManifest = desc.logicalGroupId?.let { manifestByGroupId[it] }
+            val resolvedIconPath = desc.logicalGroupId?.let { iconCacheByGroupId[it] }
             items.add(
                 TransferItem(
                     itemId = desc.itemId,
@@ -145,7 +162,16 @@ class TransferReceiver(
                     state = if (alreadyDone) TransferState.COMPLETED else TransferState.WAITING_APPROVAL,
                     isRecoverable = !alreadyDone,
                     startedAtEpochMillis = now,
-                    completedAtEpochMillis = if (alreadyDone) now else null
+                    completedAtEpochMillis = if (alreadyDone) now else null,
+                    logicalGroupId = desc.logicalGroupId,
+                    packageName = desc.packageName ?: groupManifest?.packageName?.takeIf { it.isNotBlank() },
+                    appName = desc.appName ?: groupManifest?.appName?.takeIf { it.isNotBlank() },
+                    versionName = desc.versionName ?: groupManifest?.versionName?.takeIf { it.isNotBlank() },
+                    versionCode = desc.versionCode ?: groupManifest?.versionCode?.takeIf { it > 0L },
+                    isBaseApk = desc.isBaseApk,
+                    splitName = desc.splitName,
+                    expectedComponentCount = desc.expectedComponentCount.coerceAtLeast(groupManifest?.totalComponents ?: 1),
+                    iconCachePath = resolvedIconPath
                 )
             )
         }
@@ -262,7 +288,8 @@ class TransferReceiver(
 
         val maxWindowByBytes = (MAX_IN_FLIGHT_WINDOW_BYTES / offer.chunkSizeBytes).coerceAtLeast(1)
         val windowCredits = minOf(config.validatedMaxInFlight, maxWindowByBytes)
-        val lastCheckpointedChunk = HashMap<String, Int>()
+        val lastCheckpointedBytes = HashMap<String, Long>()
+        val lastCheckpointedEpochMs = HashMap<String, Long>()
         val verifiedChunksByItem = HashMap<String, BitSet>()
         mutableItems.forEach { item ->
             val bs = BitSet(item.totalChunks.coerceAtLeast(1))
@@ -396,9 +423,14 @@ class TransferReceiver(
                                     isRecoverable = true
                                 )
 
-                                val prevCkpt = lastCheckpointedChunk[item.itemId] ?: 0
-                                if (contiguousChunks - prevCkpt >= CHECKPOINT_INTERVAL_CHUNKS) {
-                                    lastCheckpointedChunk[item.itemId] = contiguousChunks
+                                val prevCkptBytes = lastCheckpointedBytes[item.itemId] ?: 0L
+                                val prevCkptMs = lastCheckpointedEpochMs[item.itemId] ?: 0L
+                                val nowMs = clock.nowEpochMillis()
+                                if (writtenBytes - prevCkptBytes >= CHECKPOINT_INTERVAL_BYTES ||
+                                    nowMs - prevCkptMs >= CHECKPOINT_INTERVAL_MS
+                                ) {
+                                    lastCheckpointedBytes[item.itemId] = writtenBytes
+                                    lastCheckpointedEpochMs[item.itemId] = nowMs
                                     transferRepository.updateItemProgress(
                                         itemId = item.itemId,
                                         bytesTransferred = writtenBytes,
@@ -443,7 +475,8 @@ class TransferReceiver(
                         val verifyOutcome = finalizeAndVerifyItem(
                             channel = channel,
                             session = currentSession,
-                            item = mutableItems[idx],
+                            allSessionItems = mutableItems,
+                            itemIndex = idx,
                             destinationRoot = destinationRoot,
                             receivedChunkCount = contiguousVerifiedCount,
                             onUpdateItem = { updated ->
@@ -583,11 +616,13 @@ class TransferReceiver(
     private suspend fun finalizeAndVerifyItem(
         channel: EncryptedPeerChannel,
         session: TransferSession,
-        item: TransferItem,
+        allSessionItems: MutableList<TransferItem>,
+        itemIndex: Int,
         destinationRoot: File,
         receivedChunkCount: Int,
         onUpdateItem: (TransferItem) -> Unit
     ): AppResult<TransferItem> {
+        val item = allSessionItems[itemIndex]
         onUpdateItem(item.copy(state = TransferState.VERIFYING))
 
         // Step 1: Verify all expected chunks arrived
@@ -663,7 +698,7 @@ class TransferReceiver(
             published?.publicContentUri ?: Uri.fromFile(finalizedFile).toString()
         }
 
-        // Step 4: Atomic Room DB transaction (item COMPLETED + verified TransferHistory record)
+        // Step 4: Atomic Room DB transaction (unified parent-child commit for Split APK bundles; single row for standalone files)
         val now = clock.nowEpochMillis()
         val completedItem = item.copy(
             fileName = finalizedFile.name,
@@ -677,29 +712,69 @@ class TransferReceiver(
             isRecoverable = false,
             completedAtEpochMillis = now
         )
-        val historyRecord = TransferRecord(
-            id = completedItem.itemId,
-            sessionId = session.sessionId,
-            fileName = completedItem.displayPath,
-            mimeType = completedItem.mimeType,
-            fileType = completedItem.fileType,
-            fileSizeBytes = completedItem.fileSizeBytes,
-            bytesTransferred = completedItem.fileSizeBytes,
-            direction = TransferDirection.RECEIVED,
-            status = TransferStatus.COMPLETED_VERIFIED,
-            peerDeviceId = session.peer.deviceId,
-            peerDeviceName = session.peer.displayName,
-            localUri = completedItem.destinationUri,
-            sha256Checksum = verifiedHash,
-            isChecksumVerified = true,
-            startedAtEpochMillis = completedItem.startedAtEpochMillis,
-            completedAtEpochMillis = now
-        )
-        val commitRes = transferRepository.commitVerifiedItemCompletion(
-            completedItem = completedItem,
-            historyRecord = historyRecord,
-            sessionUpdatedAtEpochMillis = now
-        )
+        allSessionItems[itemIndex] = completedItem
+
+        val groupKey = LogicalTransferGrouper.resolveLogicalGroupKey(completedItem)
+        val commitRes = if (groupKey != null) {
+            val groupItems = allSessionItems.filter {
+                LogicalTransferGrouper.resolveLogicalGroupKey(it) == groupKey
+            }
+            val (parentRecord, components) = LogicalTransferGrouper.buildLogicalGroupHistoryRecord(
+                session = session,
+                groupKey = groupKey,
+                groupItems = groupItems,
+                nowEpochMillis = now
+            )
+            transferRepository.commitLogicalGroupComponentCompletion(
+                completedItem = completedItem,
+                parentHistoryRecord = parentRecord,
+                components = components,
+                sessionUpdatedAtEpochMillis = now
+            )
+        } else if (LogicalTransferGrouper.isInternalBundleManifest(completedItem.fileName)) {
+            transferRepository.upsertItem(completedItem)
+        } else {
+            val durationMs = (now - completedItem.startedAtEpochMillis.takeIf { it > 0L }?.let { it }
+                .let { it ?: session.createdAtEpochMillis }).coerceAtLeast(1L)
+            val avgSpeed = if (completedItem.fileSizeBytes > 0L) (completedItem.fileSizeBytes * 1000L) / durationMs else null
+            val historyRecord = TransferRecord(
+                id = completedItem.itemId,
+                sessionId = session.sessionId,
+                fileName = completedItem.displayPath,
+                mimeType = completedItem.mimeType,
+                fileType = completedItem.fileType,
+                fileSizeBytes = completedItem.fileSizeBytes,
+                bytesTransferred = completedItem.fileSizeBytes,
+                direction = TransferDirection.RECEIVED,
+                status = TransferStatus.COMPLETED_VERIFIED,
+                peerDeviceId = session.peer.deviceId,
+                peerDeviceName = session.peer.displayName,
+                localUri = completedItem.destinationUri,
+                sha256Checksum = verifiedHash,
+                isChecksumVerified = true,
+                startedAtEpochMillis = completedItem.startedAtEpochMillis,
+                completedAtEpochMillis = now,
+                logicalTransferType = if (isApkFile) {
+                    LogicalTransferType.APPLICATION_PACKAGE
+                } else {
+                    LogicalTransferType.SINGLE_FILE
+                },
+                packageName = completedItem.packageName,
+                appName = completedItem.appName,
+                versionName = completedItem.versionName,
+                versionCode = completedItem.versionCode,
+                componentCount = 1,
+                completedComponentCount = 1,
+                iconCachePath = completedItem.iconCachePath,
+                averageSpeedBytesPerSec = avgSpeed
+            )
+            transferRepository.commitVerifiedItemCompletion(
+                completedItem = completedItem,
+                historyRecord = historyRecord,
+                sessionUpdatedAtEpochMillis = now
+            )
+        }
+
         if (commitRes is AppResult.Failure) {
             sendFileVerified(channel, item.itemId, false, verifiedHash, commitRes.error.message)
             onUpdateItem(item.copy(state = TransferState.FAILED, errorMessage = commitRes.error.message, isRecoverable = false))
@@ -807,6 +882,34 @@ class TransferReceiver(
         return AppResult.Failure(AppError.Network(reason))
     }
 
+    private suspend fun finalizeIncompleteLogicalGroups(
+        session: TransferSession,
+        mutableItems: List<TransferItem>
+    ) {
+        val now = clock.nowEpochMillis()
+        val groups = mutableItems.groupBy { LogicalTransferGrouper.resolveLogicalGroupKey(it) }
+        for ((groupKey, groupItems) in groups) {
+            if (groupKey == null) continue
+            if (groupItems.any { it.state == TransferState.COMPLETED } &&
+                groupItems.any { it.state != TransferState.COMPLETED }
+            ) {
+                val (parentRecord, components) = LogicalTransferGrouper.buildLogicalGroupHistoryRecord(
+                    session = session,
+                    groupKey = groupKey,
+                    groupItems = groupItems,
+                    nowEpochMillis = now
+                )
+                val anchorItem = groupItems.firstOrNull { it.state != TransferState.COMPLETED } ?: groupItems.first()
+                transferRepository.commitLogicalGroupComponentCompletion(
+                    completedItem = anchorItem,
+                    parentHistoryRecord = parentRecord,
+                    components = components,
+                    sessionUpdatedAtEpochMillis = now
+                )
+            }
+        }
+    }
+
     private suspend fun cancelReceiverSession(
         channel: EncryptedPeerChannel,
         session: TransferSession,
@@ -845,6 +948,7 @@ class TransferReceiver(
                 updatedAtEpochMillis = clock.nowEpochMillis()
             )
         )
+        finalizeIncompleteLogicalGroups(session, mutableItems)
         return AppResult.Failure(AppError.PermissionDenied("Transfer cancelled"))
     }
 
@@ -877,6 +981,7 @@ class TransferReceiver(
                 updatedAtEpochMillis = clock.nowEpochMillis()
             )
         )
+        finalizeIncompleteLogicalGroups(session, mutableItems)
         return AppResult.Failure(AppError.Storage(reason))
     }
 
@@ -884,8 +989,9 @@ class TransferReceiver(
         private const val IDLE_WAIT_TIMEOUT_MS = 0 // Block cleanly until offer or socket close
         private const val TRANSFER_IO_TIMEOUT_MS = 30_000
         private const val PAUSED_WAIT_TIMEOUT_MS = 10 * 60 * 1_000
-        private const val MAX_IN_FLIGHT_WINDOW_BYTES = 256 * 1024
-        private const val CHECKPOINT_INTERVAL_CHUNKS = 8
-        private const val PROGRESS_EMIT_INTERVAL_MS = 100L
+        private const val MAX_IN_FLIGHT_WINDOW_BYTES = 1024 * 1024
+        private const val CHECKPOINT_INTERVAL_BYTES = 2L * 1024L * 1024L
+        private const val CHECKPOINT_INTERVAL_MS = 1_500L
+        private const val PROGRESS_EMIT_INTERVAL_MS = 120L
     }
 }

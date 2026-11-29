@@ -68,7 +68,8 @@ data class TransferSessionEntity(
     ],
     indices = [
         Index(value = ["session_id"]),
-        Index(value = ["state"])
+        Index(value = ["state"]),
+        Index(value = ["session_id", "logical_group_id"])
     ]
 )
 data class TransferItemEntity(
@@ -114,7 +115,25 @@ data class TransferItemEntity(
     @ColumnInfo(name = "started_at_epoch_millis")
     val startedAtEpochMillis: Long,
     @ColumnInfo(name = "completed_at_epoch_millis")
-    val completedAtEpochMillis: Long?
+    val completedAtEpochMillis: Long?,
+    @ColumnInfo(name = "logical_group_id")
+    val logicalGroupId: String? = null,
+    @ColumnInfo(name = "package_name")
+    val packageName: String? = null,
+    @ColumnInfo(name = "app_name")
+    val appName: String? = null,
+    @ColumnInfo(name = "version_name")
+    val versionName: String? = null,
+    @ColumnInfo(name = "version_code")
+    val versionCode: Long? = null,
+    @ColumnInfo(name = "is_base_apk", defaultValue = "0")
+    val isBaseApk: Boolean = false,
+    @ColumnInfo(name = "split_name")
+    val splitName: String? = null,
+    @ColumnInfo(name = "expected_component_count", defaultValue = "1")
+    val expectedComponentCount: Int = 1,
+    @ColumnInfo(name = "icon_cache_path")
+    val iconCachePath: String? = null
 )
 
 data class TransferSessionWithItems(
@@ -147,7 +166,16 @@ fun TransferItemEntity.toDomain(): TransferItem = TransferItem(
     errorMessage = errorMessage,
     isRecoverable = isRecoverable,
     startedAtEpochMillis = startedAtEpochMillis,
-    completedAtEpochMillis = completedAtEpochMillis
+    completedAtEpochMillis = completedAtEpochMillis,
+    logicalGroupId = logicalGroupId,
+    packageName = packageName,
+    appName = appName,
+    versionName = versionName,
+    versionCode = versionCode,
+    isBaseApk = isBaseApk,
+    splitName = splitName,
+    expectedComponentCount = expectedComponentCount.coerceAtLeast(1),
+    iconCachePath = iconCachePath
 )
 
 fun TransferItem.toEntity(): TransferItemEntity = TransferItemEntity(
@@ -171,7 +199,16 @@ fun TransferItem.toEntity(): TransferItemEntity = TransferItemEntity(
     errorMessage = errorMessage,
     isRecoverable = isRecoverable,
     startedAtEpochMillis = startedAtEpochMillis,
-    completedAtEpochMillis = completedAtEpochMillis
+    completedAtEpochMillis = completedAtEpochMillis,
+    logicalGroupId = logicalGroupId,
+    packageName = packageName,
+    appName = appName,
+    versionName = versionName,
+    versionCode = versionCode,
+    isBaseApk = isBaseApk,
+    splitName = splitName,
+    expectedComponentCount = expectedComponentCount.coerceAtLeast(1),
+    iconCachePath = iconCachePath
 )
 
 fun TransferSessionWithItems.toDomain(): TransferSession {

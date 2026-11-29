@@ -19,8 +19,53 @@ import java.io.DataOutputStream
 object TransferWireProtocol {
 
     const val WIRE_VERSION: Int = 1
+    const val OFFER_EXT_MAGIC: Int = 0x53464D32 // "SFM2" backward-compatible trailing metadata block
     const val MAX_ITEMS_PER_SESSION: Int = 10_000
     const val MAX_RELATIVE_PATH_LENGTH: Int = 512
+    const val MAX_WIRE_ICON_BYTES: Int = 32 * 1024
+    const val MAX_APP_MANIFESTS_PER_OFFER: Int = 512
+
+    data class WireAppMetadataManifest(
+        val logicalGroupId: String,
+        val packageName: String,
+        val appName: String,
+        val versionName: String = "",
+        val versionCode: Long = 0L,
+        val isSplitBundle: Boolean = false,
+        val baseApkFileName: String = "base.apk",
+        val totalComponents: Int = 1,
+        val splitNames: List<String> = emptyList(),
+        val iconBytes: ByteArray = ByteArray(0)
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is WireAppMetadataManifest) return false
+            return logicalGroupId == other.logicalGroupId &&
+                packageName == other.packageName &&
+                appName == other.appName &&
+                versionName == other.versionName &&
+                versionCode == other.versionCode &&
+                isSplitBundle == other.isSplitBundle &&
+                baseApkFileName == other.baseApkFileName &&
+                totalComponents == other.totalComponents &&
+                splitNames == other.splitNames &&
+                iconBytes.contentEquals(other.iconBytes)
+        }
+
+        override fun hashCode(): Int {
+            var result = logicalGroupId.hashCode()
+            result = 31 * result + packageName.hashCode()
+            result = 31 * result + appName.hashCode()
+            result = 31 * result + versionName.hashCode()
+            result = 31 * result + versionCode.hashCode()
+            result = 31 * result + isSplitBundle.hashCode()
+            result = 31 * result + baseApkFileName.hashCode()
+            result = 31 * result + totalComponents
+            result = 31 * result + splitNames.hashCode()
+            result = 31 * result + iconBytes.contentHashCode()
+            return result
+        }
+    }
 
     data class OfferFileDescriptor(
         val itemId: String,
@@ -30,13 +75,22 @@ object TransferWireProtocol {
         val fileType: TransferFileType,
         val fileSizeBytes: Long,
         val totalChunks: Int,
-        val expectedSha256: String
+        val expectedSha256: String,
+        val logicalGroupId: String? = null,
+        val packageName: String? = null,
+        val appName: String? = null,
+        val versionName: String? = null,
+        val versionCode: Long? = null,
+        val isBaseApk: Boolean = false,
+        val splitName: String? = null,
+        val expectedComponentCount: Int = 1
     )
 
     data class TransferOffer(
         val sessionId: String,
         val chunkSizeBytes: Int,
-        val files: List<OfferFileDescriptor>
+        val files: List<OfferFileDescriptor>,
+        val appManifests: List<WireAppMetadataManifest> = emptyList()
     )
 
     data class ItemResumeDecision(
@@ -119,6 +173,50 @@ object TransferWireProtocol {
                 out.writeInt(file.totalChunks)
                 out.writeUTF(file.expectedSha256)
             }
+
+            // Backward-compatible trailing SFM2 extension carrying logical app grouping + pre-transfer icons
+            val hasExtendedMetadata = offer.appManifests.isNotEmpty() ||
+                offer.files.any { !it.logicalGroupId.isNullOrBlank() || !it.packageName.isNullOrBlank() }
+            if (hasExtendedMetadata) {
+                out.writeInt(OFFER_EXT_MAGIC)
+                out.writeInt(offer.files.size)
+                for (file in offer.files) {
+                    out.writeUTF(file.logicalGroupId.orEmpty())
+                    out.writeUTF(file.packageName.orEmpty())
+                    out.writeUTF(file.appName.orEmpty())
+                    out.writeUTF(file.versionName.orEmpty())
+                    out.writeLong(file.versionCode ?: -1L)
+                    out.writeBoolean(file.isBaseApk)
+                    out.writeUTF(file.splitName.orEmpty())
+                    out.writeInt(file.expectedComponentCount.coerceAtLeast(1))
+                }
+                val manifestsToWrite = offer.appManifests.take(MAX_APP_MANIFESTS_PER_OFFER)
+                out.writeInt(manifestsToWrite.size)
+                for (manifest in manifestsToWrite) {
+                    out.writeUTF(manifest.logicalGroupId)
+                    out.writeUTF(manifest.packageName)
+                    out.writeUTF(manifest.appName)
+                    out.writeUTF(manifest.versionName)
+                    out.writeLong(manifest.versionCode)
+                    out.writeBoolean(manifest.isSplitBundle)
+                    out.writeUTF(manifest.baseApkFileName)
+                    out.writeInt(manifest.totalComponents.coerceAtLeast(1))
+                    val safeSplits = manifest.splitNames.take(64)
+                    out.writeInt(safeSplits.size)
+                    for (split in safeSplits) {
+                        out.writeUTF(split.take(128))
+                    }
+                    val safeIcon = if (manifest.iconBytes.size <= MAX_WIRE_ICON_BYTES) {
+                        manifest.iconBytes
+                    } else {
+                        ByteArray(0)
+                    }
+                    out.writeInt(safeIcon.size)
+                    if (safeIcon.isNotEmpty()) {
+                        out.write(safeIcon)
+                    }
+                }
+            }
         }
         return baos.toByteArray()
     }
@@ -181,7 +279,86 @@ object TransferWireProtocol {
                     )
                 )
             }
-            AppResult.Success(TransferOffer(sessionId = sessionId, chunkSizeBytes = chunkSize, files = files))
+
+            val manifests = mutableListOf<WireAppMetadataManifest>()
+            if (input.available() >= 4) {
+                val magic = input.readInt()
+                if (magic == OFFER_EXT_MAGIC) {
+                    val extFileCount = input.readInt()
+                    if (extFileCount == count) {
+                        for (i in 0 until extFileCount) {
+                            val groupId = input.readUTF().trim().take(96).ifBlank { null }
+                            val pkgName = input.readUTF().trim().take(200).ifBlank { null }
+                            val appName = input.readUTF().trim().take(160).ifBlank { null }
+                            val verName = input.readUTF().trim().take(64).ifBlank { null }
+                            val rawVerCode = input.readLong()
+                            val verCode = rawVerCode.takeIf { it >= 0L }
+                            val isBase = input.readBoolean()
+                            val splitName = input.readUTF().trim().take(128).ifBlank { null }
+                            val expectedCount = input.readInt().coerceIn(1, MAX_ITEMS_PER_SESSION)
+                            files[i] = files[i].copy(
+                                logicalGroupId = groupId,
+                                packageName = pkgName,
+                                appName = appName,
+                                versionName = verName,
+                                versionCode = verCode,
+                                isBaseApk = isBase,
+                                splitName = splitName,
+                                expectedComponentCount = expectedCount
+                            )
+                        }
+                    }
+                    val manifestCount = input.readInt().coerceIn(0, MAX_APP_MANIFESTS_PER_OFFER)
+                    for (m in 0 until manifestCount) {
+                        val groupId = input.readUTF().trim().take(96)
+                        val pkgName = input.readUTF().trim().take(200)
+                        val appName = input.readUTF().trim().take(160)
+                        val verName = input.readUTF().trim().take(64)
+                        val verCode = input.readLong().coerceAtLeast(0L)
+                        val isSplit = input.readBoolean()
+                        val baseFile = input.readUTF().trim().take(200)
+                        val totalComponents = input.readInt().coerceIn(1, MAX_ITEMS_PER_SESSION)
+                        val splitCount = input.readInt().coerceIn(0, 64)
+                        val splits = ArrayList<String>(splitCount)
+                        for (s in 0 until splitCount) {
+                            splits.add(input.readUTF().trim().take(128))
+                        }
+                        val iconLen = input.readInt()
+                        if (iconLen < 0 || iconLen > MAX_WIRE_ICON_BYTES) {
+                            return AppResult.Failure(AppError.Validation("Invalid icon payload size in offer manifest: $iconLen"))
+                        }
+                        val iconBytes = ByteArray(iconLen)
+                        if (iconLen > 0) {
+                            input.readFully(iconBytes)
+                        }
+                        if (groupId.isNotEmpty()) {
+                            manifests.add(
+                                WireAppMetadataManifest(
+                                    logicalGroupId = groupId,
+                                    packageName = pkgName,
+                                    appName = appName,
+                                    versionName = verName,
+                                    versionCode = verCode,
+                                    isSplitBundle = isSplit,
+                                    baseApkFileName = baseFile,
+                                    totalComponents = totalComponents,
+                                    splitNames = splits,
+                                    iconBytes = iconBytes
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            AppResult.Success(
+                TransferOffer(
+                    sessionId = sessionId,
+                    chunkSizeBytes = chunkSize,
+                    files = files,
+                    appManifests = manifests
+                )
+            )
         }
     }.getOrElse { t ->
         AppResult.Failure(AppError.Validation("Malformed transfer offer payload: ${t.message ?: "parse error"}"))
@@ -286,16 +463,34 @@ object TransferWireProtocol {
         AppResult.Failure(AppError.Network("Malformed transfer offer response: ${t.message}", t))
     }
 
-    fun encodeChunkPacket(packet: ChunkPacket): ByteArray {
-        require(packet.chunkSha256.size == 32) { "Chunk SHA-256 digest must be 32 bytes" }
-        val baos = ByteArrayOutputStream(packet.data.size + 96)
+    fun encodeChunkPacket(packet: ChunkPacket): ByteArray = encodeChunkPacketSlice(
+        itemId = packet.itemId,
+        chunkIndex = packet.chunkIndex,
+        byteOffset = packet.byteOffset,
+        chunkSha256 = packet.chunkSha256,
+        data = packet.data,
+        dataLength = packet.data.size
+    )
+
+    fun encodeChunkPacketSlice(
+        itemId: String,
+        chunkIndex: Int,
+        byteOffset: Long,
+        chunkSha256: ByteArray,
+        data: ByteArray,
+        dataLength: Int
+    ): ByteArray {
+        require(chunkSha256.size == 32) { "Chunk SHA-256 digest must be 32 bytes" }
+        val baos = ByteArrayOutputStream(dataLength + 96)
         DataOutputStream(baos).use { out ->
-            out.writeUTF(packet.itemId)
-            out.writeInt(packet.chunkIndex)
-            out.writeLong(packet.byteOffset)
-            out.write(packet.chunkSha256)
-            out.writeInt(packet.data.size)
-            out.write(packet.data)
+            out.writeUTF(itemId)
+            out.writeInt(chunkIndex)
+            out.writeLong(byteOffset)
+            out.write(chunkSha256)
+            out.writeInt(dataLength)
+            if (dataLength > 0) {
+                out.write(data, 0, dataLength)
+            }
         }
         return baos.toByteArray()
     }
@@ -457,7 +652,15 @@ object TransferWireProtocol {
         fileType = fileType,
         fileSizeBytes = fileSizeBytes,
         totalChunks = totalChunks,
-        expectedSha256 = expectedSha256
+        expectedSha256 = expectedSha256,
+        logicalGroupId = logicalGroupId,
+        packageName = packageName,
+        appName = appName,
+        versionName = versionName,
+        versionCode = versionCode,
+        isBaseApk = isBaseApk,
+        splitName = splitName,
+        expectedComponentCount = expectedComponentCount
     )
 
     private const val HEX_CHARS = "0123456789abcdef"

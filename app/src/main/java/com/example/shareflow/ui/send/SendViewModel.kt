@@ -3,6 +3,8 @@ package com.example.shareflow.ui.send
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shareflow.core.common.AppResult
+import com.example.shareflow.data.apps.ApkMetadataExtractor
+import com.example.shareflow.domain.model.AppPackageMetadata
 import com.example.shareflow.domain.model.ConnectionState
 import com.example.shareflow.domain.model.DiscoveryStatus
 import com.example.shareflow.domain.model.FileCategory
@@ -697,7 +699,29 @@ class SendViewModel(
                 when (val extracted = repo.extractApksForSharing(appsToExtract)) {
                     is AppResult.Success -> {
                         val now = System.currentTimeMillis()
-                        val entries = extracted.data.map { artifact ->
+                        val artifacts = extracted.data
+                        val metadataByGroupId = artifacts
+                            .filterNot { it.isBundleManifest }
+                            .groupBy {
+                                it.logicalGroupId
+                                    ?: ApkMetadataExtractor.buildLogicalGroupId(it.packageName, it.versionCode)
+                            }
+                            .mapValues { (groupId, groupArtifacts) ->
+                                val base = groupArtifacts.firstOrNull { it.isBaseApk } ?: groupArtifacts.first()
+                                AppPackageMetadata(
+                                    logicalGroupId = groupId,
+                                    packageName = base.packageName,
+                                    appName = base.appName,
+                                    versionName = base.versionName,
+                                    versionCode = base.versionCode,
+                                    isSplitBundle = groupArtifacts.size > 1 || base.isSplitPart,
+                                    baseApkFileName = base.fileName,
+                                    componentCount = maxOf(groupArtifacts.size, base.expectedComponentCount),
+                                    splitNames = groupArtifacts.mapNotNull { it.splitName }.distinct(),
+                                    iconCachePath = base.iconCachePath
+                                )
+                            }
+                        val entries = artifacts.map { artifact ->
                             LocalFileEntry(
                                 uriString = artifact.uriString,
                                 displayName = if (artifact.relativePath.isBlank()) {
@@ -716,8 +740,30 @@ class SendViewModel(
                                 isDirectory = false
                             )
                         }
-                        val relMap = extracted.data.associate { it.uriString to it.relativePath }
-                        sessionController.addSelectedFiles(entries, relMap)
+                        val sourceMetadata = artifacts.associate { artifact ->
+                            val groupId = artifact.logicalGroupId
+                                ?: ApkMetadataExtractor.buildLogicalGroupId(artifact.packageName, artifact.versionCode)
+                            artifact.uriString to TransferSourceItem(
+                                uriString = artifact.uriString,
+                                fileName = artifact.fileName,
+                                relativePath = artifact.relativePath,
+                                mimeType = if (artifact.isBundleManifest) {
+                                    "application/json"
+                                } else {
+                                    "application/vnd.android.package-archive"
+                                },
+                                fileType = if (artifact.isBundleManifest) TransferFileType.OTHER else TransferFileType.APK,
+                                fileSizeBytes = artifact.sizeBytes,
+                                precomputedSha256 = artifact.sha256Checksum.takeIf { it.isNotBlank() },
+                                logicalGroupId = groupId,
+                                appMetadata = metadataByGroupId[groupId],
+                                isBaseApk = artifact.isBaseApk,
+                                splitName = artifact.splitName,
+                                isInternalArtifact = artifact.isBundleManifest
+                            )
+                        }
+                        val relMap = artifacts.associate { it.uriString to it.relativePath }
+                        sessionController.addSelectedFiles(entries, relMap, sourceMetadata)
                         browserState.update { it.copy(selectedAppPackages = emptySet()) }
                         onReady()
                     }
@@ -831,17 +877,23 @@ class SendViewModel(
             return
         }
         val relativePaths = sessionController.selectedRelativePaths.value
+        val metadataByUri = sessionController.selectedSourceMetadata.value
         val sources = selectedFiles.map { entry ->
-            val relPath = relativePaths[entry.uriString].orEmpty()
-            val cleanFileName = entry.displayName.substringAfterLast('/')
-            TransferSourceItem(
-                uriString = entry.uriString,
-                fileName = cleanFileName,
-                relativePath = relPath,
-                mimeType = entry.mimeType,
-                fileType = transferTypeFromFileCategory(entry.category),
-                fileSizeBytes = entry.sizeBytes
-            )
+            val prebuilt = metadataByUri[entry.uriString]
+            if (prebuilt != null) {
+                prebuilt
+            } else {
+                val relPath = relativePaths[entry.uriString].orEmpty()
+                val cleanFileName = entry.displayName.substringAfterLast('/')
+                TransferSourceItem(
+                    uriString = entry.uriString,
+                    fileName = cleanFileName,
+                    relativePath = relPath,
+                    mimeType = entry.mimeType,
+                    fileType = transferTypeFromFileCategory(entry.category),
+                    fileSizeBytes = entry.sizeBytes
+                )
+            }
         }
 
         viewModelScope.launch {
