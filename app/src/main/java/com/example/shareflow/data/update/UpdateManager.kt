@@ -266,8 +266,11 @@ class UpdateManager(
                 okHttpClient = okHttpClient,
                 maxRetryAttempts = MAX_RETRIES
             )
-            (RemoteApkManifestReader.readFromUrl(latestStable.apkAsset.browserDownloadUrl, rangeClient)
-                as? RemoteApkManifestResult.Success)?.metadata
+            (RemoteApkManifestReader.readFromUrl(
+                apkUrl = latestStable.apkAsset.browserDownloadUrl,
+                httpClient = rangeClient,
+                knownFileSizeBytes = latestStable.apkAsset.sizeBytes.takeIf { it > 0L }
+            ) as? RemoteApkManifestResult.Success)?.metadata
         } else {
             null
         }
@@ -459,6 +462,7 @@ class UpdateManager(
                         val kind = when {
                             code == 429 || (code == 403 && rateRemaining == 0) -> UpdateNetworkFailureKind.RATE_LIMITED
                             code == 404 -> UpdateNetworkFailureKind.RELEASE_NOT_FOUND
+                            code == 501 -> UpdateNetworkFailureKind.HTTP_ERROR
                             code in 500..599 -> UpdateNetworkFailureKind.SERVER_UNAVAILABLE
                             else -> UpdateNetworkFailureKind.HTTP_ERROR
                         }

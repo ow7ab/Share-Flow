@@ -129,17 +129,17 @@ object GitHubReleasesParser {
     }
 
     fun parseReleaseObject(json: JSONObject): GitHubReleaseRecord? {
-        val tagName = json.optString("tag_name", "").trim()
+        val tagName = json.optNonNullString("tag_name")
         if (tagName.isBlank()) return null
 
         val isDraft = json.optBoolean("draft", false)
         val isPrerelease = json.optBoolean("prerelease", false)
-        val name = json.optString("name", "").trim().ifBlank { tagName }
-        val publishedAt = json.optString("published_at", "").trim()
-            .ifBlank { json.optString("created_at", "").trim() }
+        val name = json.optNonNullString("name").ifBlank { tagName }
+        val publishedAt = json.optNonNullString("published_at")
+            .ifBlank { json.optNonNullString("created_at") }
             .take(64)
-        val body = json.optString("body", "").trim().take(4000)
-        val rawHtmlUrl = json.optString("html_url", "").trim()
+        val body = json.optNonNullString("body").take(4000)
+        val rawHtmlUrl = json.optNonNullString("html_url")
         val htmlUrl = rawHtmlUrl.takeIf { CloudUpdateValidator.isValidPublicHttpsUrl(it) }.orEmpty()
         val id = json.optLong("id", 0L)
 
@@ -152,12 +152,12 @@ object GitHubReleasesParser {
             val apkCandidates = mutableListOf<GitHubReleaseAsset>()
             for (i in 0 until assetsArray.length()) {
                 val assetObj = assetsArray.optJSONObject(i) ?: continue
-                val assetName = assetObj.optString("name", "").trim()
-                val downloadUrl = assetObj.optString("browser_download_url", "").trim()
+                val assetName = assetObj.optNonNullString("name")
+                val downloadUrl = assetObj.optNonNullString("browser_download_url")
                 if (assetName.isBlank() || !CloudUpdateValidator.isValidPublicHttpsUrl(downloadUrl)) continue
 
                 val size = assetObj.optLong("size", 0L).coerceAtLeast(0L)
-                val digestRaw = assetObj.optString("digest", "").trim()
+                val digestRaw = assetObj.optNonNullString("digest")
                 val sha256Digest = extractDigestHex(digestRaw)
 
                 when {
@@ -245,7 +245,10 @@ object GitHubReleasesParser {
             ?: extractSha256FromText(release.body)
             ?: return GitHubManifestResolution.MissingApkOrChecksum(release)
 
-        // Cross-check real APK binary manifest metadata whenever available
+        // Cross-check real APK binary manifest metadata whenever available.
+        // Package identity is always mandatory; versionName/versionCode conflicts are enforced
+        // against version.json when present, while manual releases without version.json trust the
+        // authentic signed APK AndroidManifest.xml rather than a cosmetic GitHub release tag.
         if (remoteApkMetadata != null) {
             if (!expectedPackageName.isNullOrBlank() && remoteApkMetadata.packageName != expectedPackageName) {
                 return GitHubManifestResolution.MetadataConflict(
@@ -253,22 +256,24 @@ object GitHubReleasesParser {
                     detail = "Release ${release.tagName} APK package '${remoteApkMetadata.packageName}' does not match installed package '$expectedPackageName'."
                 )
             }
-            if (sidecarManifest != null && sidecarManifest.versionCode != remoteApkMetadata.versionCode) {
-                return GitHubManifestResolution.MetadataConflict(
-                    release = release,
-                    detail = "Release ${release.tagName} version.json declares versionCode ${sidecarManifest.versionCode}, but Share-Flow.apk contains versionCode ${remoteApkMetadata.versionCode}."
-                )
-            }
-            val normApkName = normalizeVersionName(remoteApkMetadata.versionName)
-            val normReleaseName = normalizeVersionName(release.versionName)
-            if (normApkName.isNotBlank() &&
-                normReleaseName.isNotBlank() &&
-                !normApkName.equals(normReleaseName, ignoreCase = true)
-            ) {
-                return GitHubManifestResolution.MetadataConflict(
-                    release = release,
-                    detail = "GitHub release tag ${release.tagName} (v$normReleaseName) conflicts with Share-Flow.apk versionName v$normApkName (versionCode ${remoteApkMetadata.versionCode})."
-                )
+            if (sidecarManifest != null) {
+                if (sidecarManifest.versionCode != remoteApkMetadata.versionCode) {
+                    return GitHubManifestResolution.MetadataConflict(
+                        release = release,
+                        detail = "Release ${release.tagName} version.json declares versionCode ${sidecarManifest.versionCode}, but Share-Flow.apk contains versionCode ${remoteApkMetadata.versionCode}."
+                    )
+                }
+                val normApkName = normalizeVersionName(remoteApkMetadata.versionName)
+                val normSidecarName = normalizeVersionName(sidecarManifest.versionName)
+                if (normApkName.isNotBlank() &&
+                    normSidecarName.isNotBlank() &&
+                    !normApkName.equals(normSidecarName, ignoreCase = true)
+                ) {
+                    return GitHubManifestResolution.MetadataConflict(
+                        release = release,
+                        detail = "Release ${release.tagName} version.json declares v$normSidecarName, but Share-Flow.apk contains v$normApkName (versionCode ${remoteApkMetadata.versionCode})."
+                    )
+                }
             }
         }
 
@@ -477,4 +482,7 @@ object GitHubReleasesParser {
             pieces.getOrNull(2)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
         )
     }
+
+    private fun JSONObject.optNonNullString(key: String): String =
+        if (!has(key) || isNull(key)) "" else optString(key, "").trim()
 }

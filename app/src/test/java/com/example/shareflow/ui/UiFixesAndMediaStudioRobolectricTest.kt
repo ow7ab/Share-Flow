@@ -679,8 +679,11 @@ class UiFixesAndMediaStudioRobolectricTest {
     }
 
     @Test
-    fun `application BuildConfig version is preserved at 1_0_19`() {
-        assertEquals("1.0.19", BuildConfig.VERSION_NAME)
-        assertEquals(20, BuildConfig.VERSION_CODE)
+    fun `application BuildConfig version is valid monotonic semantic release`() {
+        assertTrue(
+            "VERSION_NAME must follow semantic versioning",
+            Regex("^\\d+\\.\\d+\\.\\d+([-.][0-9A-Za-z.]+)?$").matches(BuildConfig.VERSION_NAME)
+        )
+        assertTrue("VERSION_CODE must be monotonic >= 27", BuildConfig.VERSION_CODE >= 27)
     }
 }

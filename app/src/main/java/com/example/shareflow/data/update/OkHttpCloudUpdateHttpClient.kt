@@ -160,6 +160,27 @@ class OkHttpCloudUpdateHttpClient(
             }
             lastFailure = result as AppResult.Failure
             val networkEx = result.error.cause as? UpdateNetworkException
+            // Azure Blob Storage (GitHub Releases CDN: release-assets.githubusercontent.com)
+            // returns HTTP 501 Not Implemented for suffix ranges (`bytes=-N`). Automatically
+            // discover totalLength via `bytes=0-0` and reissue an explicit `bytes=start-end` range.
+            if (suffixBytes != null && suffixBytes > 0L && networkEx?.httpCode == 501) {
+                val probe = executeValidatedByteRange(url = url, rangeHeader = "bytes=0-0", requestedStart = 0L)
+                if (probe is AppResult.Success) {
+                    val total = probe.data.totalLength
+                    if (!probe.data.isPartialContent && probe.data.rangeStart == 0L && probe.data.bytes.size >= 22) {
+                        return@withContext probe
+                    }
+                    if (total != null && total > 0L) {
+                        val explicitStart = (total - suffixBytes).coerceAtLeast(0L)
+                        val explicitEnd = total - 1L
+                        return@withContext executeValidatedByteRange(
+                            url = url,
+                            rangeHeader = "bytes=$explicitStart-$explicitEnd",
+                            requestedStart = explicitStart
+                        )
+                    }
+                }
+            }
             val shouldRetry = attempt < maxRetryAttempts && isRetryableFailure(networkEx, result.error)
             if (!shouldRetry) {
                 return@withContext result
@@ -592,6 +613,7 @@ class OkHttpCloudUpdateHttpClient(
         val kind = when {
             isRateLimited -> UpdateNetworkFailureKind.RATE_LIMITED
             code == 404 -> UpdateNetworkFailureKind.RELEASE_NOT_FOUND
+            code == 501 -> UpdateNetworkFailureKind.HTTP_ERROR
             code in 500..599 -> UpdateNetworkFailureKind.SERVER_UNAVAILABLE
             else -> UpdateNetworkFailureKind.HTTP_ERROR
         }
@@ -699,7 +721,7 @@ class OkHttpCloudUpdateHttpClient(
         private const val TAG = "ShareFlowUpdateHttp"
         const val MAX_REDIRECTS = 6
         const val MAX_API_RESPONSE_BYTES = 512 * 1024
-        const val MAX_RANGE_RESPONSE_BYTES = 2 * 1024 * 1024 + 64 * 1024
+        const val MAX_RANGE_RESPONSE_BYTES = 4 * 1024 * 1024 + 64 * 1024
         private const val DEFAULT_MAX_RETRIES = 3
         private const val DEFAULT_BASE_RETRY_DELAY_MS = 500L
         private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)

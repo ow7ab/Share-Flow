@@ -357,22 +357,22 @@ object CloudUpdateValidator {
             if (versionCode == null || versionCode <= 0) {
                 return AppResult.Failure(AppError.Validation("Manifest missing valid positive integer versionCode."))
             }
-            val rawVersionName = json.optString("versionName", "").trim()
+            val rawVersionName = json.optNonNullString("versionName")
             if (rawVersionName.isBlank() || rawVersionName.length > 32 || rawVersionName.any { it.isISOControl() }) {
                 return AppResult.Failure(AppError.Validation("Manifest missing valid versionName."))
             }
             val versionName = GitHubReleasesParser.normalizeVersionName(rawVersionName)
                 .ifBlank { rawVersionName }
             val apkDownloadUrl = listOf(
-                json.optString("downloadUrl", "").trim(),
-                json.optString("apkDownloadUrl", "").trim(),
-                json.optString("apkUrl", "").trim(),
-                json.optString("latestApkDownloadUrl", "").trim()
+                json.optNonNullString("downloadUrl"),
+                json.optNonNullString("apkDownloadUrl"),
+                json.optNonNullString("apkUrl"),
+                json.optNonNullString("latestApkDownloadUrl")
             ).firstOrNull { it.isNotEmpty() }.orEmpty()
             if (!isValidPublicHttpsUrl(apkDownloadUrl)) {
                 return AppResult.Failure(AppError.Security("Manifest downloadUrl/apkDownloadUrl/apkUrl must be a valid public HTTPS URL."))
             }
-            val sha256 = json.optString("sha256", "").trim().lowercase()
+            val sha256 = json.optNonNullString("sha256").lowercase()
             if (!SHA256_REGEX.matches(sha256)) {
                 return AppResult.Failure(AppError.Security("Manifest must include a valid 64-character SHA-256 checksum."))
             }
@@ -386,12 +386,12 @@ object CloudUpdateValidator {
                 else -> json.optBoolean("mandatory", false)
             }
             val genericReleaseNotes = parseReleaseNotesField(json)
-            val releaseNotesAr = json.optString("releaseNotesAr", "").trim().ifEmpty { genericReleaseNotes }.take(2000)
-            val releaseNotesEn = json.optString("releaseNotesEn", "").trim().ifEmpty { genericReleaseNotes }.take(2000)
-            val rawPortalUrl = json.optString("portalUrl", "").trim()
+            val releaseNotesAr = json.optNonNullString("releaseNotesAr").ifEmpty { genericReleaseNotes }.take(2000)
+            val releaseNotesEn = json.optNonNullString("releaseNotesEn").ifEmpty { genericReleaseNotes }.take(2000)
+            val rawPortalUrl = json.optNonNullString("portalUrl")
             val portalUrl = rawPortalUrl.takeIf { it.isNotEmpty() && isValidPublicHttpsUrl(it) }
-            val publishedAt = json.optString("publishedAt", "").trim().take(64)
-            val rawSigningCert = json.optString("signingCertSha256", "").trim().replace(":", "").lowercase()
+            val publishedAt = json.optNonNullString("publishedAt").take(64)
+            val rawSigningCert = json.optNonNullString("signingCertSha256").replace(":", "").lowercase()
             val signingCertSha256 = rawSigningCert.takeIf { it.isNotEmpty() && SHA256_REGEX.matches(it) }
 
             AppResult.Success(
@@ -448,8 +448,11 @@ object CloudUpdateValidator {
             }
             if (lines.isNotEmpty()) return lines.joinToString("\n").take(2000)
         }
-        return json.optString("releaseNotes", "").trim().take(2000)
+        return json.optNonNullString("releaseNotes").take(2000)
     }
+
+    private fun JSONObject.optNonNullString(key: String): String =
+        if (!has(key) || isNull(key)) "" else optString(key, "").trim()
 
     fun constantTimeHashEquals(expectedHex: String, actualHex: String): Boolean {
         val a = expectedHex.trim().lowercase().toByteArray(Charsets.UTF_8)
@@ -945,9 +948,16 @@ class CloudUpdateManager(
 
             var remoteApkMetadata: RemoteApkManifestMetadata? = null
             if (needsApkProbe) {
-                val apkUrl = latestStable.apkAsset?.browserDownloadUrl
+                val apkAsset = latestStable.apkAsset
+                val apkUrl = apkAsset?.browserDownloadUrl
                 if (!apkUrl.isNullOrBlank() && CloudUpdateValidator.isValidPublicHttpsUrl(apkUrl)) {
-                    when (val apkProbe = RemoteApkManifestReader.readFromUrl(apkUrl, httpClient)) {
+                    when (
+                        val apkProbe = RemoteApkManifestReader.readFromUrl(
+                            apkUrl = apkUrl,
+                            httpClient = httpClient,
+                            knownFileSizeBytes = apkAsset.sizeBytes.takeIf { it > 0L }
+                        )
+                    ) {
                         is RemoteApkManifestResult.Success -> {
                             remoteApkMetadata = apkProbe.metadata
                         }
@@ -1267,10 +1277,13 @@ class CloudUpdateManager(
                 )
             }
             VersionPrecedenceDecision.DOWNGRADE_BLOCKED -> {
-                CloudUpdateState.Error(
-                    reason = CloudUpdateErrorReason.DOWNGRADE_BLOCKED,
-                    detail = "Release v${manifest.versionName} (versionCode ${manifest.versionCode}) is older than installed v$currentVersionName (versionCode $currentVersionCode). Downgrade blocked.",
-                    manifest = manifest
+                // Installed build is already newer than the latest published remote release;
+                // never offer an older release for download (strict DOWNGRADE_BLOCKED remains
+                // enforced in downloadAndVerifyUpdate and inspectUpdateApkDetailed).
+                CloudUpdateState.UpToDate(
+                    currentVersionName = currentVersionName,
+                    currentVersionCode = currentVersionCode,
+                    portalUrl = manifest.portalUrl
                 )
             }
             VersionPrecedenceDecision.UNREADABLE_VERSION_METADATA -> {

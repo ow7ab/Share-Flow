@@ -304,8 +304,22 @@ class VersionPrecedenceAndApkVerificationTest {
         )
 
         val checkState = manager.checkForUpdates("")
-        assertTrue("Case 3 must block downgrade, got $checkState", checkState is CloudUpdateState.Error)
-        assertEquals(CloudUpdateErrorReason.DOWNGRADE_BLOCKED, (checkState as CloudUpdateState.Error).reason)
+        assertTrue(
+            "Case 3 checkForUpdates should report UpToDate when installed build is already newer, got $checkState",
+            checkState is CloudUpdateState.UpToDate
+        )
+
+        // Attempting to download an older release directly must still strictly block downgrade
+        val olderManifest = CloudUpdateManifest(
+            versionCode = 20,
+            versionName = "1.0.19",
+            apkDownloadUrl = "https://github.com/ow7ab/Share-Flow/releases/download/v1.0.19/Share-Flow.apk",
+            sha256 = sampleApkSha256,
+            fileSizeBytes = sampleApkBytes.size.toLong()
+        )
+        val downloadState = manager.downloadAndVerifyUpdate(olderManifest)
+        assertTrue("Case 3 download must strictly block downgrade, got $downloadState", downloadState is CloudUpdateState.Error)
+        assertEquals(CloudUpdateErrorReason.DOWNGRADE_BLOCKED, (downloadState as CloudUpdateState.Error).reason)
 
         // Direct APK inspection must also strictly block downgrade if invoked directly
         val tempApk = File(context.cacheDir, "case3_downgrade.apk").apply { writeBytes(sampleApkBytes) }

@@ -451,6 +451,191 @@ class UnifiedUpdatePipelineTest {
         assertEquals(UpdateInstallLaunchResult.PERMISSION_REQUIRED, launchRes)
     }
 
+    @Test
+    fun releaseV113OnAzureCdnRejectingSuffixRangeWithHttp501_succeedsUsingExplicitRanges() = runBlocking {
+        val apkBytes = buildSyntheticRealApkBytes(
+            packageName = "com.shareflow",
+            versionCode = 26,
+            versionName = "1.1.3",
+            minSdkVersion = 24
+        )
+        val apkSha = sha256Hex(apkBytes)
+        val apkUrl = "https://github.com/ow7ab/Share-Flow/releases/download/V1.1.3/Share-Flow.apk"
+
+        // Reproduces exact production screenshot error:
+        // - Installed: 1.1.2 (25)
+        // - GitHub Release: V1.1.3 with body: null, no version.json (both version.json URLs return 404)
+        // - Azure Blob Storage CDN returns HTTP 501 Not Implemented for any suffix range (`bytes=-N`)
+        val releasesJson = """
+            [
+              {
+                "id": 9113,
+                "tag_name": "V1.1.3",
+                "name": "V1.1.3",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-11-28T20:00:00Z",
+                "html_url": "https://github.com/ow7ab/Share-Flow/releases/tag/V1.1.3",
+                "body": null,
+                "assets": [
+                  {
+                    "name": "Share-Flow.apk",
+                    "browser_download_url": "$apkUrl",
+                    "size": ${apkBytes.size},
+                    "digest": "sha256:$apkSha"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val httpClient = RangeBackedHttpClient(
+            textResponses = mapOf("api.github.com" to AppResult.Success(releasesJson)),
+            apkByUrl = mapOf(apkUrl to apkBytes),
+            rejectSuffixRangesWith501 = true
+        )
+
+        val manager = createManager(
+            httpClient = httpClient,
+            currentVersionCode = 25,
+            currentVersionName = "1.1.2",
+            expectedPackageName = "com.shareflow"
+        )
+
+        val state = manager.checkForUpdates()
+        assertTrue("Expected UpdateAvailable on Azure 501-suffix CDN, got $state", state is CloudUpdateState.UpdateAvailable)
+        val manifest = (state as CloudUpdateState.UpdateAvailable).manifest
+        assertEquals(26, manifest.versionCode)
+        assertEquals("1.1.3", manifest.versionName)
+        assertEquals("", manifest.releaseNotes) // JSON null body must NOT become literal "null"
+        assertEquals("Zero suffix byte-range requests should be issued", 0, httpClient.suffixRangeCallCount)
+    }
+
+    @Test
+    fun remoteApkManifestReader_withoutKnownSize_probesByteZeroAndAvoidsAzureHttp501() = runBlocking {
+        val apkBytes = buildSyntheticRealApkBytes(
+            packageName = "com.shareflow",
+            versionCode = 27,
+            versionName = "1.1.4",
+            minSdkVersion = 24
+        )
+        val apkUrl = "https://github.com/ow7ab/Share-Flow/releases/download/v1.1.4/Share-Flow.apk"
+        val httpClient = RangeBackedHttpClient(
+            textResponses = emptyMap(),
+            apkByUrl = mapOf(apkUrl to apkBytes),
+            rejectSuffixRangesWith501 = true
+        )
+
+        val result = RemoteApkManifestReader.readFromUrl(
+            apkUrl = apkUrl,
+            httpClient = httpClient,
+            knownFileSizeBytes = null
+        )
+
+        assertTrue("Expected Success without knownFileSizeBytes, got $result", result is RemoteApkManifestResult.Success)
+        val meta = (result as RemoteApkManifestResult.Success).metadata
+        assertEquals("com.shareflow", meta.packageName)
+        assertEquals(27, meta.versionCode)
+        assertEquals("1.1.4", meta.versionName)
+        assertEquals(24, meta.minSdkVersion)
+        assertEquals("Zero suffix byte-range requests should be issued", 0, httpClient.suffixRangeCallCount)
+    }
+
+    @Test
+    fun realBuiltApk_ifPresent_isDecodedAccuratelyByRemoteApkManifestReader() = runBlocking {
+        val candidateApk = listOf(
+            File("build/outputs/apk/debug/app-debug.apk"),
+            File("app/build/outputs/apk/debug/app-debug.apk")
+        ).firstOrNull { it.exists() && it.isFile && it.length() > 1024L } ?: return@runBlocking
+
+        val apkBytes = candidateApk.readBytes()
+        val apkUrl = "https://github.com/ow7ab/Share-Flow/releases/download/v${BuildConfig.VERSION_NAME}/Share-Flow.apk"
+        val httpClient = RangeBackedHttpClient(
+            textResponses = emptyMap(),
+            apkByUrl = mapOf(apkUrl to apkBytes),
+            rejectSuffixRangesWith501 = true
+        )
+
+        val result = RemoteApkManifestReader.readFromUrl(
+            apkUrl = apkUrl,
+            httpClient = httpClient,
+            knownFileSizeBytes = apkBytes.size.toLong()
+        )
+        assertTrue("Expected real AGP APK to decode cleanly, got $result", result is RemoteApkManifestResult.Success)
+        val meta = (result as RemoteApkManifestResult.Success).metadata
+        assertEquals(BuildConfig.APPLICATION_ID, meta.packageName)
+        assertEquals(BuildConfig.VERSION_CODE, meta.versionCode)
+        assertEquals(BuildConfig.VERSION_NAME, meta.versionName)
+        assertEquals(24, meta.minSdkVersion)
+        assertEquals(0, httpClient.suffixRangeCallCount)
+    }
+
+    @Test
+    fun manualReleaseTagV113ContainingApk112_trustsRealApkMetadataAndReportsUpToDateOnNewerBuild() = runBlocking {
+        // Reproduces exact live GitHub scenario:
+        // GitHub Release tag is manually named "V1.1.3" (no version.json), while the attached
+        // signed Share-Flow.apk actually has versionName="1.1.2", versionCode=25.
+        val apkBytes = buildSyntheticRealApkBytes(
+            packageName = "com.shareflow",
+            versionCode = 25,
+            versionName = "1.1.2",
+            minSdkVersion = 24
+        )
+        val apkSha = sha256Hex(apkBytes)
+        val apkUrl = "https://github.com/ow7ab/Share-Flow/releases/download/V1.1.3/Share-Flow.apk"
+        val releasesJson = """
+            [
+              {
+                "id": 9114,
+                "tag_name": "V1.1.3",
+                "name": "V1.1.3",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-11-28T20:00:00Z",
+                "html_url": "https://github.com/ow7ab/Share-Flow/releases/tag/V1.1.3",
+                "body": null,
+                "assets": [
+                  {
+                    "name": "Share-Flow.apk",
+                    "browser_download_url": "$apkUrl",
+                    "size": ${apkBytes.size},
+                    "digest": "sha256:$apkSha"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val httpClient = RangeBackedHttpClient(
+            textResponses = mapOf("api.github.com" to AppResult.Success(releasesJson)),
+            apkByUrl = mapOf(apkUrl to apkBytes),
+            rejectSuffixRangesWith501 = true
+        )
+
+        // 1) Device already running newer 1.1.4 (27) -> must cleanly report UpToDate (no red conflict/downgrade error)
+        val newerDeviceManager = createManager(
+            httpClient = httpClient,
+            currentVersionCode = 27,
+            currentVersionName = "1.1.4",
+            expectedPackageName = "com.shareflow"
+        )
+        val newerState = newerDeviceManager.checkForUpdates()
+        assertTrue("Expected UpToDate on 1.1.4 (27), got $newerState", newerState is CloudUpdateState.UpToDate)
+
+        // 2) Device running older 1.1.0 (23) -> must offer the real APK version 1.1.2 (25) cleanly
+        val olderDeviceManager = createManager(
+            httpClient = httpClient,
+            currentVersionCode = 23,
+            currentVersionName = "1.1.0",
+            expectedPackageName = "com.shareflow"
+        )
+        val olderState = olderDeviceManager.checkForUpdates()
+        assertTrue("Expected UpdateAvailable on 1.1.0 (23), got $olderState", olderState is CloudUpdateState.UpdateAvailable)
+        val manifest = (olderState as CloudUpdateState.UpdateAvailable).manifest
+        assertEquals(25, manifest.versionCode)
+        assertEquals("1.1.2", manifest.versionName)
+    }
+
     // ---- Helpers ----
 
     private fun createManager(
@@ -495,9 +680,11 @@ class UnifiedUpdatePipelineTest {
 
     private class RangeBackedHttpClient(
         private val textResponses: Map<String, AppResult<String>>,
-        private val apkByUrl: Map<String, ByteArray> = emptyMap()
+        private val apkByUrl: Map<String, ByteArray> = emptyMap(),
+        private val rejectSuffixRangesWith501: Boolean = false
     ) : CloudUpdateHttpClient {
         var rangeCallCount = 0
+        var suffixRangeCallCount = 0
         var fullDownloadCount = 0
 
         override suspend fun fetchManifestText(manifestUrl: String): AppResult<String> {
@@ -523,6 +710,21 @@ class UnifiedUpdatePipelineTest {
             suffixBytes: Long?
         ): AppResult<RemoteByteRangeResponse> {
             rangeCallCount++
+            if (suffixBytes != null) {
+                suffixRangeCallCount++
+                if (rejectSuffixRangesWith501) {
+                    return AppResult.Failure(
+                        AppError.Network(
+                            message = "Update server returned HTTP 501.",
+                            cause = UpdateNetworkException(
+                                kind = UpdateNetworkFailureKind.HTTP_ERROR,
+                                httpCode = 501,
+                                message = "HTTP 501 Not Implemented (suffix range unsupported)"
+                            )
+                        )
+                    )
+                }
+            }
             val bytes = apkByUrl[url] ?: return AppResult.Failure(
                 AppError.Network(
                     message = "HTTP 404 Not Found",

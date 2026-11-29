@@ -62,7 +62,7 @@ sealed class RemoteApkManifestResult {
 object RemoteApkManifestReader {
 
     internal const val TAIL_PROBE_BYTES = 65_557L // 22-byte EOCD + max 65,535-byte ZIP comment
-    internal const val MAX_CENTRAL_DIR_BYTES = 2 * 1024 * 1024 // 2 MB cap
+    internal const val MAX_CENTRAL_DIR_BYTES = 4 * 1024 * 1024 // 4 MB cap
     internal const val MAX_MANIFEST_COMPRESSED_BYTES = 512 * 1024 // 512 KB cap
     internal const val MAX_MANIFEST_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 // 2 MB cap
     private const val LOCAL_HEADER_INITIAL_SLACK_BYTES = 256L
@@ -103,18 +103,21 @@ object RemoteApkManifestReader {
 
     suspend fun readFromUrl(
         apkUrl: String,
-        httpClient: CloudUpdateHttpClient
+        httpClient: CloudUpdateHttpClient,
+        knownFileSizeBytes: Long? = null
     ): RemoteApkManifestResult {
         if (!CloudUpdateValidator.isValidPublicHttpsUrl(apkUrl)) {
             return RemoteApkManifestResult.Failure("APK URL is not a valid public HTTPS endpoint.")
         }
 
-        // 1) Fetch the ZIP tail (up to 65,557 bytes) to locate the End-of-Central-Directory record.
-        val tailResp = when (val res = httpClient.fetchByteRange(url = apkUrl, suffixBytes = TAIL_PROBE_BYTES)) {
-            is AppResult.Success -> res.data
+        // 1) Fetch the ZIP tail (up to 65,557 bytes) using explicit start-end ranges (`bytes=start-end`)
+        //    rather than suffix ranges (`bytes=-N`), because Azure Blob Storage (GitHub Releases CDN:
+        //    release-assets.githubusercontent.com) returns HTTP 501 Not Implemented for suffix ranges.
+        val tailResp = when (val tailResult = fetchZipTail(apkUrl, httpClient, knownFileSizeBytes)) {
+            is AppResult.Success -> tailResult.data
             is AppResult.Failure -> {
                 return RemoteApkManifestResult.Failure(
-                    "Unable to probe APK ZIP footer: ${res.error.message}"
+                    "Unable to probe APK ZIP footer: ${tailResult.error.message}"
                 )
             }
         }
@@ -194,7 +197,8 @@ object RemoteApkManifestReader {
         // 4) Fetch Local File Header + compressed AndroidManifest.xml bytes.
         val initialFetchEnd = entry.localHeaderOffset + 30L + LOCAL_HEADER_INITIAL_SLACK_BYTES +
             entry.compressedSize.toLong() - 1L
-        val clampedEnd = tailResp.totalLength?.let { total ->
+        val effectiveTotalLength = tailResp.totalLength ?: knownFileSizeBytes?.takeIf { it > 0L }
+        val clampedEnd = effectiveTotalLength?.let { total ->
             minOf(initialFetchEnd, total - 1L)
         } ?: initialFetchEnd
 
@@ -260,6 +264,68 @@ object RemoteApkManifestReader {
             ?: return RemoteApkManifestResult.Failure("Failed to decompress APK AndroidManifest.xml.")
 
         return parseBinaryAndroidManifest(axmlBytes)
+    }
+
+    /**
+     * Fetches the trailing ZIP EOCD window using explicit `bytes=start-end` ranges (required by
+     * Azure Blob Storage / `release-assets.githubusercontent.com`, which rejects suffix ranges
+     * `bytes=-N` with HTTP 501).
+     */
+    private suspend fun fetchZipTail(
+        apkUrl: String,
+        httpClient: CloudUpdateHttpClient,
+        knownFileSizeBytes: Long?
+    ): AppResult<RemoteByteRangeResponse> {
+        // Fast path: when GitHub Releases API already gave us the exact APK size, request the
+        // explicit tail range in a single round-trip with zero suffix-range requests.
+        if (knownFileSizeBytes != null && knownFileSizeBytes >= 22L) {
+            val tailStart = (knownFileSizeBytes - TAIL_PROBE_BYTES).coerceAtLeast(0L)
+            val tailEnd = knownFileSizeBytes - 1L
+            val knownSizeRes = httpClient.fetchByteRange(
+                url = apkUrl,
+                startByte = tailStart,
+                endByte = tailEnd
+            )
+            if (knownSizeRes is AppResult.Success) {
+                return knownSizeRes
+            }
+            // If the server returned 416 (known size stale) or another recoverable range mismatch,
+            // fall through to 1-byte `bytes=0-0` length discovery.
+        }
+
+        // Universal explicit-range path: request byte 0 (`Range: bytes=0-0`) to read authoritative
+        // totalLength from `Content-Range: bytes 0-0/<total>`, then fetch explicit tail bytes.
+        val zeroProbe = httpClient.fetchByteRange(
+            url = apkUrl,
+            startByte = 0L,
+            endByte = 0L
+        )
+        if (zeroProbe is AppResult.Success) {
+            val probeData = zeroProbe.data
+            if (!probeData.isPartialContent && probeData.rangeStart == 0L && probeData.bytes.size >= 22) {
+                return zeroProbe
+            }
+            val discoveredTotal = probeData.totalLength
+            if (discoveredTotal != null && discoveredTotal >= 22L) {
+                val tailStart = (discoveredTotal - TAIL_PROBE_BYTES).coerceAtLeast(0L)
+                val tailEnd = discoveredTotal - 1L
+                return httpClient.fetchByteRange(
+                    url = apkUrl,
+                    startByte = tailStart,
+                    endByte = tailEnd
+                )
+            }
+        }
+
+        // Last-resort fallback for origins that omit Content-Range totals on `bytes=0-0`
+        val suffixRes = httpClient.fetchByteRange(url = apkUrl, suffixBytes = TAIL_PROBE_BYTES)
+        return if (suffixRes is AppResult.Success) {
+            suffixRes
+        } else if (zeroProbe is AppResult.Failure) {
+            zeroProbe
+        } else {
+            suffixRes
+        }
     }
 
     /**
