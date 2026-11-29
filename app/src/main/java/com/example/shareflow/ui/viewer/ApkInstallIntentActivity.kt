@@ -1,5 +1,6 @@
 package com.example.shareflow.ui.viewer
 
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -123,21 +124,27 @@ object ApkInstallerIntentHelper {
      */
     fun targetExternalSystemInstaller(context: Context, intent: Intent): Intent {
         val pm = context.packageManager
-        val resolved = runCatching {
+        val dataUri = intent.data
+        if (dataUri != null && intent.clipData == null) {
+            intent.clipData = ClipData.newRawUri("APK", dataUri)
+        }
+
+        fun queryCandidates(flags: Int) = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.queryIntentActivities(
                     intent,
-                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+                    PackageManager.ResolveInfoFlags.of(flags.toLong())
                 )
             } else {
                 @Suppress("DEPRECATION")
-                pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                pm.queryIntentActivities(intent, flags)
             }
         }.getOrDefault(emptyList())
-
-        val externalCandidates = resolved
             .mapNotNull { it.activityInfo }
             .filter { it.packageName != context.packageName && it.exported }
+
+        val externalCandidates = queryCandidates(PackageManager.MATCH_DEFAULT_ONLY)
+            .ifEmpty { queryCandidates(0) }
 
         val preferred = externalCandidates.firstOrNull { info ->
             info.packageName.contains("packageinstaller", ignoreCase = true)
@@ -145,6 +152,15 @@ object ApkInstallerIntentHelper {
 
         if (preferred != null) {
             intent.component = ComponentName(preferred.packageName, preferred.name)
+            if (dataUri != null && dataUri.scheme.equals("content", ignoreCase = true)) {
+                runCatching {
+                    context.grantUriPermission(
+                        preferred.packageName,
+                        dataUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
         }
         return intent
     }

@@ -886,4 +886,57 @@ class SmartUpdateAndFcmSystemTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `UpdatesScreenContent surfaces prominent hero and state Install Update buttons in ReadyToInstall state`() {
+        val manifest = CloudUpdateManifest(
+            versionCode = 29,
+            versionName = "29",
+            apkDownloadUrl = "https://github.com/ow7ab/Share-Flow/releases/download/v29/Share-Flow.apk",
+            sha256 = sampleApkSha256,
+            fileSizeBytes = 18_450_000L
+        )
+        val expectedApkPath = "/cache/shareflow_updates/shareflow-v29.apk"
+        val installedPaths = mutableListOf<String>()
+
+        composeTestRule.setContent {
+            ShareFlowTheme(themeMode = ThemeMode.DARK) {
+                UpdatesScreenContent(
+                    updateState = CloudUpdateState.ReadyToInstall(
+                        manifest = manifest,
+                        verifiedApkPath = expectedApkPath
+                    ),
+                    diagnostics = UpdateDiagnosticsSnapshot(
+                        lastCheckEpochMillis = 1_764_000_000_000L,
+                        serverStatus = UpdateServerConnectionStatus.CONNECTED,
+                        activeSourceLabel = "GitHub Releases",
+                        fcmSubscriptionState = FcmSubscriptionState.SUBSCRIBED
+                    ),
+                    releaseHistory = emptyList(),
+                    autoCheckEnabled = true,
+                    hasNotificationsPermission = true,
+                    onNavigateBack = {},
+                    onCheckForUpdates = {},
+                    onDownloadOrResume = {},
+                    onPauseDownload = {},
+                    onCancelDownload = {},
+                    onInstallVerifiedUpdate = { installedPaths.add(it) },
+                    onAutoCheckChanged = {},
+                    onRequestNotificationPermission = {},
+                    onOpenExternalReleaseUrl = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("updates_list")
+            .performScrollToNode(hasTestTag("updates_hero_install_button"))
+        composeTestRule.onNodeWithTag("updates_hero_install_button").performClick()
+
+        composeTestRule.onNodeWithTag("updates_list")
+            .performScrollToNode(hasTestTag("updates_install_verified_button"))
+        composeTestRule.onNodeWithTag("updates_install_verified_button").performClick()
+
+        assertEquals(listOf(expectedApkPath, expectedApkPath), installedPaths)
+    }
 }
+

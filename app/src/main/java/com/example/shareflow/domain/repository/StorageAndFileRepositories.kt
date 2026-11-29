@@ -35,6 +35,9 @@ interface FileManagerRepository {
     /** Releases a previously persisted SAF directory tree permission. */
     suspend fun releaseGrantedDirectory(treeUriString: String): AppResult<Unit>
 
+    /** Returns the latest warm in-memory media/file index without I/O when still fresh, or null. */
+    fun getCachedMediaSnapshot(): List<LocalFileEntry>? = null
+
     /** Scans accessible MediaStore items (Images, Video, Audio, Downloads) without broad permissions. */
     suspend fun scanAccessibleMedia(): AppResult<List<LocalFileEntry>>
 

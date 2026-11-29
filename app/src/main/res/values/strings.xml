@@ -4,7 +4,7 @@
 
     <!-- Navigation Destinations -->
     <string name="nav_home">Home</string>
-    <string name="nav_files">Files</string>
+    <string name="nav_files">Files &amp; Media</string>
     <string name="nav_media">Media</string>
     <string name="nav_tools">Tools</string>
     <string name="nav_history">History</string>
@@ -98,9 +98,9 @@
     <string name="qr_pairing_copied_toast">Pairing URI copied to clipboard</string>
     <string name="qr_pairing_security_note">Generated locally using SecureRandom. Share only with a trusted nearby device.</string>
 
-    <!-- Files Screen & File Manager -->
-    <string name="files_title">Files</string>
-    <string name="files_subtitle">Browse selected folders via SAF and scan accessible media securely.</string>
+    <!-- Files & Media Unified Hub -->
+    <string name="files_title">Files &amp; Media</string>
+    <string name="files_subtitle">Browse all files, folders, photos, videos, and audio in one unified hub.</string>
     <string name="files_category_images">Images</string>
     <string name="files_category_videos">Videos</string>
     <string name="files_category_audio">Audio</string>
@@ -118,11 +118,12 @@
     <string name="files_directory_empty_title">Folder Is Empty</string>
     <string name="files_directory_empty_body">No files or subfolders match your current filter in this directory.</string>
     <string name="files_send_selected_action">Send Selected</string>
+    <string name="files_section_media_studio">Media Players</string>
     <string name="files_section_categories">Categories</string>
     <string name="files_section_directories">Selected Folders</string>
-    <string name="files_section_accessible">Accessible Files</string>
+    <string name="files_section_accessible">All Files &amp; Media</string>
     <string name="files_directories_empty">No folders selected yet. Tap Select Folder to browse any directory with SAF.</string>
-    <string name="files_search_placeholder">Search files by name or type…</string>
+    <string name="files_search_placeholder">Search files &amp; media by name or type…</string>
     <string name="files_cd_search">Search files</string>
     <string name="files_cd_clear_search">Clear search</string>
     <string name="files_cd_sort">Sort files</string>

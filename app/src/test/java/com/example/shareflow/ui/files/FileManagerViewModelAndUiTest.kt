@@ -241,7 +241,11 @@ class FileManagerViewModelAndUiTest {
             advanceUntilIdle()
             composeTestRule.waitForIdle()
 
-            // Verify storage indicator & all 8 categories exist
+            // Verify unified Media Players, storage indicator & all 8 categories exist in one screen
+            composeTestRule.onNodeWithTag("files_unified_media_players").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("media_card_photos").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("media_card_videos").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("media_card_music").assertIsDisplayed()
             composeTestRule.onNodeWithTag("files_storage_indicator").assertIsDisplayed()
             composeTestRule.onNodeWithTag("files_screen_list")
                 .performScrollToNode(hasTestTag("files_category_archives"))
@@ -271,6 +275,43 @@ class FileManagerViewModelAndUiTest {
 
             assertTrue(fakeRepo.mediaItems.isEmpty())
             assertTrue(composeTestRule.onAllNodesWithTag("files_selection_bar").fetchSemanticsNodes().isEmpty())
+        }
+
+    @Test
+    fun `warm cache seeds files immediately before scan and single-pass summaries match categories and downloads`() =
+        runTest(testDispatcher) {
+            val photo = sampleFile("content://doc/img_warm", "sunset.jpg", 3_000L, FileCategory.IMAGES, canWrite = false)
+            val downloadedPdf = sampleFile(
+                uri = "content://doc/dl_pdf",
+                name = "invoice.pdf",
+                size = 5_000L,
+                category = FileCategory.DOCUMENTS,
+                canWrite = false
+            ).copy(isDownload = true)
+            val audio = sampleFile("content://doc/aud_1", "podcast.mp3", 9_000L, FileCategory.AUDIO, canWrite = false)
+
+            val fakeRepo = InMemoryFileManagerRepository(
+                mediaItems = mutableListOf(photo, downloadedPdf, audio),
+                warmCacheSnapshot = listOf(photo, downloadedPdf, audio)
+            )
+            val viewModel = FileManagerViewModel(
+                fileManagerRepository = fakeRepo,
+                storageAnalyzerRepository = createStorageRepo(),
+                sessionController = createSessionController()
+            )
+
+            // Immediately populated from warm cache before any coroutine advances (zero blank spinner!)
+            assertFalse(viewModel.uiState.value.isLoading)
+            assertEquals(3, viewModel.uiState.value.visibleEntriesCount)
+            assertEquals(1, viewModel.uiState.value.categorySummaries[FileCategory.IMAGES]?.count)
+            assertEquals(3_000L, viewModel.uiState.value.categorySummaries[FileCategory.IMAGES]?.totalBytes)
+            assertEquals(1, viewModel.uiState.value.categorySummaries[FileCategory.DOCUMENTS]?.count)
+            assertEquals(1, viewModel.uiState.value.categorySummaries[FileCategory.DOWNLOADS]?.count)
+            assertEquals(5_000L, viewModel.uiState.value.categorySummaries[FileCategory.DOWNLOADS]?.totalBytes)
+            assertEquals(1, viewModel.uiState.value.categorySummaries[FileCategory.AUDIO]?.count)
+
+            advanceUntilIdle()
+            assertEquals(3, viewModel.uiState.value.visibleEntriesCount)
         }
 
     private fun sampleFile(
@@ -309,12 +350,14 @@ class FileManagerViewModelAndUiTest {
         val granted: MutableList<GrantedDirectory> = mutableListOf(),
         val denyMediaScan: Boolean = false,
         val revokedTreeUris: Set<String> = emptySet(),
-        val inaccessibleUris: Set<String> = emptySet()
+        val inaccessibleUris: Set<String> = emptySet(),
+        val warmCacheSnapshot: List<LocalFileEntry>? = null
     ) : FileManagerRepository {
 
         private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
         private val grantedFlow = MutableStateFlow(granted.toList())
 
+        override fun getCachedMediaSnapshot(): List<LocalFileEntry>? = warmCacheSnapshot
         override fun observeStorageChanges(): Flow<Unit> = changes
         override fun observeGrantedDirectories(): Flow<List<GrantedDirectory>> = grantedFlow
 

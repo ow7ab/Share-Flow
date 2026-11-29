@@ -95,16 +95,9 @@ enum class TopLevelDestination(
     FILES(
         route = ShareFlowRoutes.FILES_HUB,
         labelRes = R.string.nav_files,
-        selectedIcon = Icons.Filled.Folder,
-        unselectedIcon = Icons.Outlined.Folder,
-        testTag = "nav_item_files"
-    ),
-    MEDIA(
-        route = ShareFlowRoutes.MEDIA_HUB,
-        labelRes = R.string.nav_media,
         selectedIcon = Icons.Filled.PermMedia,
         unselectedIcon = Icons.Outlined.PermMedia,
-        testTag = "nav_item_media"
+        testTag = "nav_item_files"
     ),
     TOOLS(
         route = ShareFlowRoutes.TOOLS_HUB,

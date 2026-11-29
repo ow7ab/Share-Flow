@@ -14,36 +14,70 @@ import com.example.shareflow.domain.model.SortDirection
  */
 object FileSortAndFilter {
 
+    fun countMatches(
+        entries: List<LocalFileEntry>,
+        query: String = "",
+        categoryFilter: FileCategory? = null
+    ): Int {
+        val trimmedQuery = query.trim()
+        if (categoryFilter == null && trimmedQuery.isEmpty()) return entries.size
+        var count = 0
+        for (i in entries.indices) {
+            val entry = entries[i]
+            if (categoryFilter != null && !entry.isDirectory && !entry.matchesCategory(categoryFilter)) {
+                continue
+            }
+            if (trimmedQuery.isNotEmpty() &&
+                !entry.displayName.contains(trimmedQuery, ignoreCase = true) &&
+                !entry.mimeType.contains(trimmedQuery, ignoreCase = true)
+            ) {
+                continue
+            }
+            count++
+        }
+        return count
+    }
+
     fun apply(
         entries: List<LocalFileEntry>,
         query: String = "",
         categoryFilter: FileCategory? = null,
         sortSpec: FileSortSpec = FileSortSpec()
     ): List<LocalFileEntry> {
-        val trimmedQuery = query.trim().lowercase()
-        val filtered = entries.asSequence()
-            .filter { entry ->
-                categoryFilter == null || entry.isDirectory || entry.matchesCategory(categoryFilter)
-            }
-            .filter { entry ->
-                if (trimmedQuery.isEmpty()) {
-                    true
-                } else {
-                    entry.displayName.lowercase().contains(trimmedQuery) ||
-                        entry.mimeType.lowercase().contains(trimmedQuery)
+        val trimmedQuery = query.trim()
+        val filtered = if (categoryFilter == null && trimmedQuery.isEmpty()) {
+            ArrayList(entries)
+        } else {
+            val out = ArrayList<LocalFileEntry>(entries.size.coerceAtMost(256))
+            for (i in entries.indices) {
+                val entry = entries[i]
+                if (categoryFilter != null && !entry.isDirectory && !entry.matchesCategory(categoryFilter)) {
+                    continue
                 }
+                if (trimmedQuery.isNotEmpty() &&
+                    !entry.displayName.contains(trimmedQuery, ignoreCase = true) &&
+                    !entry.mimeType.contains(trimmedQuery, ignoreCase = true)
+                ) {
+                    continue
+                }
+                out.add(entry)
             }
-            .toList()
+            out
+        }
+
+        if (filtered.size <= 1) return filtered
 
         val baseComparator = when (sortSpec.field) {
-            FileSortField.NAME -> compareBy<LocalFileEntry> { it.displayName.lowercase() }
+            FileSortField.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { entry: LocalFileEntry ->
+                entry.displayName
+            }
             FileSortField.DATE_MODIFIED -> compareBy<LocalFileEntry> { it.lastModifiedEpochMillis }
-                .thenBy { it.displayName.lowercase() }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.displayName }
             FileSortField.SIZE -> compareBy<LocalFileEntry> { it.sizeBytes }
-                .thenBy { it.displayName.lowercase() }
-            FileSortField.TYPE -> compareBy<LocalFileEntry> { it.category.name }
-                .thenBy { it.mimeType.lowercase() }
-                .thenBy { it.displayName.lowercase() }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.displayName }
+            FileSortField.TYPE -> compareBy<LocalFileEntry> { it.category.ordinal }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.mimeType }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.displayName }
         }
 
         val directional = if (sortSpec.direction == SortDirection.DESCENDING) {
@@ -58,7 +92,8 @@ object FileSortAndFilter {
             directional
         }
 
-        return filtered.sortedWith(finalComparator)
+        filtered.sortWith(finalComparator)
+        return filtered
     }
 }
 
@@ -70,7 +105,8 @@ class FileListPagingSource(
     private val loadAllEntries: suspend () -> List<LocalFileEntry>,
     private val query: String,
     private val categoryFilter: FileCategory?,
-    private val sortSpec: FileSortSpec
+    private val sortSpec: FileSortSpec,
+    private val preSorted: Boolean = false
 ) : PagingSource<Int, LocalFileEntry>() {
 
     @Volatile
@@ -85,12 +121,17 @@ class FileListPagingSource(
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, LocalFileEntry> {
         return try {
             val allSorted = cachedSortedEntries ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                FileSortAndFilter.apply(
-                    entries = loadAllEntries(),
-                    query = query,
-                    categoryFilter = categoryFilter,
-                    sortSpec = sortSpec
-                )
+                val loaded = loadAllEntries()
+                if (preSorted) {
+                    loaded
+                } else {
+                    FileSortAndFilter.apply(
+                        entries = loaded,
+                        query = query,
+                        categoryFilter = categoryFilter,
+                        sortSpec = sortSpec
+                    )
+                }
             }.also { cachedSortedEntries = it }
 
             val offset = (params.key ?: 0).coerceAtLeast(0)

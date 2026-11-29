@@ -8,13 +8,19 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import com.example.shareflow.core.common.AppError
 import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.core.common.SafDocumentInspector
 import com.example.shareflow.domain.model.FileCapabilities
 import com.example.shareflow.domain.model.FileSource
 import com.example.shareflow.domain.model.LocalFileEntry
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
@@ -68,11 +74,65 @@ class MediaStoreScanner(
         return AppResult.Success(entries.values.toList())
     }
 
+    suspend fun scanAccessibleMediaParallel(
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ): AppResult<List<LocalFileEntry>> = coroutineScope {
+        val specs = collections()
+        val deferred = specs.map { spec ->
+            async(ioDispatcher) {
+                try {
+                    CollectionQueryOutcome.Success(
+                        queryCollection(spec.uri, spec.isDownloadCollection)
+                    )
+                } catch (_: SecurityException) {
+                    CollectionQueryOutcome.SecurityDenied
+                } catch (_: Throwable) {
+                    CollectionQueryOutcome.Unavailable
+                }
+            }
+        }
+
+        val outcomes = deferred.awaitAll()
+        var securityFailures = 0
+        var totalEstimated = 0
+        for (outcome in outcomes) {
+            when (outcome) {
+                is CollectionQueryOutcome.Success -> totalEstimated += outcome.entries.size
+                CollectionQueryOutcome.SecurityDenied -> securityFailures++
+                CollectionQueryOutcome.Unavailable -> Unit
+            }
+        }
+
+        val entries = LinkedHashMap<String, LocalFileEntry>(totalEstimated.coerceAtLeast(16))
+        for (outcome in outcomes) {
+            if (outcome is CollectionQueryOutcome.Success) {
+                for (entry in outcome.entries) {
+                    entries[entry.uriString] = entry
+                }
+            }
+        }
+
+        if (securityFailures == specs.size && entries.isEmpty()) {
+            AppResult.Failure(
+                AppError.PermissionDenied(
+                    "MediaStore access is currently restricted. Use Photo Picker or select a folder via SAF."
+                )
+            )
+        } else {
+            AppResult.Success(entries.values.toList())
+        }
+    }
+
+    private sealed interface CollectionQueryOutcome {
+        data class Success(val entries: List<LocalFileEntry>) : CollectionQueryOutcome
+        data object SecurityDenied : CollectionQueryOutcome
+        data object Unavailable : CollectionQueryOutcome
+    }
+
     private fun queryCollection(
         collectionUri: Uri,
         isDownloadCollection: Boolean
     ): List<LocalFileEntry> {
-        val results = ArrayList<LocalFileEntry>()
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
@@ -82,7 +142,9 @@ class MediaStoreScanner(
         )
 
         val sortOrder = "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
-        contentResolver.query(collectionUri, projection, null, null, sortOrder)?.use { cursor ->
+        val parentUriString = collectionUri.toString()
+        val results = contentResolver.query(collectionUri, projection, null, null, sortOrder)?.use { cursor ->
+            val list = ArrayList<LocalFileEntry>(cursor.count.coerceAtLeast(16))
             val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
             val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
             val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
@@ -99,9 +161,10 @@ class MediaStoreScanner(
                     "Media_$id"
                 }
                 val mime = if (mimeIdx >= 0 && !cursor.isNull(mimeIdx)) {
-                    cursor.getString(mimeIdx) ?: "application/octet-stream"
+                    cursor.getString(mimeIdx)?.takeIf { it.isNotBlank() }
+                        ?: inferMimeFast(name, collectionUri)
                 } else {
-                    contentResolver.getType(itemUri) ?: "application/octet-stream"
+                    inferMimeFast(name, collectionUri)
                 }
                 val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
                     cursor.getLong(sizeIdx).coerceAtLeast(0L)
@@ -114,7 +177,7 @@ class MediaStoreScanner(
                     0L
                 }
 
-                results.add(
+                list.add(
                     LocalFileEntry(
                         uriString = itemUri.toString(),
                         displayName = name,
@@ -123,22 +186,56 @@ class MediaStoreScanner(
                         lastModifiedEpochMillis = modifiedSeconds * 1000L,
                         category = SafDocumentInspector.classifyCategory(mime, name),
                         isDirectory = false,
-                        parentUriString = collectionUri.toString(),
+                        parentUriString = parentUriString,
                         source = FileSource.MEDIA_STORE,
-                        capabilities = FileCapabilities(
-                            canRead = true,
-                            canWrite = false,
-                            canRename = false,
-                            canDelete = true,
-                            canCreateChildren = false
-                        ),
+                        capabilities = MEDIA_STORE_CAPABILITIES,
                         isAccessible = true,
                         isDownload = isDownloadCollection
                     )
                 )
             }
+            list
         }
-        return results
+        return results ?: emptyList()
+    }
+
+    private fun inferMimeFast(displayName: String, collectionUri: Uri): String {
+        val dotIdx = displayName.lastIndexOf('.')
+        if (dotIdx in 1 until displayName.lastIndex) {
+            val ext = displayName.substring(dotIdx + 1).lowercase()
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.let { return it }
+            when (ext) {
+                "jpg", "jpeg" -> return "image/jpeg"
+                "png" -> return "image/png"
+                "webp" -> return "image/webp"
+                "heic", "heif" -> return "image/heic"
+                "mp4", "m4v" -> return "video/mp4"
+                "mkv" -> return "video/x-matroska"
+                "mp3" -> return "audio/mpeg"
+                "m4a" -> return "audio/mp4"
+                "wav" -> return "audio/wav"
+                "flac" -> return "audio/flac"
+                "pdf" -> return "application/pdf"
+                "apk" -> return "application/vnd.android.package-archive"
+                "zip" -> return "application/zip"
+            }
+        }
+        return when (collectionUri) {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI -> "image/*"
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI -> "video/*"
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI -> "audio/*"
+            else -> "application/octet-stream"
+        }
+    }
+
+    companion object {
+        private val MEDIA_STORE_CAPABILITIES = FileCapabilities(
+            canRead = true,
+            canWrite = false,
+            canRename = false,
+            canDelete = true,
+            canCreateChildren = false
+        )
     }
 
     fun observeChanges(): Flow<Unit> = callbackFlow {

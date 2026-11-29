@@ -111,9 +111,14 @@ import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.ui.graphics.Color
+import com.example.shareflow.core.common.ShareFlowFormatters
 import com.example.shareflow.core.designsystem.components.SFSnackbar
+import com.example.shareflow.navigation.ShareFlowRoutes
 
 /**
  * All 8 required ShareFlow File Manager categories.
@@ -136,6 +141,7 @@ enum class FilesHubCategory(
 @Composable
 fun FilesScreen(
     onOpenCategory: (FilesHubCategory) -> Unit,
+    onNavigateToRoute: (String) -> Unit = {},
     onNavigateToSend: () -> Unit = {},
     onNavigateToStorageAnalyzer: () -> Unit = {},
     onOpenVault: () -> Unit = {},
@@ -165,6 +171,7 @@ fun FilesScreen(
         viewModel = viewModel,
         fixedCategory = null,
         onOpenCategoryRoute = onOpenCategory,
+        onNavigateToRoute = onNavigateToRoute,
         onNavigateBack = null,
         onNavigateToSend = onNavigateToSend,
         onNavigateToStorageAnalyzer = onNavigateToStorageAnalyzer,
@@ -221,6 +228,7 @@ internal fun FileManagerHost(
     onNavigateBack: (() -> Unit)?,
     onNavigateToSend: () -> Unit,
     onNavigateToStorageAnalyzer: () -> Unit,
+    onNavigateToRoute: (String) -> Unit = {},
     onOpenVault: () -> Unit = {},
     bottomBarClearance: androidx.compose.ui.unit.Dp = 0.dp,
     modifier: Modifier = Modifier
@@ -543,6 +551,7 @@ internal fun FileManagerHost(
             },
             onScanMedia = viewModel::scanAccessibleMedia,
             onOpenCategory = onOpenCategoryRoute,
+            onNavigateToRoute = onNavigateToRoute,
             onSelectOverviewCategory = viewModel::setOverviewCategoryFilter,
             onOpenGrantedDirectory = viewModel::openGrantedDirectory,
             onNavigateBreadcrumb = viewModel::navigateToBreadcrumb,
@@ -589,6 +598,7 @@ private fun FileManagerBody(
     onPickMedia: () -> Unit,
     onScanMedia: () -> Unit,
     onOpenCategory: (FilesHubCategory) -> Unit,
+    onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
     onNavigateBreadcrumb: (Int) -> Unit,
@@ -705,6 +715,7 @@ private fun FileManagerBody(
                             onPickMedia = onPickMedia,
                             onScanMedia = onScanMedia,
                             onOpenCategory = onOpenCategory,
+                            onNavigateToRoute = onNavigateToRoute,
                             onSelectOverviewCategory = onSelectOverviewCategory,
                             onOpenGrantedDirectory = onOpenGrantedDirectory,
                             onNavigateToStorageAnalyzer = onNavigateToStorageAnalyzer
@@ -788,6 +799,7 @@ private fun FileManagerBody(
                             onPickMedia = onPickMedia,
                             onScanMedia = onScanMedia,
                             onOpenCategory = onOpenCategory,
+                            onNavigateToRoute = onNavigateToRoute,
                             onSelectOverviewCategory = onSelectOverviewCategory,
                             onOpenGrantedDirectory = onOpenGrantedDirectory,
                             onNavigateToStorageAnalyzer = onNavigateToStorageAnalyzer
@@ -863,11 +875,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewHeaderListIte
     onPickMedia: () -> Unit,
     onScanMedia: () -> Unit,
     onOpenCategory: (FilesHubCategory) -> Unit,
+    onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
     onNavigateToStorageAnalyzer: () -> Unit
 ) {
     val categoryRows = FilesHubCategory.entries.chunked(2)
+
+    item(key = "overview_media_players") {
+        OverviewMediaPlayersSection(
+            summaries = uiState.categorySummaries,
+            onNavigateToRoute = onNavigateToRoute
+        )
+    }
 
     item(key = "overview_storage") {
         val summary = uiState.storageSummary
@@ -948,11 +968,19 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.overviewHeaderGr
     onPickMedia: () -> Unit,
     onScanMedia: () -> Unit,
     onOpenCategory: (FilesHubCategory) -> Unit,
+    onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
     onNavigateToStorageAnalyzer: () -> Unit
 ) {
     val categoryRows = FilesHubCategory.entries.chunked(2)
+
+    item(span = { GridItemSpan(maxLineSpan) }, key = "grid_overview_media_players") {
+        OverviewMediaPlayersSection(
+            summaries = uiState.categorySummaries,
+            onNavigateToRoute = onNavigateToRoute
+        )
+    }
 
     item(span = { GridItemSpan(maxLineSpan) }, key = "grid_overview_storage") {
         val summary = uiState.storageSummary
@@ -1023,6 +1051,121 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.overviewHeaderGr
             selectedCategory = uiState.overviewCategoryFilter,
             onSelectCategory = onSelectOverviewCategory
         )
+    }
+}
+
+@Composable
+private fun OverviewMediaPlayersSection(
+    summaries: Map<FileCategory, CategoryCountSummary>,
+    onNavigateToRoute: (String) -> Unit
+) {
+    val spacing = ShareFlowDesign.spacing
+    val locale = ShareFlowDesign.locale
+    Column(
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("files_unified_media_players")
+    ) {
+        SectionHeader(title = stringResource(R.string.files_section_media_studio))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+        ) {
+            UnifiedMediaPlayerTile(
+                title = stringResource(R.string.media_photos_title),
+                count = summaries[FileCategory.IMAGES]?.count ?: 0,
+                icon = Icons.Outlined.PhotoLibrary,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                locale = locale,
+                onClick = { onNavigateToRoute(ShareFlowRoutes.IMAGE_GALLERY) },
+                testTag = "media_card_photos",
+                modifier = Modifier.weight(1f)
+            )
+            UnifiedMediaPlayerTile(
+                title = stringResource(R.string.media_videos_title),
+                count = summaries[FileCategory.VIDEOS]?.count ?: 0,
+                icon = Icons.Outlined.PlayCircle,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                locale = locale,
+                onClick = { onNavigateToRoute(ShareFlowRoutes.VIDEO_PLAYER) },
+                testTag = "media_card_videos",
+                modifier = Modifier.weight(1f)
+            )
+            UnifiedMediaPlayerTile(
+                title = stringResource(R.string.media_music_title),
+                count = summaries[FileCategory.AUDIO]?.count ?: 0,
+                icon = Icons.Outlined.LibraryMusic,
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                locale = locale,
+                onClick = { onNavigateToRoute(ShareFlowRoutes.MUSIC_PLAYER) },
+                testTag = "media_card_music",
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnifiedMediaPlayerTile(
+    title: String,
+    count: Int,
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    locale: java.util.Locale,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val spacing = ShareFlowDesign.spacing
+    val formattedCount = remember(count, locale) {
+        ShareFlowFormatters.formatCount(count, locale)
+    }
+    com.example.shareflow.core.designsystem.components.SFGlassCard(
+        shape = ShareFlowDesign.shapes.card,
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = spacing.sm, vertical = spacing.sm),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = containerColor,
+                contentColor = contentColor,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = formattedCount,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
     }
 }
 

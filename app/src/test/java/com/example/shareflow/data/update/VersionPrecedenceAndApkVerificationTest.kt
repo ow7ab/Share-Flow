@@ -618,4 +618,134 @@ class VersionPrecedenceAndApkVerificationTest {
         assertTrue(shouldShowUpdateErrorDetail(CloudUpdateErrorReason.VERSION_METADATA_MISMATCH))
         assertTrue(shouldShowUpdateErrorDetail(CloudUpdateErrorReason.DUPLICATE_VERSION_CONFLICT))
     }
+
+    @Test
+    fun `Android 9+ MIUI quirk - null signingInfo on primary archive query recovers via GET_SIGNATURES and direct APK Signing Block fallback while rejecting mismatched certs`() {
+        val installedPkg = makePackageInfo(versionCode = 28, versionName = "28", signature = prodSignature)
+        val archiveWithoutSigningInfo = makePackageInfo(versionCode = 29, versionName = "29", signature = null)
+        val archiveWithLegacySig = makePackageInfo(versionCode = 29, versionName = "29", signature = prodSignature)
+
+        val tempApk = File(context.cacheDir, "miui_fallback_v29.apk").apply { writeBytes(sampleApkBytes) }
+        try {
+            // 1. Primary GET_SIGNING_CERTIFICATES returns empty signatures, secondary GET_SIGNATURES succeeds
+            val legacyFallbackInspector = AndroidApkPackageSecurityInspector(
+                context = context,
+                archiveInfoProvider = { _, flags ->
+                    if (flags == android.content.pm.PackageManager.GET_SIGNATURES) archiveWithLegacySig
+                    else archiveWithoutSigningInfo
+                },
+                installedInfoProvider = { _, _ -> installedPkg },
+                directApkCertExtractor = { emptySet() }
+            )
+            val legacyRes = legacyFallbackInspector.inspectUpdateApkDetailed(
+                apkFile = tempApk,
+                expectedPackageName = "com.shareflow",
+                expectedVersionCode = 29,
+                expectedVersionName = "29",
+                currentInstalledVersionCode = 28,
+                currentInstalledVersionName = "28"
+            )
+            assertTrue("Fallback to GET_SIGNATURES must verify valid APK, got $legacyRes", legacyRes is ApkInspectionResult.Valid)
+
+            // 2. Both PackageManager calls return null signingInfo/signatures -> direct APK Signing Block extractor succeeds with matching cert
+            val directBlockInspector = AndroidApkPackageSecurityInspector(
+                context = context,
+                archiveInfoProvider = { _, _ -> archiveWithoutSigningInfo },
+                installedInfoProvider = { _, _ -> installedPkg },
+                directApkCertExtractor = { setOf(prodCertSha256) }
+            )
+            val directRes = directBlockInspector.inspectUpdateApkDetailed(
+                apkFile = tempApk,
+                expectedPackageName = "com.shareflow",
+                expectedVersionCode = 29,
+                expectedVersionName = "29",
+                currentInstalledVersionCode = 28,
+                currentInstalledVersionName = "28"
+            )
+            assertTrue("Direct APK Signing Block fallback must verify matching cert, got $directRes", directRes is ApkInspectionResult.Valid)
+
+            // 3. Direct APK Signing Block fallback MUST STILL reject mismatched signing certificate!
+            val rogueDigest = MessageDigest.getInstance("SHA-256")
+                .digest(rogueSignature.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            val mismatchInspector = AndroidApkPackageSecurityInspector(
+                context = context,
+                archiveInfoProvider = { _, _ -> archiveWithoutSigningInfo },
+                installedInfoProvider = { _, _ -> installedPkg },
+                directApkCertExtractor = { setOf(rogueDigest) }
+            )
+            val mismatchRes = mismatchInspector.inspectUpdateApkDetailed(
+                apkFile = tempApk,
+                expectedPackageName = "com.shareflow",
+                expectedVersionCode = 29,
+                expectedVersionName = "29",
+                currentInstalledVersionCode = 28,
+                currentInstalledVersionName = "28"
+            )
+            assertTrue("Mismatched cert from direct extractor must be rejected", mismatchRes is ApkInspectionResult.Rejected)
+            assertEquals(CloudUpdateErrorReason.SIGNATURE_MISMATCH, (mismatchRes as ApkInspectionResult.Rejected).reason)
+            assertTrue(
+                "Diagnostic detail should include short fingerprint prefixes",
+                mismatchRes.detail.contains(rogueDigest.take(8)) && mismatchRes.detail.contains(prodCertSha256.take(8))
+            )
+        } finally {
+            tempApk.delete()
+        }
+    }
+
+    @Test
+    fun `checkForUpdates immediately surfaces ReadyToInstall when verified cached APK already exists on disk`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val installedPkg = makePackageInfo(versionCode = 28, versionName = "28", signature = prodSignature)
+        val archivePkg = makePackageInfo(versionCode = 29, versionName = "29", signature = prodSignature)
+        val inspector = AndroidApkPackageSecurityInspector(
+            context = context,
+            archiveInfoProvider = { _, _ -> archivePkg },
+            installedInfoProvider = { _, _ -> installedPkg }
+        )
+
+        val updatesDir = File(context.cacheDir, CloudUpdateManager.UPDATES_CACHE_DIR).apply { mkdirs() }
+        val cachedApk = File(updatesDir, "shareflow-v29.apk").apply { writeBytes(sampleApkBytes) }
+        try {
+            val manager = CloudUpdateManager(
+                context = context,
+                httpClient = createMockHttpClient(
+                    releasesJson = githubReleaseJson(tag = "v29", releaseName = "ShareFlow 29"),
+                    versionJson = sidecarVersionJson(versionCode = 29, versionName = "29")
+                ),
+                checksumVerifier = Sha256ChecksumVerifier(),
+                packageInspector = inspector,
+                permissionManager = PermissionManager(context),
+                dispatchers = TestDispatcherProvider(dispatcher),
+                currentVersionCode = 28,
+                currentVersionName = "28",
+                currentSdkInt = 36,
+                expectedPackageName = "com.shareflow",
+                enableGitHubReleasesPrimary = true
+            )
+
+            val checkState = manager.checkForUpdates("")
+            assertTrue(
+                "Already downloaded verified APK must transition straight to ReadyToInstall so Install button appears immediately, got $checkState",
+                checkState is CloudUpdateState.ReadyToInstall
+            )
+            assertEquals(cachedApk.absolutePath, (checkState as CloudUpdateState.ReadyToInstall).verifiedApkPath)
+        } finally {
+            cachedApk.delete()
+        }
+    }
+
+    @Test
+    fun `ApkSigningCertificateExtractor safely returns empty set for non-APK or malformed files`() {
+        val badFile = File(context.cacheDir, "malformed_sigblock.apk").apply {
+            writeBytes("not-a-valid-zip-or-signing-block-payload".toByteArray())
+        }
+        try {
+            assertTrue(ApkSigningCertificateExtractor.extractCertSha256Digests(badFile).isEmpty())
+            assertTrue(ApkSigningCertificateExtractor.parseSigningBlockPairs(ByteArray(16)).isEmpty())
+        } finally {
+            badFile.delete()
+        }
+    }
 }
+

@@ -643,46 +643,71 @@ private fun UpdateAvailableDialogContainer(
 ) {
     val container = LocalAppContainer.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val approvalScope = androidx.compose.runtime.rememberCoroutineScope()
     val cloudUpdateState by container.cloudUpdateManager.state
         .collectAsStateWithLifecycle()
-    var activeUpdateDownloadJob by remember(container) {
-        mutableStateOf<kotlinx.coroutines.Job?>(null)
+    var pendingInstallApkPath by remember(container) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(update.versionCode) {
+        val current = container.cloudUpdateManager.state.value
+        if (current is com.example.shareflow.data.update.CloudUpdateState.Idle ||
+            current is com.example.shareflow.data.update.CloudUpdateState.UpdateAvailable
+        ) {
+            runCatching {
+                container.cloudUpdateManager.restoreCachedVerifiedUpdateIfPresent(
+                    update.toCloudUpdateManifest()
+                )
+            }
+        }
+    }
+
+    val launchInstall: (String) -> Unit = { apkPath ->
+        when (container.cloudUpdateManager.launchVerifiedUpdateInstaller(apkPath)) {
+            com.example.shareflow.data.update.UpdateInstallLaunchResult.LAUNCHED -> {
+                pendingInstallApkPath = null
+            }
+            com.example.shareflow.data.update.UpdateInstallLaunchResult.PERMISSION_REQUIRED -> {
+                pendingInstallApkPath = apkPath
+                val intent = container.permissionManager.createManageUnknownSourcesIntent()
+                runCatching { context.startActivity(intent) }
+            }
+            else -> {
+                pendingInstallApkPath = null
+            }
+        }
+    }
+
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, pendingInstallApkPath) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            val pendingPath = pendingInstallApkPath
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME &&
+                pendingPath != null &&
+                container.permissionManager.canRequestPackageInstalls()
+            ) {
+                launchInstall(pendingPath)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     com.example.shareflow.ui.update.UpdateAvailableDialog(
         update = update,
         downloadState = cloudUpdateState,
         onDownloadNow = { targetUpdate ->
-            activeUpdateDownloadJob?.cancel()
-            activeUpdateDownloadJob = approvalScope.launch {
-                runCatching {
-                    container.cloudUpdateManager.downloadAndVerifyUpdate(
-                        targetUpdate.toCloudUpdateManifest()
-                    )
-                }.onFailure { if (it is CancellationException) throw it }
-            }
+            container.cloudUpdateManager.startDownloadOrResume(
+                targetUpdate.toCloudUpdateManifest()
+            )
         },
         onPauseDownload = {
-            container.cloudUpdateManager.markDownloadPaused()
-            activeUpdateDownloadJob?.cancel()
-            activeUpdateDownloadJob = null
+            container.cloudUpdateManager.pauseDownloadAndCancelActiveJob()
         },
         onCancelDownload = {
-            activeUpdateDownloadJob?.cancel()
-            activeUpdateDownloadJob = null
-            container.cloudUpdateManager.cancelActiveDownload()
+            container.cloudUpdateManager.cancelActiveDownloadAndJob()
         },
         onViewDetails = onOpenUpdatesScreen,
-        onInstallVerifiedApk = { apkPath ->
-            when (container.cloudUpdateManager.launchVerifiedUpdateInstaller(apkPath)) {
-                com.example.shareflow.data.update.UpdateInstallLaunchResult.PERMISSION_REQUIRED -> {
-                    val intent = container.permissionManager.createManageUnknownSourcesIntent()
-                    runCatching { context.startActivity(intent) }
-                }
-                else -> Unit
-            }
-        },
+        onInstallVerifiedApk = launchInstall,
         onDismiss = {
             onExpandedUpdateVersionCodeChange(null)
             approvalScope.launch {
@@ -803,7 +828,7 @@ private fun ShareFlowNavHost(
         popExitTransition = { motion.screenPopExit(reducedMotion) },
         modifier = modifier
     ) {
-        // Top-level destinations: Home, Files, Media, Tools, Settings — ALL share the unified floating glass nav bar
+        // Top-level destinations: Home, Files & Media, Tools, Settings — ALL share the unified floating glass nav bar
         composable(route = ShareFlowRoutes.HOME) {
             HomeDashboardScreen(
                 onNavigateToRoute = navigateToRoute,
@@ -817,6 +842,7 @@ private fun ShareFlowNavHost(
                 onOpenCategory = { category ->
                     navigateToRoute(ShareFlowRoutes.fileCategoryRoute(category))
                 },
+                onNavigateToRoute = navigateToRoute,
                 onNavigateToSend = { navigateToRoute(ShareFlowRoutes.SEND) },
                 onNavigateToStorageAnalyzer = { navigateToRoute(ShareFlowRoutes.STORAGE_ANALYZER) },
                 onOpenVault = { navigateToRoute(ShareFlowRoutes.PRIVATE_VAULT) },
@@ -824,11 +850,14 @@ private fun ShareFlowNavHost(
             )
         }
         composable(route = ShareFlowRoutes.MEDIA_HUB) {
-            MediaScreen(
+            FilesScreen(
+                onOpenCategory = { category ->
+                    navigateToRoute(ShareFlowRoutes.fileCategoryRoute(category))
+                },
                 onNavigateToRoute = navigateToRoute,
                 onNavigateToSend = { navigateToRoute(ShareFlowRoutes.SEND) },
+                onNavigateToStorageAnalyzer = { navigateToRoute(ShareFlowRoutes.STORAGE_ANALYZER) },
                 onOpenVault = { navigateToRoute(ShareFlowRoutes.PRIVATE_VAULT) },
-                topBarClearance = topLevelStatusBarClearance,
                 bottomBarClearance = topLevelBottomBarClearance
             )
         }

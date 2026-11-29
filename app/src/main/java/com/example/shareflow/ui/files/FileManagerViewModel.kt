@@ -124,7 +124,6 @@ class FileManagerViewModel(
 
     private val allAccessibleEntries = MutableStateFlow<List<LocalFileEntry>>(emptyList())
     private val directoryEntries = MutableStateFlow<List<LocalFileEntry>>(emptyList())
-    private val refreshNonce = MutableStateFlow(0L)
     private var activeRefreshJob: Job? = null
 
     /**
@@ -143,8 +142,7 @@ class FileManagerViewModel(
         val entries: List<LocalFileEntry>,
         val query: String,
         val category: FileCategory?,
-        val sortSpec: FileSortSpec,
-        val nonce: Long
+        val sortSpec: FileSortSpec
     )
 
     private val pagingFilterFlow: Flow<PagingFilterParams> = _uiState
@@ -162,13 +160,15 @@ class FileManagerViewModel(
             )
         }
         .distinctUntilChanged()
+        .debounce { params ->
+            if (params.searchQuery.isBlank()) 0L else SEARCH_DEBOUNCE_MS
+        }
 
     val pagedFiles: Flow<PagingData<LocalFileEntry>> = combine(
         pagingFilterFlow,
         allAccessibleEntries,
-        directoryEntries,
-        refreshNonce
-    ) { filter, accessible, dirEntries, nonce ->
+        directoryEntries
+    ) { filter, accessible, dirEntries ->
         val raw = when (filter.browseMode) {
             FileBrowseMode.DIRECTORY -> dirEntries
             FileBrowseMode.CATEGORY, FileBrowseMode.OVERVIEW -> accessible
@@ -177,14 +177,13 @@ class FileManagerViewModel(
             entries = raw,
             query = filter.searchQuery,
             category = filter.effectiveCategory,
-            sortSpec = filter.sortSpec,
-            nonce = nonce
+            sortSpec = filter.sortSpec
         )
     }.distinctUntilChanged().flatMapLatest { key ->
         Pager(
             config = PagingConfig(
                 pageSize = pageSize.coerceAtLeast(16),
-                initialLoadSize = (pageSize * 2).coerceAtLeast(32),
+                initialLoadSize = pageSize.coerceAtLeast(24),
                 prefetchDistance = prefetchDistance.coerceAtLeast(4),
                 enablePlaceholders = false
             ),
@@ -200,11 +199,25 @@ class FileManagerViewModel(
     }.cachedIn(viewModelScope)
 
     init {
+        val warmEntries = seedFromWarmCache()
         observeStorageSummary()
         observeGrantedDirectories()
         observeSessionRecentFiles()
         observeStorageChanges()
-        refreshCurrentView()
+        refreshCurrentView(silent = warmEntries.isNotEmpty())
+    }
+
+    private fun seedFromWarmCache(): List<LocalFileEntry> {
+        val cached = fileManagerRepository.getCachedMediaSnapshot().orEmpty()
+        val recent = sessionController.recentFiles.value
+        if (cached.isEmpty() && recent.isEmpty()) return emptyList()
+        val merged = LinkedHashMap<String, LocalFileEntry>(cached.size + recent.size)
+        for (entry in recent) merged[entry.uriString] = entry
+        for (entry in cached) merged[entry.uriString] = entry
+        val list = ArrayList(merged.values)
+        allAccessibleEntries.value = list
+        updateCategoryAndVisibleCounts(list)
+        return list
     }
 
     private fun observeStorageSummary() {
@@ -276,6 +289,9 @@ class FileManagerViewModel(
                 _uiState.update { it.copy(isLoading = true, errorMessage = null, isPermissionRevoked = false) }
             }
 
+            // Refresh storage stats in parallel so StatFs never delays file display
+            launch { storageAnalyzerRepository.refreshStorageSummary() }
+
             when (state.browseMode) {
                 FileBrowseMode.DIRECTORY -> {
                     val targetUri = state.currentDirectoryUri
@@ -290,7 +306,6 @@ class FileManagerViewModel(
                     scanAccessibleMediaInternal()
                 }
             }
-            storageAnalyzerRepository.refreshStorageSummary()
         }
     }
 
@@ -309,20 +324,26 @@ class FileManagerViewModel(
     }
 
     private suspend fun scanAccessibleMediaInternal(): Int {
-        val merged = LinkedHashMap<String, LocalFileEntry>()
-        sessionController.recentFiles.value.forEach { merged[it.uriString] = it }
-
+        val recent = sessionController.recentFiles.value
+        val mediaResult = fileManagerRepository.scanAccessibleMedia()
         var mediaError: AppError? = null
-        when (val mediaResult = fileManagerRepository.scanAccessibleMedia()) {
-            is AppResult.Success -> {
-                mediaResult.data.forEach { merged[it.uriString] = it }
-            }
+        val mediaList = when (mediaResult) {
+            is AppResult.Success -> mediaResult.data
             is AppResult.Failure -> {
                 mediaError = mediaResult.error
+                emptyList()
             }
         }
 
-        val combinedList = merged.values.toList()
+        val combinedList: List<LocalFileEntry> = if (recent.isEmpty()) {
+            mediaList
+        } else {
+            val merged = LinkedHashMap<String, LocalFileEntry>(recent.size + mediaList.size)
+            for (item in recent) merged[item.uriString] = item
+            for (item in mediaList) merged[item.uriString] = item
+            ArrayList(merged.values)
+        }
+
         allAccessibleEntries.value = combinedList
         updateCategoryAndVisibleCounts(combinedList)
 
@@ -335,7 +356,6 @@ class FileManagerViewModel(
                 isPermissionRevoked = shouldShowError && resolvedError is AppError.PermissionDenied
             )
         }
-        bumpRefresh()
         return combinedList.size
     }
 
@@ -459,7 +479,6 @@ class FileManagerViewModel(
             )
         }
         updateVisibleCountForCurrentMode()
-        bumpRefresh()
     }
 
     fun openCategory(category: FileCategory) {
@@ -474,7 +493,6 @@ class FileManagerViewModel(
             )
         }
         updateVisibleCountForCurrentMode()
-        bumpRefresh()
     }
 
     private suspend fun loadDirectoryInternal(directoryUriString: String) {
@@ -489,7 +507,6 @@ class FileManagerViewModel(
                     )
                 }
                 updateVisibleCountForCurrentMode()
-                bumpRefresh()
             }
 
             is AppResult.Failure -> {
@@ -502,7 +519,6 @@ class FileManagerViewModel(
                         visibleEntriesCount = 0
                     )
                 }
-                bumpRefresh()
             }
         }
     }
@@ -514,13 +530,13 @@ class FileManagerViewModel(
     }
 
     private fun mergeIntoAccessibleIndex(entries: List<LocalFileEntry>) {
-        val merged = LinkedHashMap<String, LocalFileEntry>()
-        entries.forEach { merged[it.uriString] = it }
-        allAccessibleEntries.value.forEach { merged.putIfAbsent(it.uriString, it) }
-        val updated = merged.values.toList()
+        val current = allAccessibleEntries.value
+        val merged = LinkedHashMap<String, LocalFileEntry>(entries.size + current.size)
+        for (entry in entries) merged[entry.uriString] = entry
+        for (entry in current) merged.putIfAbsent(entry.uriString, entry)
+        val updated = ArrayList(merged.values)
         allAccessibleEntries.value = updated
         updateCategoryAndVisibleCounts(updated)
-        bumpRefresh()
     }
 
     // --- Search, Sort, View Layout ---
@@ -840,21 +856,64 @@ class FileManagerViewModel(
     }
 
     private fun updateVisibleCountForCurrentMode() {
-        val visible = currentFilteredEntries()
-        _uiState.update { it.copy(visibleEntriesCount = visible.size) }
+        val state = _uiState.value
+        val category = when (state.browseMode) {
+            FileBrowseMode.CATEGORY -> state.activeCategory
+            FileBrowseMode.OVERVIEW -> state.overviewCategoryFilter
+            FileBrowseMode.DIRECTORY -> null
+        }
+        val count = FileSortAndFilter.countMatches(
+            entries = currentPoolEntries(),
+            query = state.searchQuery,
+            categoryFilter = category
+        )
+        _uiState.update { it.copy(visibleEntriesCount = count) }
     }
 
     private fun updateCategoryAndVisibleCounts(entries: List<LocalFileEntry>) {
-        val filesOnly = entries.filterNot { it.isDirectory }
-        val summaries = FileCategory.entries.associateWith { cat ->
-            val matching = filesOnly.filter { it.matchesCategory(cat) }
-            CategoryCountSummary(
-                count = matching.size,
-                totalBytes = matching.sumOf { it.sizeBytes }
+        val categories = FileCategory.entries
+        val counts = IntArray(categories.size)
+        val bytes = LongArray(categories.size)
+        val downloadsOrdinal = FileCategory.DOWNLOADS.ordinal
+
+        for (i in entries.indices) {
+            val entry = entries[i]
+            if (entry.isDirectory) continue
+            val ord = entry.category.ordinal
+            counts[ord]++
+            bytes[ord] += entry.sizeBytes
+            if (entry.isDownload && ord != downloadsOrdinal) {
+                counts[downloadsOrdinal]++
+                bytes[downloadsOrdinal] += entry.sizeBytes
+            }
+        }
+
+        val summaries = LinkedHashMap<FileCategory, CategoryCountSummary>(categories.size)
+        for (cat in categories) {
+            val ord = cat.ordinal
+            summaries[cat] = CategoryCountSummary(
+                count = counts[ord],
+                totalBytes = bytes[ord]
             )
         }
-        _uiState.update { it.copy(categorySummaries = summaries) }
-        updateVisibleCountForCurrentMode()
+
+        val state = _uiState.value
+        val activeCategory = when (state.browseMode) {
+            FileBrowseMode.CATEGORY -> state.activeCategory
+            FileBrowseMode.OVERVIEW -> state.overviewCategoryFilter
+            FileBrowseMode.DIRECTORY -> null
+        }
+        val visibleCount = FileSortAndFilter.countMatches(
+            entries = currentPoolEntries(),
+            query = state.searchQuery,
+            categoryFilter = activeCategory
+        )
+        _uiState.update {
+            it.copy(
+                categorySummaries = summaries,
+                visibleEntriesCount = visibleCount
+            )
+        }
     }
 
     private fun computeSelectedBytes(uris: Set<String>): Long =
@@ -863,13 +922,10 @@ class FileManagerViewModel(
             .filter { it.uriString in uris && !it.isDirectory }
             .sumOf { it.sizeBytes }
 
-    private fun bumpRefresh() {
-        refreshNonce.update { it + 1L }
-    }
-
     companion object {
         const val PAGE_SIZE = 60
         const val PREFETCH_DISTANCE = 20
         const val STORAGE_CHANGE_DEBOUNCE_MS = 450L
+        const val SEARCH_DEBOUNCE_MS = 120L
     }
 }

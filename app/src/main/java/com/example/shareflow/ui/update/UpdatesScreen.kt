@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +59,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +81,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
@@ -134,7 +139,8 @@ fun UpdatesScreen(
         initialValue = container.settingsRepository.peekInitialSettings()
     )
 
-    var activeJob by remember { mutableStateOf<Job?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var pendingInstallApkPath by remember { mutableStateOf<String?>(null) }
     var hasNotificationsPermission by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -160,13 +166,41 @@ fun UpdatesScreen(
     val installPermMsg = stringResource(R.string.settings_feedback_update_install_perm)
     val installFailMsg = stringResource(R.string.settings_feedback_update_install_failed)
 
-    // Automatically check once when landing on Updates screen in Idle state
+    val launchInstall: (String) -> Unit = { apkPath ->
+        when (container.cloudUpdateManager.launchVerifiedUpdateInstaller(apkPath)) {
+            UpdateInstallLaunchResult.LAUNCHED -> {
+                pendingInstallApkPath = null
+            }
+            UpdateInstallLaunchResult.PERMISSION_REQUIRED -> {
+                pendingInstallApkPath = apkPath
+                scope.launch { snackbarHostState.showSnackbar(installPermMsg) }
+                val intent = container.permissionManager.createManageUnknownSourcesIntent()
+                runCatching { context.startActivity(intent) }
+            }
+            UpdateInstallLaunchResult.FAILED -> {
+                pendingInstallApkPath = null
+                scope.launch { snackbarHostState.showSnackbar(installFailMsg) }
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, pendingInstallApkPath) {
+        val observer = LifecycleEventObserver { _, event ->
+            val pendingPath = pendingInstallApkPath
+            if (event == Lifecycle.Event.ON_RESUME &&
+                pendingPath != null &&
+                container.permissionManager.canRequestPackageInstalls()
+            ) {
+                launchInstall(pendingPath)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(Unit) {
         if (container.cloudUpdateManager.state.value is CloudUpdateState.Idle) {
-            activeJob = scope.launch {
-                runCatching { container.cloudUpdateManager.checkForUpdates("") }
-                    .onFailure { if (it is CancellationException) throw it }
-            }
+            container.cloudUpdateManager.startCheckForUpdates("")
         }
     }
 
@@ -180,45 +214,23 @@ fun UpdatesScreen(
         onNavigateBack = onNavigateBack,
         topBarClearance = topBarClearance,
         onCheckForUpdates = {
-            activeJob?.cancel()
-            activeJob = scope.launch {
-                if (diagnostics.fcmSubscriptionState != FcmSubscriptionState.SUBSCRIBED) {
+            if (diagnostics.fcmSubscriptionState != FcmSubscriptionState.SUBSCRIBED) {
+                scope.launch {
                     runCatching { container.fcmUpdateTopicCoordinator.ensureSubscribed() }
                 }
-                runCatching { container.cloudUpdateManager.checkForUpdates("") }
-                    .onFailure { if (it is CancellationException) throw it }
             }
+            container.cloudUpdateManager.startCheckForUpdates("")
         },
         onDownloadOrResume = { manifest ->
-            activeJob?.cancel()
-            activeJob = scope.launch {
-                runCatching { container.cloudUpdateManager.downloadAndVerifyUpdate(manifest) }
-                    .onFailure { if (it is CancellationException) throw it }
-            }
+            container.cloudUpdateManager.startDownloadOrResume(manifest)
         },
         onPauseDownload = {
-            container.cloudUpdateManager.markDownloadPaused()
-            activeJob?.cancel()
-            activeJob = null
+            container.cloudUpdateManager.pauseDownloadAndCancelActiveJob()
         },
         onCancelDownload = {
-            activeJob?.cancel()
-            activeJob = null
-            container.cloudUpdateManager.cancelActiveDownload()
+            container.cloudUpdateManager.cancelActiveDownloadAndJob()
         },
-        onInstallVerifiedUpdate = { apkPath ->
-            when (container.cloudUpdateManager.launchVerifiedUpdateInstaller(apkPath)) {
-                UpdateInstallLaunchResult.LAUNCHED -> Unit
-                UpdateInstallLaunchResult.PERMISSION_REQUIRED -> {
-                    scope.launch { snackbarHostState.showSnackbar(installPermMsg) }
-                    val intent = container.permissionManager.createManageUnknownSourcesIntent()
-                    runCatching { context.startActivity(intent) }
-                }
-                UpdateInstallLaunchResult.FAILED -> {
-                    scope.launch { snackbarHostState.showSnackbar(installFailMsg) }
-                }
-            }
-        },
+        onInstallVerifiedUpdate = launchInstall,
         onAutoCheckChanged = { enabled ->
             scope.launch {
                 runCatching { container.settingsRepository.updateAutoCheckUpdatesOnLaunch(enabled) }
@@ -286,6 +298,13 @@ fun UpdatesScreenContent(
         }
     }
 
+    val listState = rememberLazyListState()
+    LaunchedEffect(updateState::class) {
+        if (updateState is CloudUpdateState.ReadyToInstall || updateState is CloudUpdateState.Error) {
+            runCatching { listState.animateScrollToItem(index = 2) }
+        }
+    }
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -307,6 +326,7 @@ fun UpdatesScreenContent(
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = spacing.maxContentWidth)
@@ -487,18 +507,38 @@ fun UpdatesScreenContent(
                                 )
                             }
 
-                            PrimaryActionButton(
-                                text = stringResource(R.string.settings_update_check_action),
-                                onClick = onCheckForUpdates,
-                                enabled = updateState !is CloudUpdateState.Checking &&
-                                    updateState !is CloudUpdateState.Downloading &&
-                                    updateState !is CloudUpdateState.Verifying,
-                                isLoading = updateState is CloudUpdateState.Checking,
-                                leadingIcon = Icons.Filled.Refresh,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("updates_check_now_button")
-                            )
+                            if (updateState is CloudUpdateState.ReadyToInstall) {
+                                PrimaryActionButton(
+                                    text = stringResource(R.string.settings_update_install_action),
+                                    onClick = { onInstallVerifiedUpdate(updateState.verifiedApkPath) },
+                                    leadingIcon = Icons.Filled.InstallMobile,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("updates_hero_install_button")
+                                )
+                                SecondaryActionButton(
+                                    text = stringResource(R.string.settings_update_check_action),
+                                    onClick = onCheckForUpdates,
+                                    outlined = true,
+                                    leadingIcon = Icons.Filled.Refresh,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("updates_check_now_button")
+                                )
+                            } else {
+                                PrimaryActionButton(
+                                    text = stringResource(R.string.settings_update_check_action),
+                                    onClick = onCheckForUpdates,
+                                    enabled = updateState !is CloudUpdateState.Checking &&
+                                        updateState !is CloudUpdateState.Downloading &&
+                                        updateState !is CloudUpdateState.Verifying,
+                                    isLoading = updateState is CloudUpdateState.Checking,
+                                    leadingIcon = Icons.Filled.Refresh,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("updates_check_now_button")
+                                )
+                            }
                         }
                     }
                 }

@@ -104,6 +104,16 @@ class FileManagerRepositoryAndPagingTest {
         assertEquals(10, searchPage.data.size)
         assertEquals("Report_1490.pdf", searchPage.data.first().displayName)
         assertEquals("Report_1499.pdf", searchPage.data.last().displayName)
+
+        // Zero-allocation countMatches matches full apply() across filters & case-insensitive queries
+        assertEquals(
+            FileSortAndFilter.apply(largeDirectory, query = "report_149", categoryFilter = FileCategory.DOCUMENTS).size,
+            FileSortAndFilter.countMatches(largeDirectory, query = "report_149", categoryFilter = FileCategory.DOCUMENTS)
+        )
+        assertEquals(
+            largeDirectory.size,
+            FileSortAndFilter.countMatches(largeDirectory, query = "", categoryFilter = null)
+        )
     }
 
     @Test

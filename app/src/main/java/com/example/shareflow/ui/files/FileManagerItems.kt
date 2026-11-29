@@ -250,11 +250,10 @@ fun FileManagerListRow(
     val locale = ShareFlowDesign.locale
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val subtitle = if (file.isDirectory) {
-        stringResource(R.string.ds_file_folder)
-    } else {
-        ShareFlowFormatters.formatBytes(file.sizeBytes, locale)
+    val formattedBytes = remember(file.isDirectory, file.sizeBytes, locale) {
+        if (file.isDirectory) null else ShareFlowFormatters.formatBytes(file.sizeBytes, locale)
     }
+    val subtitle = formattedBytes ?: stringResource(R.string.ds_file_folder)
 
     Surface(
         modifier = modifier
@@ -339,20 +338,22 @@ fun FileManagerListRow(
                             contentDescription = stringResource(R.string.files_cd_more_options)
                         )
                     }
-                    FileItemActionMenu(
-                        file = file,
-                        expanded = menuExpanded,
-                        onDismiss = { menuExpanded = false },
-                        onSelect = { menuExpanded = false; onToggleSelect() },
-                        onPreview = { menuExpanded = false; onPreview() },
-                        onDetails = { menuExpanded = false; onDetails() },
-                        onRename = { menuExpanded = false; onRename() },
-                        onCopy = { menuExpanded = false; onCopy() },
-                        onMove = { menuExpanded = false; onMove() },
-                        onShare = { menuExpanded = false; onShare() },
-                        onSend = { menuExpanded = false; onSend() },
-                        onDelete = { menuExpanded = false; onDelete() }
-                    )
+                    if (menuExpanded) {
+                        FileItemActionMenu(
+                            file = file,
+                            expanded = true,
+                            onDismiss = { menuExpanded = false },
+                            onSelect = { menuExpanded = false; onToggleSelect() },
+                            onPreview = { menuExpanded = false; onPreview() },
+                            onDetails = { menuExpanded = false; onDetails() },
+                            onRename = { menuExpanded = false; onRename() },
+                            onCopy = { menuExpanded = false; onCopy() },
+                            onMove = { menuExpanded = false; onMove() },
+                            onShare = { menuExpanded = false; onShare() },
+                            onSend = { menuExpanded = false; onSend() },
+                            onDelete = { menuExpanded = false; onDelete() }
+                        )
+                    }
                 }
             }
         }
@@ -480,22 +481,27 @@ fun FileManagerGridTile(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        FileItemActionMenu(
-                            file = file,
-                            expanded = menuExpanded,
-                            onDismiss = { menuExpanded = false },
-                            onSelect = { menuExpanded = false; onToggleSelect() },
-                            onPreview = { menuExpanded = false; onPreview() },
-                            onDetails = { menuExpanded = false; onDetails() },
-                            onRename = { menuExpanded = false; onRename() },
-                            onCopy = { menuExpanded = false; onCopy() },
-                            onMove = { menuExpanded = false; onMove() },
-                            onShare = { menuExpanded = false; onShare() },
-                            onSend = { menuExpanded = false; onSend() },
-                            onDelete = { menuExpanded = false; onDelete() }
-                        )
+                        if (menuExpanded) {
+                            FileItemActionMenu(
+                                file = file,
+                                expanded = true,
+                                onDismiss = { menuExpanded = false },
+                                onSelect = { menuExpanded = false; onToggleSelect() },
+                                onPreview = { menuExpanded = false; onPreview() },
+                                onDetails = { menuExpanded = false; onDetails() },
+                                onRename = { menuExpanded = false; onRename() },
+                                onCopy = { menuExpanded = false; onCopy() },
+                                onMove = { menuExpanded = false; onMove() },
+                                onShare = { menuExpanded = false; onShare() },
+                                onSend = { menuExpanded = false; onSend() },
+                                onDelete = { menuExpanded = false; onDelete() }
+                            )
+                        }
                     }
                 }
+            }
+            val formattedGridSize = remember(file.isDirectory, file.sizeBytes, locale) {
+                if (file.isDirectory) null else ShareFlowFormatters.formatBytes(file.sizeBytes, locale)
             }
             Text(
                 text = file.displayName,
@@ -505,11 +511,7 @@ fun FileManagerGridTile(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (file.isDirectory) {
-                    stringResource(R.string.ds_file_folder)
-                } else {
-                    ShareFlowFormatters.formatBytes(file.sizeBytes, locale)
-                },
+                text = formattedGridSize ?: stringResource(R.string.ds_file_folder),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -552,9 +554,9 @@ fun FullBleedMediaCard(
     val reducedMotion = ShareFlowDesign.reducedMotion
     val isVideo = file.isVideoMedia()
     var menuExpanded by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
     val animatePress = performanceProfile.allowPressScaleMicroAnimations && !reducedMotion
-    val pressScaleState = if (animatePress) {
+    val interactionSource = if (animatePress) remember { MutableInteractionSource() } else null
+    val pressScaleState = if (animatePress && interactionSource != null) {
         val isPressed by interactionSource.collectIsPressedAsState()
         animateFloatAsState(
             targetValue = if (isPressed) 0.97f else 1f,
@@ -597,11 +599,20 @@ fun FullBleedMediaCard(
                 }
             )
             .clip(cardShape)
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick,
-                onLongClick = onLongClick
+            .then(
+                if (interactionSource != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.material3.ripple(),
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
+                } else {
+                    Modifier.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
+                }
             ),
         shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -728,20 +739,22 @@ fun FullBleedMediaCard(
                             )
                         }
                     }
-                    FileItemActionMenu(
-                        file = file,
-                        expanded = menuExpanded,
-                        onDismiss = { menuExpanded = false },
-                        onSelect = { menuExpanded = false; onToggleSelect() },
-                        onPreview = { menuExpanded = false; onPreview() },
-                        onDetails = { menuExpanded = false; onDetails() },
-                        onRename = { menuExpanded = false; onRename() },
-                        onCopy = { menuExpanded = false; onCopy() },
-                        onMove = { menuExpanded = false; onMove() },
-                        onShare = { menuExpanded = false; onShare() },
-                        onSend = { menuExpanded = false; onSend() },
-                        onDelete = { menuExpanded = false; onDelete() }
-                    )
+                    if (menuExpanded) {
+                        FileItemActionMenu(
+                            file = file,
+                            expanded = true,
+                            onDismiss = { menuExpanded = false },
+                            onSelect = { menuExpanded = false; onToggleSelect() },
+                            onPreview = { menuExpanded = false; onPreview() },
+                            onDetails = { menuExpanded = false; onDetails() },
+                            onRename = { menuExpanded = false; onRename() },
+                            onCopy = { menuExpanded = false; onCopy() },
+                            onMove = { menuExpanded = false; onMove() },
+                            onShare = { menuExpanded = false; onShare() },
+                            onSend = { menuExpanded = false; onSend() },
+                            onDelete = { menuExpanded = false; onDelete() }
+                        )
+                    }
                 }
             }
         }

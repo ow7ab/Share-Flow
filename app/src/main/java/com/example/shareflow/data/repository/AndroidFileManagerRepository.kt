@@ -22,6 +22,10 @@ import com.example.shareflow.domain.repository.FileManagerRepository
 import com.example.shareflow.network.transfer.ChunkProcessor
 import java.io.File
 import java.io.FileInputStream
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,15 +52,29 @@ class AndroidFileManagerRepository(
     // Populated asynchronously on IO dispatcher — never runs DocumentFile I/O on Main Thread at DI init.
     private val grantedDirectoriesState = MutableStateFlow<List<GrantedDirectory>>(emptyList())
 
+    private data class DirectoryCacheEntry(
+        val entries: List<LocalFileEntry>,
+        val timestampMs: Long
+    )
+
     @Volatile
     private var cachedMediaIndex: List<LocalFileEntry>? = null
 
     @Volatile
     private var cachedMediaIndexTimestampMs: Long = 0L
 
+    private val directoryCache = ConcurrentHashMap<String, DirectoryCacheEntry>()
+
+    override fun getCachedMediaSnapshot(): List<LocalFileEntry>? {
+        val cached = cachedMediaIndex ?: return null
+        val ageMs = System.currentTimeMillis() - cachedMediaIndexTimestampMs
+        return if (ageMs in 0 until MEDIA_CACHE_TTL_MS) cached else null
+    }
+
     private fun invalidateMediaCache() {
         cachedMediaIndex = null
         cachedMediaIndexTimestampMs = 0L
+        directoryCache.clear()
     }
 
     override fun observeStorageChanges(): Flow<Unit> = merge(
@@ -94,35 +112,65 @@ class AndroidFileManagerRepository(
 
     override suspend fun scanAccessibleMedia(): AppResult<List<LocalFileEntry>> =
         withContext(dispatchers.io) {
-            refreshGrantedDirectories()
             val now = System.currentTimeMillis()
             val cached = cachedMediaIndex
-            if (cached != null && (now - cachedMediaIndexTimestampMs) < MEDIA_CACHE_TTL_MS) {
+            if (cached != null && (now - cachedMediaIndexTimestampMs) in 0 until MEDIA_CACHE_TTL_MS) {
                 return@withContext AppResult.Success(cached)
             }
 
-            val mediaResult = mediaStoreScanner.scanAccessibleMedia()
-            val receivedEntries = scanReceivedDirectoryEntries()
-            val safEntries = scanGrantedSafDirectoriesRecursive()
+            refreshGrantedDirectories()
+
+            val (mediaResult, receivedEntries, safEntries) = coroutineScope {
+                val mediaDeferred = async(dispatchers.io) {
+                    mediaStoreScanner.scanAccessibleMediaParallel(dispatchers.io)
+                }
+                val receivedDeferred = async(dispatchers.io) {
+                    scanReceivedDirectoryEntries()
+                }
+                val safDeferred = async(dispatchers.io) {
+                    scanGrantedSafDirectoriesRecursiveParallel()
+                }
+                Triple(
+                    mediaDeferred.await(),
+                    receivedDeferred.await(),
+                    safDeferred.await()
+                )
+            }
+
             val mediaEntries = (mediaResult as? AppResult.Success)?.data.orEmpty()
             val merged = mergeDeduplicatedEntries(
                 primary = mediaEntries,
-                secondary = receivedEntries + safEntries
+                secondary = if (safEntries.isEmpty()) receivedEntries else receivedEntries + safEntries
             )
             if (merged.isEmpty() && mediaResult is AppResult.Failure && grantedDirectoriesState.value.isEmpty()) {
                 mediaResult
             } else {
                 cachedMediaIndex = merged
-                cachedMediaIndexTimestampMs = now
+                cachedMediaIndexTimestampMs = System.currentTimeMillis()
                 AppResult.Success(merged)
             }
         }
 
     override suspend fun listDirectory(treeUriString: String): AppResult<List<LocalFileEntry>> =
         withContext(dispatchers.io) {
+            val now = System.currentTimeMillis()
+            val cached = directoryCache[treeUriString]
+            if (cached != null && (now - cached.timestampMs) in 0 until DIRECTORY_CACHE_TTL_MS) {
+                return@withContext AppResult.Success(cached.entries)
+            }
+
             val result = safEngine.listDirectory(treeUriString)
-            if (result is AppResult.Failure) {
-                refreshGrantedDirectories()
+            when (result) {
+                is AppResult.Success -> {
+                    directoryCache[treeUriString] = DirectoryCacheEntry(
+                        entries = result.data,
+                        timestampMs = System.currentTimeMillis()
+                    )
+                }
+                is AppResult.Failure -> {
+                    directoryCache.remove(treeUriString)
+                    refreshGrantedDirectories()
+                }
             }
             result
         }
@@ -390,24 +438,30 @@ class AndroidFileManagerRepository(
         )
     }
 
-    private fun scanGrantedSafDirectoriesRecursive(): List<LocalFileEntry> {
+    private suspend fun scanGrantedSafDirectoriesRecursiveParallel(): List<LocalFileEntry> {
         val granted = grantedDirectoriesState.value.filter { it.isAccessible }
         if (granted.isEmpty()) return emptyList()
-        val collected = ArrayList<LocalFileEntry>()
-        val remainingCap = SafStorageEngine.DEFAULT_RECURSIVE_MAX_ENTRIES
-        for (dir in granted) {
-            val budget = (remainingCap - collected.size).coerceAtLeast(0)
-            if (budget <= 0) break
+        if (granted.size == 1) {
             val listed = safEngine.listDirectoryRecursive(
-                treeUriString = dir.treeUriString,
+                treeUriString = granted[0].treeUriString,
                 maxDepth = SafStorageEngine.DEFAULT_RECURSIVE_MAX_DEPTH,
-                maxEntries = budget
+                maxEntries = SafStorageEngine.DEFAULT_RECURSIVE_MAX_ENTRIES
             )
-            if (listed is AppResult.Success) {
-                collected.addAll(listed.data)
-            }
+            return (listed as? AppResult.Success)?.data.orEmpty()
         }
-        return collected
+        val perDirCap = (SafStorageEngine.DEFAULT_RECURSIVE_MAX_ENTRIES / granted.size).coerceAtLeast(250)
+        return coroutineScope {
+            granted.map { dir ->
+                async(dispatchers.io) {
+                    val listed = safEngine.listDirectoryRecursive(
+                        treeUriString = dir.treeUriString,
+                        maxDepth = SafStorageEngine.DEFAULT_RECURSIVE_MAX_DEPTH,
+                        maxEntries = perDirCap
+                    )
+                    (listed as? AppResult.Success)?.data.orEmpty()
+                }
+            }.awaitAll().flatten().take(SafStorageEngine.DEFAULT_RECURSIVE_MAX_ENTRIES)
+        }
     }
 
     private fun mergeDeduplicatedEntries(
@@ -469,6 +523,7 @@ class AndroidFileManagerRepository(
     }
 
     companion object {
-        private const val MEDIA_CACHE_TTL_MS = 3_000L
+        private const val MEDIA_CACHE_TTL_MS = 15_000L
+        private const val DIRECTORY_CACHE_TTL_MS = 10_000L
     }
 }

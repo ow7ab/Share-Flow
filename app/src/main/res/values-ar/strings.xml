@@ -4,7 +4,7 @@
 
     <!-- وجهات التنقل -->
     <string name="nav_home">الرئيسية</string>
-    <string name="nav_files">الملفات</string>
+    <string name="nav_files">الملفات والوسائط</string>
     <string name="nav_media">الوسائط</string>
     <string name="nav_tools">الأدوات</string>
     <string name="nav_history">السجل</string>
@@ -98,9 +98,9 @@
     <string name="qr_pairing_copied_toast">تم نسخ رابط الاقتران إلى الحافظة</string>
     <string name="qr_pairing_security_note">تم إنشاؤه محلياً عبر SecureRandom. شاركه فقط مع جهاز قريب موثوق.</string>
 
-    <!-- شاشة الملفات ومدير الملفات -->
-    <string name="files_title">الملفات</string>
-    <string name="files_subtitle">تصفح المجلدات المختارة عبر SAF وفحص الوسائط المتاحة بأمان.</string>
+    <!-- شاشة الملفات والوسائط الموحدة -->
+    <string name="files_title">الملفات والوسائط</string>
+    <string name="files_subtitle">تصفح جميع الملفات والمجلدات والصور والفيديو والصوتيات في مكان واحد موحد.</string>
     <string name="files_category_images">الصور</string>
     <string name="files_category_videos">الفيديو</string>
     <string name="files_category_audio">الصوتيات</string>
@@ -118,11 +118,12 @@
     <string name="files_directory_empty_title">المجلد فارغ</string>
     <string name="files_directory_empty_body">لا توجد ملفات أو مجلدات فرعية تطابق التصفية الحالية في هذا المجلد.</string>
     <string name="files_send_selected_action">إرسال المحدد</string>
+    <string name="files_section_media_studio">مشغلات الوسائط</string>
     <string name="files_section_categories">الفئات</string>
     <string name="files_section_directories">المجلدات المختارة</string>
-    <string name="files_section_accessible">الملفات المتاحة</string>
+    <string name="files_section_accessible">جميع الملفات والوسائط</string>
     <string name="files_directories_empty">لم يتم اختيار أي مجلد بعد. اضغط على اختيار مجلد للتصفح عبر SAF.</string>
-    <string name="files_search_placeholder">ابحث عن الملفات بالاسم أو النوع…</string>
+    <string name="files_search_placeholder">ابحث في الملفات والوسائط بالاسم أو النوع…</string>
     <string name="files_cd_search">البحث في الملفات</string>
     <string name="files_cd_clear_search">مسح البحث</string>
     <string name="files_cd_sort">فرز الملفات</string>

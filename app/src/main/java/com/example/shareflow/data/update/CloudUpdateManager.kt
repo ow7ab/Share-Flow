@@ -1,5 +1,6 @@
 package com.example.shareflow.data.update
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -18,9 +19,13 @@ import com.example.shareflow.core.security.ChecksumVerifier
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
@@ -512,7 +517,8 @@ class HttpsCloudUpdateHttpClient(
 class AndroidApkPackageSecurityInspector(
     private val context: Context,
     private val archiveInfoProvider: ((apkFile: File, flags: Int) -> PackageInfo?)? = null,
-    private val installedInfoProvider: ((packageName: String, flags: Int) -> PackageInfo?)? = null
+    private val installedInfoProvider: ((packageName: String, flags: Int) -> PackageInfo?)? = null,
+    private val directApkCertExtractor: (File) -> Set<String> = ApkSigningCertificateExtractor::extractCertSha256Digests
 ) : ApkPackageSecurityInspector {
 
     override fun inspectUpdateApk(
@@ -666,24 +672,25 @@ class AndroidApkPackageSecurityInspector(
         }
 
         // 5. Mandatory cryptographic signing certificate verification (NEVER bypassed)
-        val installedInfo: PackageInfo? = runCatching {
-            installedInfoProvider?.invoke(expectedPackageName, flags) ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(expectedPackageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
-            } else {
-                pm.getPackageInfo(expectedPackageName, flags)
-            }
-        }.getOrNull()
+        val installedInfo: PackageInfo? = queryInstalledPackageInfo(pm, expectedPackageName, flags)
+        val installedCertDigests = resolveInstalledCertSha256Digests(pm, expectedPackageName, installedInfo)
+        val archiveCertDigests = resolveArchiveCertSha256Digests(pm, apkFile, archiveInfo)
 
-        val installedCertDigests = extractSigningCertSha256Digests(installedInfo)
-        val archiveCertDigests = extractSigningCertSha256Digests(archiveInfo)
-
-        if (installedCertDigests.isEmpty() ||
-            archiveCertDigests.isEmpty() ||
-            installedCertDigests.intersect(archiveCertDigests).isEmpty()
-        ) {
+        if (installedCertDigests.isEmpty() || archiveCertDigests.isEmpty()) {
             return ApkInspectionResult.Rejected(
                 reason = CloudUpdateErrorReason.SIGNATURE_MISMATCH,
-                detail = "Update APK signing certificate does not match the installed ShareFlow signature.",
+                detail = "Could not verify APK signing certificate (installed=${installedCertDigests.size}, apk=${archiveCertDigests.size}).",
+                inspectedVersionCode = archiveVersionCode,
+                inspectedVersionName = archiveVersionName
+            )
+        }
+
+        if (installedCertDigests.intersect(archiveCertDigests).isEmpty()) {
+            val installedPreview = installedCertDigests.first().take(8)
+            val archivePreview = archiveCertDigests.first().take(8)
+            return ApkInspectionResult.Rejected(
+                reason = CloudUpdateErrorReason.SIGNATURE_MISMATCH,
+                detail = "Update APK signing certificate ($archivePreview…) does not match the installed ShareFlow signature ($installedPreview…).",
                 inspectedVersionCode = archiveVersionCode,
                 inspectedVersionName = archiveVersionName
             )
@@ -727,37 +734,88 @@ class AndroidApkPackageSecurityInspector(
         } else {
             PackageManager.GET_SIGNATURES
         }
-        val installedInfo: PackageInfo? = runCatching {
-            installedInfoProvider?.invoke(expectedPackageName, flags) ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(expectedPackageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
-            } else {
-                pm.getPackageInfo(expectedPackageName, flags)
-            }
-        }.getOrNull()
-        val installedDigests = extractSigningCertSha256Digests(installedInfo)
+        val installedInfo = queryInstalledPackageInfo(pm, expectedPackageName, flags)
+        val installedDigests = resolveInstalledCertSha256Digests(pm, expectedPackageName, installedInfo)
         if (installedDigests.isEmpty()) return true
         return installedDigests.any { CloudUpdateValidator.constantTimeHashEquals(normalizedExpected, it) }
     }
 
     @Suppress("DEPRECATION")
+    private fun queryArchivePackageInfo(pm: PackageManager, apkFile: File, flags: Int): PackageInfo? =
+        runCatching {
+            archiveInfoProvider?.invoke(apkFile, flags) ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            }
+        }.getOrNull()
+
+    @Suppress("DEPRECATION")
+    private fun queryInstalledPackageInfo(pm: PackageManager, packageName: String, flags: Int): PackageInfo? =
+        runCatching {
+            installedInfoProvider?.invoke(packageName, flags) ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                pm.getPackageInfo(packageName, flags)
+            }
+        }.getOrNull()
+
+    @Suppress("DEPRECATION")
+    private fun resolveArchiveCertSha256Digests(
+        pm: PackageManager,
+        apkFile: File,
+        primaryArchiveInfo: PackageInfo
+    ): Set<String> {
+        val primary = extractSigningCertSha256Digests(primaryArchiveInfo)
+        if (primary.isNotEmpty()) return primary
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val legacyArchiveInfo = queryArchivePackageInfo(pm, apkFile, PackageManager.GET_SIGNATURES)
+            val legacyDigests = extractSigningCertSha256Digests(legacyArchiveInfo)
+            if (legacyDigests.isNotEmpty()) return legacyDigests
+        }
+
+        return runCatching { directApkCertExtractor(apkFile) }.getOrDefault(emptySet())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolveInstalledCertSha256Digests(
+        pm: PackageManager,
+        packageName: String,
+        primaryInstalledInfo: PackageInfo?
+    ): Set<String> {
+        val primary = extractSigningCertSha256Digests(primaryInstalledInfo)
+        if (primary.isNotEmpty()) return primary
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val legacyInstalledInfo = queryInstalledPackageInfo(pm, packageName, PackageManager.GET_SIGNATURES)
+            val legacyDigests = extractSigningCertSha256Digests(legacyInstalledInfo)
+            if (legacyDigests.isNotEmpty()) return legacyDigests
+        }
+
+        if (installedInfoProvider == null) {
+            val sourceApk = runCatching { context.applicationInfo?.sourceDir?.let(::File) }.getOrNull()
+            if (sourceApk != null && sourceApk.exists()) {
+                val direct = runCatching { directApkCertExtractor(sourceApk) }.getOrDefault(emptySet())
+                if (direct.isNotEmpty()) return direct
+            }
+        }
+        return emptySet()
+    }
+
+    @Suppress("DEPRECATION")
     private fun extractSigningCertSha256Digests(pkgInfo: PackageInfo?): Set<String> {
         if (pkgInfo == null) return emptySet()
-        val rawSignatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val rawSignatures = linkedSetOf<android.content.pm.Signature>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val signingInfo = pkgInfo.signingInfo
             if (signingInfo != null) {
-                val candidates = if (signingInfo.hasMultipleSigners()) {
-                    signingInfo.apkContentsSigners
-                } else {
-                    signingInfo.signingCertificateHistory?.takeIf { it.isNotEmpty() }
-                        ?: signingInfo.apkContentsSigners
-                }
-                candidates?.toList().orEmpty()
-            } else {
-                pkgInfo.signatures?.toList().orEmpty()
+                signingInfo.apkContentsSigners?.forEach { rawSignatures.add(it) }
+                signingInfo.signingCertificateHistory?.forEach { rawSignatures.add(it) }
             }
-        } else {
-            pkgInfo.signatures?.toList().orEmpty()
         }
+        pkgInfo.signatures?.forEach { rawSignatures.add(it) }
+        if (rawSignatures.isEmpty()) return emptySet()
 
         val md = MessageDigest.getInstance("SHA-256")
         return rawSignatures.mapNotNull { sig ->
@@ -793,6 +851,7 @@ class CloudUpdateManager(
     private val clock: Clock = SystemClock()
 ) {
     private val appContext = context.applicationContext ?: context
+    private val managerScope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val _state = MutableStateFlow<CloudUpdateState>(CloudUpdateState.Idle)
     val state: StateFlow<CloudUpdateState> = _state.asStateFlow()
 
@@ -803,6 +862,58 @@ class CloudUpdateManager(
 
     @Volatile
     private var lastKnownManifest: CloudUpdateManifest? = null
+
+    @Volatile
+    private var activeOperationJob: Job? = null
+
+    fun startCheckForUpdates(manifestUrl: String = "") {
+        if (_state.value is CloudUpdateState.Downloading || _state.value is CloudUpdateState.Verifying) {
+            return
+        }
+        activeOperationJob?.cancel()
+        activeOperationJob = managerScope.launch {
+            runCatching { checkForUpdates(manifestUrl) }
+                .onFailure { if (it is CancellationException) throw it }
+        }
+    }
+
+    fun startDownloadOrResume(manifest: CloudUpdateManifest) {
+        val current = _state.value
+        if (current is CloudUpdateState.Downloading &&
+            current.manifest.versionCode == manifest.versionCode &&
+            activeOperationJob?.isActive == true
+        ) {
+            return
+        }
+        activeOperationJob?.cancel()
+        activeOperationJob = managerScope.launch {
+            runCatching { downloadAndVerifyUpdate(manifest) }
+                .onFailure { if (it is CancellationException) throw it }
+        }
+    }
+
+    fun pauseDownloadAndCancelActiveJob() {
+        markDownloadPaused()
+        activeOperationJob?.cancel()
+        activeOperationJob = null
+    }
+
+    fun cancelActiveDownloadAndJob() {
+        activeOperationJob?.cancel()
+        activeOperationJob = null
+        cancelActiveDownload()
+    }
+
+    suspend fun restoreCachedVerifiedUpdateIfPresent(manifest: CloudUpdateManifest): CloudUpdateState? {
+        val verifiedFile = findVerifiedCachedApk(manifest) ?: return null
+        val ready = CloudUpdateState.ReadyToInstall(
+            manifest = manifest,
+            verifiedApkPath = verifiedFile.absolutePath
+        )
+        lastKnownManifest = manifest
+        _state.value = ready
+        return ready
+    }
 
     fun resolveEffectiveManifestUrl(userConfiguredUrl: String): String {
         val custom = userConfiguredUrl.trim()
@@ -1260,7 +1371,15 @@ class CloudUpdateManager(
             VersionPrecedenceDecision.UPDATE_AVAILABLE -> {
                 lastKnownManifest = manifest
                 preferencesStore.clearSnoozeIfNewer(manifest.versionCode)
-                CloudUpdateState.UpdateAvailable(manifest = manifest)
+                val cachedVerifiedApk = findVerifiedCachedApk(manifest)
+                if (cachedVerifiedApk != null) {
+                    CloudUpdateState.ReadyToInstall(
+                        manifest = manifest,
+                        verifiedApkPath = cachedVerifiedApk.absolutePath
+                    )
+                } else {
+                    CloudUpdateState.UpdateAvailable(manifest = manifest)
+                }
             }
             VersionPrecedenceDecision.ALREADY_INSTALLED -> {
                 CloudUpdateState.UpToDate(
@@ -1597,6 +1716,7 @@ class CloudUpdateManager(
         }
     }
 
+    @Suppress("DEPRECATION")
     fun launchVerifiedUpdateInstaller(apkPath: String): UpdateInstallLaunchResult {
         val apkFile = File(apkPath)
         val updatesDir = File(appContext.cacheDir, UPDATES_CACHE_DIR)
@@ -1613,25 +1733,80 @@ class CloudUpdateManager(
         if (!permissionManager.canRequestPackageInstalls()) {
             return UpdateInstallLaunchResult.PERMISSION_REQUIRED
         }
-        return runCatching {
-            val contentUri: Uri = FileProvider.getUriForFile(
+        val contentUri: Uri = runCatching {
+            FileProvider.getUriForFile(
                 appContext,
                 "${appContext.packageName}.fileprovider",
                 apkFile
             )
-            val intent = com.example.shareflow.ui.viewer.ApkInstallerIntentHelper
-                .targetExternalSystemInstaller(
-                    appContext,
-                    Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(contentUri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                )
-            appContext.startActivity(intent)
-            UpdateInstallLaunchResult.LAUNCHED
-        }.getOrElse { UpdateInstallLaunchResult.FAILED }
+        }.getOrNull() ?: return UpdateInstallLaunchResult.FAILED
+
+        val primaryIntent = com.example.shareflow.ui.viewer.ApkInstallerIntentHelper
+            .targetExternalSystemInstaller(
+                appContext,
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(contentUri, "application/vnd.android.package-archive")
+                    clipData = ClipData.newRawUri("ShareFlow Update", contentUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        if (runCatching { appContext.startActivity(primaryIntent) }.isSuccess) {
+            return UpdateInstallLaunchResult.LAUNCHED
+        }
+
+        val fallbackInstallIntent = com.example.shareflow.ui.viewer.ApkInstallerIntentHelper
+            .targetExternalSystemInstaller(
+                appContext,
+                Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                    data = contentUri
+                    clipData = ClipData.newRawUri("ShareFlow Update", contentUri)
+                    putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, false)
+                    putExtra(Intent.EXTRA_RETURN_RESULT, false)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        if (runCatching { appContext.startActivity(fallbackInstallIntent) }.isSuccess) {
+            return UpdateInstallLaunchResult.LAUNCHED
+        }
+
+        return UpdateInstallLaunchResult.FAILED
     }
+
+    private suspend fun findVerifiedCachedApk(manifest: CloudUpdateManifest): File? =
+        withContext(dispatchers.io) {
+            val updatesDir = File(appContext.cacheDir, UPDATES_CACHE_DIR)
+            val targetFile = File(updatesDir, "shareflow-v${manifest.versionCode}.apk")
+            if (!targetFile.exists() || !targetFile.isFile || targetFile.length() <= 0L) {
+                return@withContext null
+            }
+            val canonicalBase = runCatching { updatesDir.canonicalPath + File.separator }.getOrNull()
+                ?: return@withContext null
+            val canonicalTarget = runCatching { targetFile.canonicalPath }.getOrNull()
+                ?: return@withContext null
+            if (!canonicalTarget.startsWith(canonicalBase)) return@withContext null
+
+            val hashResult = runCatching {
+                targetFile.inputStream().use { stream ->
+                    checksumVerifier.verifySha256(stream, manifest.sha256)
+                }
+            }.getOrNull()
+            if (hashResult !is AppResult.Success || !hashResult.data) {
+                return@withContext null
+            }
+
+            val inspect = packageInspector.inspectUpdateApkDetailed(
+                apkFile = targetFile,
+                expectedPackageName = expectedPackageName,
+                expectedVersionCode = manifest.versionCode,
+                expectedVersionName = manifest.versionName,
+                currentInstalledVersionCode = currentVersionCode,
+                currentInstalledVersionName = currentVersionName,
+                expectedSigningCertSha256 = manifest.signingCertSha256
+            )
+            if (inspect is ApkInspectionResult.Valid) targetFile else null
+        }
 
     fun resetState() {
         _state.value = CloudUpdateState.Idle

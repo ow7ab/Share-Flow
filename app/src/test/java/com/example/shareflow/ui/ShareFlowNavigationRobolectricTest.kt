@@ -113,13 +113,25 @@ class ShareFlowNavigationRobolectricTest {
     }
 
     @Test
-    fun `navigates across all five bottom navigation tabs and verifies screens`() {
+    fun `navigates across all four bottom navigation tabs and verifies unified files and media hub`() {
         enterHomeDashboard()
 
-        // 1. Files tab — all 7 categories + drill-in
+        // Media tab is merged into Files & Media — no separate nav_item_media tab
+        composeTestRule.onNodeWithTag("nav_item_media").assertDoesNotExist()
+
+        // 1. Unified Files & Media tab — Media Studio players + all 8 categories + drill-in
         composeTestRule.onNodeWithTag("nav_item_files").performClick()
         waitForTag("files_screen_list")
         val filesList = composeTestRule.onNodeWithTag("files_screen_list")
+        composeTestRule.onNodeWithTag("files_unified_media_players").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("media_card_photos").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("media_card_videos").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("media_card_music").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("media_card_photos").performClick()
+        waitForTag("top_bar_back_button")
+        composeTestRule.onNodeWithTag("top_bar_back_button").performClick()
+        waitForTag("files_screen_list")
+
         listOf(
             "files_category_images",
             "files_category_videos",
@@ -139,18 +151,7 @@ class ShareFlowNavigationRobolectricTest {
         composeTestRule.onNodeWithTag("top_bar_back_button").performClick()
         waitForTag("files_screen_list")
 
-        // 2. Media tab — Photos, Videos, Music
-        composeTestRule.onNodeWithTag("nav_item_media").performClick()
-        waitForTag("media_screen_list")
-        composeTestRule.onNodeWithTag("media_card_photos").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("media_card_videos").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("media_card_music").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("media_card_photos").performClick()
-        waitForTag("top_bar_back_button")
-        composeTestRule.onNodeWithTag("top_bar_back_button").performClick()
-        waitForTag("media_screen_list")
-
-        // 3. Tools tab — streamlined 6 tools without Ready badges or removed utilities
+        // 2. Tools tab — streamlined 6 tools without Ready badges or removed utilities
         composeTestRule.onNodeWithTag("nav_item_tools").performClick()
         waitForTag("tools_screen_list")
         val toolsList = composeTestRule.onNodeWithTag("tools_screen_list")
@@ -304,14 +305,14 @@ class ShareFlowNavigationRobolectricTest {
     }
 
     @Test
-    fun `unified glass bottom navigation bar stays consistently displayed across all five tabs and rapid switches`() {
+    fun `unified glass bottom navigation bar stays consistently displayed across all four tabs and rapid switches`() {
         enterHomeDashboard()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("shareflow_navigation_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("nav_item_media").assertDoesNotExist()
 
         val tabSequence = listOf(
             "nav_item_files" to "files_screen_list",
-            "nav_item_media" to "media_screen_list",
             "nav_item_tools" to "tools_screen_list",
             "nav_item_settings" to "settings_list",
             "nav_item_home" to "home_send_button",
@@ -319,7 +320,6 @@ class ShareFlowNavigationRobolectricTest {
             "nav_item_settings" to "settings_list",
             "nav_item_files" to "files_screen_list",
             "nav_item_tools" to "tools_screen_list",
-            "nav_item_media" to "media_screen_list",
             "nav_item_home" to "home_send_button"
         )
 

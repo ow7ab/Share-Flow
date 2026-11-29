@@ -625,7 +625,7 @@ class UiFixesAndMediaStudioRobolectricTest {
     @Test
     fun `ApkInstallIntentActivity configures edge-to-edge transparent system bars and exposes inset-safe installer dock`() {
         val context: Context = ApplicationProvider.getApplicationContext()
-        val tempDir = File(context.cacheDir, "apk_intent_test_${UUID.randomUUID()}").apply { mkdirs() }
+        val tempDir = java.nio.file.Files.createTempDirectory("apk_intent_test_${UUID.randomUUID()}_").toFile()
         val sampleApk = File(tempDir, "demo_release.apk")
         try {
             // Create a valid minimal APK ZIP containing AndroidManifest.xml
