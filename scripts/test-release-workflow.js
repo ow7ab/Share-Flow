@@ -30,7 +30,7 @@ test("release.yml preserves name, unified triggers, concurrency, atomic draft->p
 
   assert.match(yml, /^name:\s*ShareFlow Production Release & Public APK Distribution$/m);
   assert.match(yml, /branches:\s*\n\s*-\s*main/);
-  assert.match(yml, /tags:\s*\n\s*-\s*"v\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+"/);
+  assert.match(yml, /tags:\s*\n\s*-\s*"\[0-9\]\+"/);
   assert.match(yml, /workflow_dispatch:/);
   assert.match(yml, /\bdry_run:/);
   assert.match(yml, /concurrency:\s*\n\s*group:\s*shareflow-production-release\s*\n\s*cancel-in-progress:\s*false/);
@@ -106,13 +106,17 @@ test("release_helpers validate-prebuild succeeds on current app/build.gradle.kts
     const verMatch = gradleText.match(/versionName\s*=\s*"([^"]+)"/);
     const codeMatch = gradleText.match(/versionCode\s*=\s*([0-9]+)/);
     assert.ok(verMatch && codeMatch);
-    const currentTag = `v${verMatch[1]}`;
+    const currentVersionName = verMatch[1];
     const currentCode = Number(codeMatch[1]);
+    assert.equal(currentVersionName, String(currentCode), "Unified versionName must equal versionCode");
+    const currentTag = /^[1-9][0-9]*$/.test(currentVersionName)
+      ? currentVersionName
+      : `v${currentVersionName}`;
 
     // Ensure previous versionCode is strictly lower than current Gradle versionCode
     fs.writeFileSync(
       prevManifest,
-      JSON.stringify({ versionCode: currentCode - 1, versionName: "1.0.0" }),
+      JSON.stringify({ versionCode: currentCode - 1, versionName: "1.1.4" }),
       "utf8"
     );
 
@@ -144,8 +148,11 @@ test("release_helpers validate-prebuild blocks equal/downgraded versionCode, tag
     const gradleText = fs.readFileSync(GRADLE_PATH, "utf8");
     const verMatch = gradleText.match(/versionName\s*=\s*"([^"]+)"/);
     const codeMatch = gradleText.match(/versionCode\s*=\s*([0-9]+)/);
-    const currentTag = `v${verMatch[1]}`;
+    const currentVersionName = verMatch[1];
     const currentCode = Number(codeMatch[1]);
+    const currentTag = /^[1-9][0-9]*$/.test(currentVersionName)
+      ? currentVersionName
+      : `v${currentVersionName}`;
 
     // 1. Equal versionCode must fail
     const equalPrev = path.join(tmp, "equal.json");
@@ -164,7 +171,7 @@ test("release_helpers validate-prebuild blocks equal/downgraded versionCode, tag
 
     // 2. Downgraded versionCode must fail
     const higherPrev = path.join(tmp, "higher.json");
-    fs.writeFileSync(higherPrev, JSON.stringify({ versionCode: currentCode + 1, versionName: "1.0.99" }));
+    fs.writeFileSync(higherPrev, JSON.stringify({ versionCode: currentCode + 1, versionName: String(currentCode + 1) }));
     assert.throws(() =>
       runHelper([
         "validate-prebuild",
@@ -184,18 +191,23 @@ test("release_helpers validate-prebuild blocks equal/downgraded versionCode, tag
         "--gradle",
         GRADLE_PATH,
         "--release-tag",
-        "v9.9.9",
+        "999",
       ])
     );
 
-    // 4. Invalid tag format (missing 'v') must fail
+    // 4. Unified numeric versionName mismatching versionCode must fail
+    const driftedGradle = path.join(tmp, "drifted.build.gradle.kts");
+    fs.writeFileSync(
+      driftedGradle,
+      gradleText.replace(`versionName = "${currentVersionName}"`, `versionName = "${currentCode + 1}"`)
+    );
     assert.throws(() =>
       runHelper([
         "validate-prebuild",
         "--gradle",
-        GRADLE_PATH,
+        driftedGradle,
         "--release-tag",
-        verMatch[1],
+        String(currentCode + 1),
       ])
     );
 
@@ -376,7 +388,7 @@ test("release_helpers build-manifest generates valid version.json accepted by do
     assert.equal(parsed.data.sha256, apkSha);
     assert.equal(parsed.data.apkUrl, latestUrl);
 
-    // Verify docs/app.js also handles canonical minimal unified schema (downloadUrl + isMandatory + V1.1.2)
+    // Verify docs/app.js handles canonical minimal unified schema (legacy V1.1.2 AND new unified numeric 28)
     const minimalParsed = portal.normalizeCustomManifest({
       versionCode: 25,
       versionName: "V1.1.2",
@@ -389,6 +401,41 @@ test("release_helpers build-manifest generates valid version.json accepted by do
     assert.equal(minimalParsed.data.versionLabel, "v1.1.2 (Build 25)");
     assert.equal(minimalParsed.data.buildNumber, 25);
     assert.equal(minimalParsed.data.isMandatory, true);
+
+    const unifiedNumericOut = path.join(tmp, "version-28.json");
+    runHelper([
+      "build-manifest",
+      "--version-code",
+      "28",
+      "--version-name",
+      "28",
+      "--apk-url",
+      latestUrl,
+      "--apk-download-url",
+      "https://github.com/ow7ab/Share-Flow/releases/download/28/Share-Flow.apk",
+      "--sha256",
+      apkSha,
+      "--file-size",
+      "22500000",
+      "--min-sdk",
+      "24",
+      "--published-at",
+      "2026-11-29T07:00:00Z",
+      "--release-tag",
+      "28",
+      "--cert-sha256",
+      certSha,
+      "--output",
+      unifiedNumericOut,
+    ]);
+    const numericManifest = JSON.parse(fs.readFileSync(unifiedNumericOut, "utf8"));
+    assert.equal(numericManifest.versionCode, 28);
+    assert.equal(numericManifest.versionName, "28");
+    assert.equal(numericManifest.releaseTag, "28");
+    const parsedNumeric = portal.normalizeCustomManifest(numericManifest);
+    assert.equal(parsedNumeric.status, "ready");
+    assert.equal(parsedNumeric.data.versionLabel, "Version 28");
+    assert.equal(parsedNumeric.data.buildNumber, 28);
 
     // Reject insecure HTTP or non-APK URL
     assert.throws(() =>

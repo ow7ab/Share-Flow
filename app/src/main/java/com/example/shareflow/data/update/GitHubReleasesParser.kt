@@ -104,6 +104,8 @@ object GitHubReleasesParser {
         """[vV]?\s*\d+\.\d+(?:\.\d+)?\s*\(\s*(\d{1,9})\s*\)"""
     )
     private val SEMVER_EXTRACT_REGEX = Regex("""(?:release[-_\s]*)?[vV]?\s*(\d+)\.(\d+)(?:\.(\d+))?(?:[-+][0-9A-Za-z.-]+)?""", RegexOption.IGNORE_CASE)
+    private val NUMERIC_VERSION_REGEX = Regex("""^(?:release[-_\s]*)?[vV]?\s*([1-9]\d{0,8})$""", RegexOption.IGNORE_CASE)
+    private val PURE_INTEGER_REGEX = Regex("""^[1-9]\d{0,8}$""")
 
     fun parseSingleRelease(rawJson: String): GitHubReleaseRecord? {
         val trimmed = rawJson.trim()
@@ -375,13 +377,40 @@ object GitHubReleasesParser {
         }
         if (!fromTag.isNullOrBlank()) return fromTag
 
+        val numericFromTag = NUMERIC_VERSION_REGEX.matchEntire(tagName.trim())?.groupValues?.getOrNull(1)
+        if (!numericFromTag.isNullOrBlank()) return numericFromTag
+
         val fromName = SEMVER_EXTRACT_REGEX.find(releaseName)?.let { match ->
             val patch = match.groupValues[3].ifBlank { "0" }
             "${match.groupValues[1]}.${match.groupValues[2]}.$patch"
         }
         if (!fromName.isNullOrBlank()) return fromName
 
+        val numericFromName = NUMERIC_VERSION_REGEX.matchEntire(releaseName.trim())?.groupValues?.getOrNull(1)
+        if (!numericFromName.isNullOrBlank()) return numericFromName
+
         return tagName.trim().removePrefix("v").removePrefix("V").take(32)
+    }
+
+    /**
+     * Returns true when [versionName] uses ShareFlow's unified numeric version scheme
+     * (pure positive integer equal to [versionCode], e.g., `versionCode = 28`, `versionName = "28"`).
+     */
+    fun isUnifiedNumericVersion(versionName: String, versionCode: Int): Boolean {
+        if (versionCode <= 0) return false
+        val normalized = normalizeVersionName(versionName)
+        return PURE_INTEGER_REGEX.matches(normalized) && normalized.toIntOrNull() == versionCode
+    }
+
+    /**
+     * Formats a version string for display:
+     * - Unified numeric versions (`"28"`, `"v28"`, `"29"`) render cleanly as `"28"`, `"29"` without a `v` prefix.
+     * - Historical semantic versions (`"1.1.4"`, `"2.2.0"`) retain the `"v1.1.4"` prefix for clarity.
+     */
+    fun formatVersionToken(versionName: String): String {
+        val normalized = normalizeVersionName(versionName)
+        if (normalized.isBlank()) return versionName.trim()
+        return if (PURE_INTEGER_REGEX.matches(normalized)) normalized else "v$normalized"
     }
 
     /**
@@ -467,7 +496,8 @@ object GitHubReleasesParser {
     }
 
     private fun parseSemverParts(raw: String): IntArray {
-        val match = SEMVER_EXTRACT_REGEX.find(raw.trim())
+        val normalized = normalizeVersionName(raw)
+        val match = SEMVER_EXTRACT_REGEX.find(normalized)
         if (match != null) {
             return intArrayOf(
                 match.groupValues[1].toIntOrNull() ?: 0,
@@ -475,7 +505,7 @@ object GitHubReleasesParser {
                 match.groupValues[3].ifBlank { "0" }.toIntOrNull() ?: 0
             )
         }
-        val pieces = raw.trim().removePrefix("v").removePrefix("V").split('.')
+        val pieces = normalized.split('.')
         return intArrayOf(
             pieces.getOrNull(0)?.filter { it.isDigit() }?.toIntOrNull() ?: 0,
             pieces.getOrNull(1)?.filter { it.isDigit() }?.toIntOrNull() ?: 0,

@@ -98,6 +98,7 @@ import com.example.shareflow.data.update.CloudUpdateManifest
 import com.example.shareflow.data.update.CloudUpdateState
 import com.example.shareflow.data.update.CloudUpdateValidator
 import com.example.shareflow.data.update.FcmSubscriptionState
+import com.example.shareflow.data.update.GitHubReleasesParser
 import com.example.shareflow.data.update.ReleaseHistoryItem
 import com.example.shareflow.data.update.UpdateDiagnosticsSnapshot
 import com.example.shareflow.data.update.UpdateInstallLaunchResult
@@ -397,11 +398,18 @@ fun UpdatesScreenContent(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = stringResource(
-                                            R.string.settings_about_version_format,
-                                            BuildConfig.VERSION_NAME,
-                                            BuildConfig.VERSION_CODE.toString()
-                                        ),
+                                        text = if (GitHubReleasesParser.isUnifiedNumericVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)) {
+                                            stringResource(
+                                                R.string.settings_about_version_unified_format,
+                                                BuildConfig.VERSION_NAME
+                                            )
+                                        } else {
+                                            stringResource(
+                                                R.string.settings_about_version_format,
+                                                BuildConfig.VERSION_NAME,
+                                                BuildConfig.VERSION_CODE.toString()
+                                            )
+                                        },
                                         style = ShareFlowMonoStyle,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.testTag("updates_installed_version")
@@ -640,11 +648,18 @@ private fun ActiveUpdateStateCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = stringResource(
-                                R.string.settings_update_up_to_date_body,
-                                updateState.currentVersionName,
-                                updateState.currentVersionCode.toString()
-                            ),
+                            text = if (GitHubReleasesParser.isUnifiedNumericVersion(updateState.currentVersionName, updateState.currentVersionCode)) {
+                                stringResource(
+                                    R.string.settings_update_up_to_date_body_unified,
+                                    updateState.currentVersionName
+                                )
+                            } else {
+                                stringResource(
+                                    R.string.settings_update_up_to_date_body,
+                                    updateState.currentVersionName,
+                                    updateState.currentVersionCode.toString()
+                                )
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -672,19 +687,26 @@ private fun ActiveUpdateStateCard(
                     verticalArrangement = Arrangement.spacedBy(spacing.sm)
                 ) {
                     Text(
-                        text = stringResource(
-                            R.string.settings_update_available_title,
-                            manifest.versionName,
-                            manifest.versionCode.toString()
-                        ),
+                        text = if (GitHubReleasesParser.isUnifiedNumericVersion(manifest.versionName, manifest.versionCode)) {
+                            stringResource(
+                                R.string.settings_update_available_title_unified,
+                                manifest.versionName
+                            )
+                        } else {
+                            stringResource(
+                                R.string.settings_update_available_title,
+                                manifest.versionName,
+                                manifest.versionCode.toString()
+                            )
+                        },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
                         text = stringResource(
                             R.string.updates_version_transition_format,
-                            BuildConfig.VERSION_NAME,
-                            manifest.versionName
+                            GitHubReleasesParser.formatVersionToken(BuildConfig.VERSION_NAME),
+                            GitHubReleasesParser.formatVersionToken(manifest.versionName)
                         ),
                         style = ShareFlowMonoStyle,
                         color = MaterialTheme.colorScheme.onSurface

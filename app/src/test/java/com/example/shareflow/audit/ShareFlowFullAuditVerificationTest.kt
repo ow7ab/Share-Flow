@@ -356,31 +356,37 @@ class ShareFlowFullAuditVerificationTest {
     }
 
     @Test
-    fun `v1_1_0 version upgrade and V1_1 tag normalization work seamlessly with versionCode precedence`() {
-        assertEquals(27, BuildConfig.VERSION_CODE)
-        assertEquals("1.1.4", BuildConfig.VERSION_NAME)
+    fun `unified numeric version 28 and legacy tag normalization work seamlessly with versionCode precedence`() {
+        assertEquals(28, BuildConfig.VERSION_CODE)
+        assertEquals("28", BuildConfig.VERSION_NAME)
+        assertTrue(GitHubReleasesParser.isUnifiedNumericVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+        assertEquals("28", GitHubReleasesParser.normalizeVersionName("28"))
+        assertEquals("28", GitHubReleasesParser.normalizeVersionName("v28"))
+        assertEquals("28", GitHubReleasesParser.normalizeVersionName("V28"))
+        assertEquals("28", GitHubReleasesParser.formatVersionToken("28"))
         assertEquals("1.1.0", GitHubReleasesParser.normalizeVersionName("V1.1"))
         assertEquals("1.1.0", GitHubReleasesParser.normalizeVersionName("v1.1"))
         assertEquals("1.1.0", GitHubReleasesParser.normalizeVersionName("v1.1.0"))
         assertEquals(0, GitHubReleasesParser.compareSemanticVersions("V1.1", "1.1.0"))
-        assertTrue(GitHubReleasesParser.compareSemanticVersions("V1.1", "1.0.22") > 0)
+        assertTrue(GitHubReleasesParser.compareSemanticVersions("28", "1.1.4") > 0)
+        assertTrue(GitHubReleasesParser.compareSemanticVersions("29", "28") > 0)
 
         assertEquals(
             VersionPrecedenceDecision.UPDATE_AVAILABLE,
             GitHubReleasesParser.evaluateVersionPrecedence(
-                remoteVersionCode = 23,
-                remoteVersionName = "V1.1",
-                installedVersionCode = 22,
-                installedVersionName = "1.0.22"
+                remoteVersionCode = 28,
+                remoteVersionName = "28",
+                installedVersionCode = 27,
+                installedVersionName = "1.1.4"
             )
         )
         assertEquals(
             VersionPrecedenceDecision.ALREADY_INSTALLED,
             GitHubReleasesParser.evaluateVersionPrecedence(
-                remoteVersionCode = 23,
-                remoteVersionName = "V1.1",
-                installedVersionCode = 23,
-                installedVersionName = "1.1.0"
+                remoteVersionCode = 28,
+                remoteVersionName = "28",
+                installedVersionCode = 28,
+                installedVersionName = "28"
             )
         )
         assertEquals(

@@ -70,6 +70,7 @@ import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors
 import com.example.shareflow.core.designsystem.theme.ShareFlowMonoStyle
 import com.example.shareflow.core.designsystem.theme.swatchColor
+import com.example.shareflow.data.update.GitHubReleasesParser
 import com.example.shareflow.domain.model.AccentColor
 import com.example.shareflow.domain.model.AppLanguage
 import com.example.shareflow.domain.model.DiscoveryVisibility
@@ -785,11 +786,18 @@ internal fun AboutSettingsSection(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = stringResource(
-                        R.string.settings_about_version_format,
-                        BuildConfig.VERSION_NAME,
-                        BuildConfig.VERSION_CODE.toString()
-                    ),
+                    text = if (GitHubReleasesParser.isUnifiedNumericVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)) {
+                        stringResource(
+                            R.string.settings_about_version_unified_format,
+                            BuildConfig.VERSION_NAME
+                        )
+                    } else {
+                        stringResource(
+                            R.string.settings_about_version_format,
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE.toString()
+                        )
+                    },
                     style = ShareFlowMonoStyle,
                     color = MaterialTheme.colorScheme.primary
                 )

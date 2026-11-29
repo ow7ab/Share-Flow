@@ -369,6 +369,7 @@
 
     <string name="settings_section_about">حول التطبيق</string>
     <string name="settings_about_version_format">الإصدار %1$s (%2$s)</string>
+    <string name="settings_about_version_unified_format">الإصدار %1$s</string>
     <string name="settings_about_architecture">Kotlin أصلي • Jetpack Compose Material 3 • Room و Keystore دون إنترنت</string>
 
     <string name="settings_reset_action">إعادة تعيين الإعدادات الافتراضية</string>
@@ -1161,9 +1162,11 @@
     <string name="settings_update_checking_status">جارٍ فحص موقع التحديث الرسمي…</string>
     <string name="settings_update_up_to_date_title">تطبيق ShareFlow محدث بالكامل</string>
     <string name="settings_update_up_to_date_body">أنت تستخدم أحدث إصدار موثّق حالياً: v%1$s (البناء %2$s).</string>
+    <string name="settings_update_up_to_date_body_unified">أنت تستخدم أحدث إصدار موثّق حالياً: الإصدار %1$s.</string>
     <string name="settings_update_not_configured_title">خدمة التحديث غير متاحة مؤقتاً</string>
     <string name="settings_update_not_configured_body">تعذّر الوصول إلى خادم التحديث الرسمي حالياً. حاول مرة أخرى لاحقاً أو افتح الموقع الرسمي مباشرة.</string>
     <string name="settings_update_available_title">يتوفر إصدار جديد: v%1$s (البناء %2$s)</string>
+    <string name="settings_update_available_title_unified">يتوفر إصدار جديد: الإصدار %1$s</string>
     <string name="settings_update_release_notes_label">الجديد في هذا الإصدار</string>
     <string name="settings_update_download_action">تحميل التحديث والتحقق منه</string>
     <string name="settings_update_downloading_format">جارٍ تحميل التحديث… %1$d%% (%2$s)</string>
@@ -1202,7 +1205,7 @@
     <string name="settings_auto_check_updates_title">التحقق التلقائي من التحديثات عند التشغيل</string>
     <string name="settings_auto_check_updates_desc">فحص الموقع الرسمي لـ ShareFlow تلقائياً عند فتح التطبيق وإظهار تنبيه غير مزعج عند توفر إصدار جديد موثّق.</string>
     <string name="update_banner_title">يتوفر تحديث جديد</string>
-    <string name="update_banner_subtitle_format">الإصدار v%1$s جاهز — اضغط لعرض التفاصيل</string>
+    <string name="update_banner_subtitle_format">الإصدار %1$s جاهز — اضغط لعرض التفاصيل</string>
     <string name="update_banner_view_action">عرض</string>
     <string name="update_banner_dismiss_cd">إغلاق تنبيه التحديث</string>
     <string name="update_dialog_title">يتوفر تحديث جديد</string>
@@ -1378,7 +1381,7 @@
     <string name="updates_push_status_not_configured">بانتظار ربط إعدادات Firebase</string>
     <string name="updates_push_status_failed">سيتم إعادة المحاولة تلقائياً</string>
     <string name="updates_push_status_unknown">جارٍ التهيئة…</string>
-    <string name="updates_version_transition_format">الحالي v%1$s  ←  الجديد v%2$s</string>
+    <string name="updates_version_transition_format">الحالي %1$s  ←  الجديد %2$s</string>
     <string name="updates_published_date_format">تاريخ النشر: %1$s</string>
     <string name="updates_apk_size_format">الحجم: %1$s</string>
     <string name="updates_sha256_verified_badge">محمي بـ HTTPS و SHA-256 وتطابق التوقيع</string>
@@ -1396,7 +1399,7 @@
     <string name="updates_notification_channel_name">تحديثات Share Flow</string>
     <string name="updates_notification_channel_desc">إشعارات فورية فور نشر أي إصدار رسمي جديد من Share Flow على GitHub Releases.</string>
     <string name="updates_push_default_title">تحديث جديد متوفر | Share Flow</string>
-    <string name="updates_push_default_body">يتوفر الآن الإصدار v%1$s من Share Flow. حدّث تطبيقك للاستفادة من المميزات الجديدة والتحسينات.</string>
+    <string name="updates_push_default_body">يتوفر الآن الإصدار %1$s من Share Flow. حدّث تطبيقك للاستفادة من المميزات الجديدة والتحسينات.</string>
     <string name="updates_err_no_internet">لا يوجد اتصال نشط بالإنترنت. يرجى التحقق من Wi-Fi أو بيانات الجوال والمحاولة مجدداً.</string>
     <string name="updates_err_timeout">انتهت مهلة الاتصال بخادم GitHub Releases. تأكد من استقرار الشبكة وأعد المحاولة.</string>
     <string name="updates_err_ssl">فشل التحقق الآمن من شهادة TLS/SSL. يرجى التأكد من صحة التاريخ والوقت أو إعدادات الشبكة.</string>

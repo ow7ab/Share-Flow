@@ -636,6 +636,183 @@ class UnifiedUpdatePipelineTest {
         assertEquals("1.1.2", manifest.versionName)
     }
 
+    @Test
+    fun unifiedNumericVersion_normalizationFormattingAndComparison_workAcrossNumericAndLegacyTags() {
+        assertEquals("28", GitHubReleasesParser.normalizeVersionName("28"))
+        assertEquals("28", GitHubReleasesParser.normalizeVersionName("v28"))
+        assertEquals("28", GitHubReleasesParser.normalizeVersionName("V28"))
+        assertEquals("28", GitHubReleasesParser.normalizeVersionName("release-28"))
+        assertEquals("28", GitHubReleasesParser.normalizeVersionName("release-v28"))
+        assertEquals("1.1.4", GitHubReleasesParser.normalizeVersionName("V1.1.4"))
+
+        assertTrue(GitHubReleasesParser.isUnifiedNumericVersion("28", 28))
+        assertFalse(GitHubReleasesParser.isUnifiedNumericVersion("28", 27))
+        assertFalse(GitHubReleasesParser.isUnifiedNumericVersion("1.1.4", 27))
+
+        assertEquals("28", GitHubReleasesParser.formatVersionToken("28"))
+        assertEquals("28", GitHubReleasesParser.formatVersionToken("v28"))
+        assertEquals("v1.1.4", GitHubReleasesParser.formatVersionToken("1.1.4"))
+        assertEquals("v2.2.0", GitHubReleasesParser.formatVersionToken("2.2.0"))
+
+        assertTrue(GitHubReleasesParser.compareSemanticVersions("28", "1.1.4") > 0)
+        assertTrue(GitHubReleasesParser.compareSemanticVersions("29", "28") > 0)
+        assertEquals(0, GitHubReleasesParser.compareSemanticVersions("v28", "28"))
+    }
+
+    @Test
+    fun unifiedNumericRelease28_withVersionJson_upgradesLegacy114AndReportsUpToDateOn28() = runBlocking {
+        val apkBytes = buildSyntheticRealApkBytes(
+            packageName = "com.shareflow",
+            versionCode = 28,
+            versionName = "28",
+            minSdkVersion = 24
+        )
+        val apkSha = sha256Hex(apkBytes)
+        val apkUrl = "https://github.com/ow7ab/Share-Flow/releases/download/28/Share-Flow.apk"
+        val versionJsonUrl = "https://github.com/ow7ab/Share-Flow/releases/download/28/version.json"
+        val versionJson = """
+            {
+              "versionCode": 28,
+              "versionName": "28",
+              "downloadUrl": "$apkUrl",
+              "releaseNotes": "Unified numeric versioning release 28.",
+              "isMandatory": false,
+              "sha256": "$apkSha",
+              "fileSizeBytes": ${apkBytes.size},
+              "minSdk": 24,
+              "packageName": "com.shareflow"
+            }
+        """.trimIndent()
+        val releasesJson = """
+            [
+              {
+                "id": 9128,
+                "tag_name": "28",
+                "name": "Share Flow 28",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-11-29T08:00:00Z",
+                "html_url": "https://github.com/ow7ab/Share-Flow/releases/tag/28",
+                "body": "Unified numeric release 28",
+                "assets": [
+                  {
+                    "name": "Share-Flow.apk",
+                    "browser_download_url": "$apkUrl",
+                    "size": ${apkBytes.size},
+                    "digest": "sha256:$apkSha"
+                  },
+                  {
+                    "name": "version.json",
+                    "browser_download_url": "$versionJsonUrl",
+                    "size": ${versionJson.length}
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val httpClient = RangeBackedHttpClient(
+            textResponses = mapOf(
+                "api.github.com" to AppResult.Success(releasesJson),
+                versionJsonUrl to AppResult.Success(versionJson)
+            ),
+            apkByUrl = mapOf(apkUrl to apkBytes),
+            rejectSuffixRangesWith501 = true
+        )
+
+        // Legacy 1.1.4 (27) detects release 28 cleanly
+        val legacyManager = createManager(
+            httpClient = httpClient,
+            currentVersionCode = 27,
+            currentVersionName = "1.1.4",
+            expectedPackageName = "com.shareflow"
+        )
+        val legacyState = legacyManager.checkForUpdates()
+        assertTrue("Expected UpdateAvailable for 1.1.4 (27) -> 28, got $legacyState", legacyState is CloudUpdateState.UpdateAvailable)
+        val manifest = (legacyState as CloudUpdateState.UpdateAvailable).manifest
+        assertEquals(28, manifest.versionCode)
+        assertEquals("28", manifest.versionName)
+
+        // Device already on 28 (28) reports UpToDate
+        val currentManager = createManager(
+            httpClient = httpClient,
+            currentVersionCode = 28,
+            currentVersionName = "28",
+            expectedPackageName = "com.shareflow"
+        )
+        val currentState = currentManager.checkForUpdates()
+        assertTrue("Expected UpToDate on 28, got $currentState", currentState is CloudUpdateState.UpToDate)
+    }
+
+    @Test
+    fun unifiedNumericRelease29_withoutVersionJson_decodesRemoteApkAndUpgrades28() = runBlocking {
+        val apkBytes = buildSyntheticRealApkBytes(
+            packageName = "com.shareflow",
+            versionCode = 29,
+            versionName = "29",
+            minSdkVersion = 24
+        )
+        val apkSha = sha256Hex(apkBytes)
+        val apkUrl = "https://github.com/ow7ab/Share-Flow/releases/download/29/Share-Flow.apk"
+        val releasesJson = """
+            [
+              {
+                "id": 9129,
+                "tag_name": "29",
+                "name": "29",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-11-30T08:00:00Z",
+                "html_url": "https://github.com/ow7ab/Share-Flow/releases/tag/29",
+                "body": "Next numeric release",
+                "assets": [
+                  {
+                    "name": "Share-Flow.apk",
+                    "browser_download_url": "$apkUrl",
+                    "size": ${apkBytes.size},
+                    "digest": "sha256:$apkSha"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val httpClient = RangeBackedHttpClient(
+            textResponses = mapOf("api.github.com" to AppResult.Success(releasesJson)),
+            apkByUrl = mapOf(apkUrl to apkBytes),
+            rejectSuffixRangesWith501 = true
+        )
+
+        val manager28 = createManager(
+            httpClient = httpClient,
+            currentVersionCode = 28,
+            currentVersionName = "28",
+            expectedPackageName = "com.shareflow"
+        )
+        val state = manager28.checkForUpdates()
+        assertTrue("Expected UpdateAvailable for 28 -> 29, got $state", state is CloudUpdateState.UpdateAvailable)
+        val manifest = (state as CloudUpdateState.UpdateAvailable).manifest
+        assertEquals(29, manifest.versionCode)
+        assertEquals("29", manifest.versionName)
+
+        // Downgrade guard on 28 trying to download a legacy 27 manifest
+        val downgradeManifest = CloudUpdateManifest(
+            versionCode = 27,
+            versionName = "1.1.4",
+            apkDownloadUrl = "https://github.com/ow7ab/Share-Flow/releases/download/V1.1.4/Share-Flow.apk",
+            sha256 = apkSha,
+            fileSizeBytes = apkBytes.size.toLong(),
+            minSupportedAndroidSdk = 24,
+            mandatory = false
+        )
+        val downloadResult = manager28.downloadAndVerifyUpdate(downgradeManifest)
+        assertTrue("Expected Error on downgrade, got $downloadResult", downloadResult is CloudUpdateState.Error)
+        assertEquals(
+            CloudUpdateErrorReason.DOWNGRADE_BLOCKED,
+            (downloadResult as CloudUpdateState.Error).reason
+        )
+    }
+
     // ---- Helpers ----
 
     private fun createManager(

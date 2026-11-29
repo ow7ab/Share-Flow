@@ -46,6 +46,7 @@ import com.example.R
 import com.example.shareflow.core.designsystem.components.SFGlassCard
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors
+import com.example.shareflow.data.update.GitHubReleasesParser
 import com.example.shareflow.data.update.UpdateDetails
 
 /**
@@ -164,7 +165,7 @@ fun UpdateAvailableBanner(
                                 Text(
                                     text = stringResource(
                                         R.string.update_banner_subtitle_format,
-                                        update.versionName
+                                        GitHubReleasesParser.formatVersionToken(update.versionName)
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

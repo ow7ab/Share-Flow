@@ -369,6 +369,7 @@
 
     <string name="settings_section_about">About</string>
     <string name="settings_about_version_format">Version %1$s (%2$s)</string>
+    <string name="settings_about_version_unified_format">Version %1$s</string>
     <string name="settings_about_architecture">Native Kotlin • Jetpack Compose Material 3 • Offline-First Room &amp; Keystore</string>
 
     <string name="settings_reset_action">Reset Settings to Defaults</string>
@@ -1161,9 +1162,11 @@
     <string name="settings_update_checking_status">Checking official ShareFlow update website…</string>
     <string name="settings_update_up_to_date_title">ShareFlow is up to date</string>
     <string name="settings_update_up_to_date_body">You are running the latest verified release: v%1$s (Build %2$s).</string>
+    <string name="settings_update_up_to_date_body_unified">You are running the latest verified release: Version %1$s.</string>
     <string name="settings_update_not_configured_title">Update Service Unavailable</string>
     <string name="settings_update_not_configured_body">The official update endpoint could not be reached. Please try again shortly or open the official ShareFlow website.</string>
     <string name="settings_update_available_title">New Update Available: v%1$s (Build %2$s)</string>
+    <string name="settings_update_available_title_unified">New Update Available: Version %1$s</string>
     <string name="settings_update_release_notes_label">What\'s New</string>
     <string name="settings_update_download_action">Download &amp; Verify Update</string>
     <string name="settings_update_downloading_format">Downloading update… %1$d%% (%2$s)</string>
@@ -1202,7 +1205,7 @@
     <string name="settings_auto_check_updates_title">Auto-check for updates on launch</string>
     <string name="settings_auto_check_updates_desc">Automatically check the official ShareFlow website when the app starts and show a subtle alert if a newer verified release is available.</string>
     <string name="update_banner_title">New update available</string>
-    <string name="update_banner_subtitle_format">ShareFlow v%1$s is ready — tap to view details</string>
+    <string name="update_banner_subtitle_format">ShareFlow %1$s is ready — tap to view details</string>
     <string name="update_banner_view_action">View</string>
     <string name="update_banner_dismiss_cd">Dismiss update alert</string>
     <string name="update_dialog_title">Update Available</string>
@@ -1378,7 +1381,7 @@
     <string name="updates_push_status_not_configured">Waiting for Firebase setup</string>
     <string name="updates_push_status_failed">Retry on next launch</string>
     <string name="updates_push_status_unknown">Initializing…</string>
-    <string name="updates_version_transition_format">Current v%1$s  →  New v%2$s</string>
+    <string name="updates_version_transition_format">Current %1$s  →  New %2$s</string>
     <string name="updates_published_date_format">Published: %1$s</string>
     <string name="updates_apk_size_format">Size: %1$s</string>
     <string name="updates_sha256_verified_badge">HTTPS + SHA-256 + Signature Verified</string>
@@ -1396,7 +1399,7 @@
     <string name="updates_notification_channel_name">Share Flow Updates</string>
     <string name="updates_notification_channel_desc">Instant alerts whenever a new verified Share Flow release is published on GitHub Releases.</string>
     <string name="updates_push_default_title">New Update Available | Share Flow</string>
-    <string name="updates_push_default_body">Share Flow v%1$s is now available. Update your app to enjoy new features and improvements.</string>
+    <string name="updates_push_default_body">Share Flow %1$s is now available. Update your app to enjoy new features and improvements.</string>
     <string name="updates_err_no_internet">No active internet connection. Connect to Wi-Fi or mobile data and try again.</string>
     <string name="updates_err_timeout">Connection to GitHub Releases timed out. Please check your signal and retry.</string>
     <string name="updates_err_ssl">Secure TLS/SSL verification failed. Check your device date &amp; time or network proxy.</string>

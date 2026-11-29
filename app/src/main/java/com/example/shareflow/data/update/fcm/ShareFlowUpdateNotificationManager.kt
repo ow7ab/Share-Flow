@@ -124,7 +124,10 @@ class ShareFlowUpdateNotificationManager(
         val title = payload.notificationTitle?.takeIf { it.isNotBlank() }
             ?: appContext.getString(R.string.updates_push_default_title)
         val body = payload.notificationBody?.takeIf { it.isNotBlank() }
-            ?: appContext.getString(R.string.updates_push_default_body, payload.versionName)
+            ?: appContext.getString(
+                R.string.updates_push_default_body,
+                GitHubReleasesParser.formatVersionToken(payload.versionName)
+            )
 
         val largeIcon = runCatching {
             BitmapFactory.decodeResource(appContext.resources, R.mipmap.ic_launcher)

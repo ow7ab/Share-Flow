@@ -5,11 +5,13 @@ on:
     branches:
       - main
     tags:
+      - "[0-9]+"
+      - "v[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional version tag (leave empty to auto-read versionName from app/build.gradle.kts, e.g. v1.0.22)"
+        description: "Optional version tag (leave empty to auto-read unified numeric versionName from app/build.gradle.kts, e.g. 28)"
         required: false
         default: ""
         type: string
@@ -109,18 +111,22 @@ jobs:
             fi
 
             GRADLE_VER=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' ./app/build.gradle.kts | head -n 1)
-            RELEASE_TAG="v${GRADLE_VER}"
+            if printf '%s' "$GRADLE_VER" | grep -Eq '^[1-9][0-9]*$'; then
+              RELEASE_TAG="${GRADLE_VER}"
+            else
+              RELEASE_TAG="v${GRADLE_VER}"
+            fi
 
-            # Check case-insensitively if this version (vX.Y.Z or VX.Y.Z) is already published
+            # Check case-insensitively and prefix-insensitively (28 / v28 / V28) if this version is already published
             EXISTING_RELEASES_JSON="${RUNNER_TEMP}/existing-releases-check.json"
             if gh api "repos/${TARGET_REPO}/releases?per_page=100" > "$EXISTING_RELEASES_JSON" 2>/dev/null; then
               ALREADY_PUBLISHED=$(EXISTING_RELEASES_JSON="$EXISTING_RELEASES_JSON" RELEASE_TAG="$RELEASE_TAG" python3 - <<'PYEOF'
           import json, os
-          target = os.environ["RELEASE_TAG"].lower()
+          target = os.environ["RELEASE_TAG"].strip().lstrip("vV").lower()
           with open(os.environ["EXISTING_RELEASES_JSON"], "r", encoding="utf-8") as fh:
               releases = json.load(fh)
           exists = any(
-              not r.get("draft", False) and str(r.get("tag_name") or "").strip().lower() == target
+              not r.get("draft", False) and str(r.get("tag_name") or "").strip().lstrip("vV").lower() == target
               for r in releases
           )
           print("true" if exists else "false")
@@ -158,7 +164,11 @@ jobs:
             if [ -z "$RELEASE_TAG" ]; then
               GRADLE_VER=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' ./app/build.gradle.kts | head -n 1)
               if [ -n "$GRADLE_VER" ]; then
-                RELEASE_TAG="v${GRADLE_VER}"
+                if printf '%s' "$GRADLE_VER" | grep -Eq '^[1-9][0-9]*$'; then
+                  RELEASE_TAG="${GRADLE_VER}"
+                else
+                  RELEASE_TAG="v${GRADLE_VER}"
+                fi
                 echo "Auto-detected release tag from app/build.gradle.kts: ${RELEASE_TAG}"
               fi
             fi
@@ -258,8 +268,8 @@ jobs:
             exit 1
           fi
 
-          if ! printf '%s' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::Release tag '$RELEASE_TAG' must follow semantic versioning format vMAJOR.MINOR.PATCH (e.g. v1.0.22)."
+          if ! printf '%s' "$RELEASE_TAG" | grep -Eq '^([1-9][0-9]*|[vV][1-9][0-9]*|v[0-9]+\.[0-9]+\.[0-9]+)$'; then
+            echo "::error::Release tag '$RELEASE_TAG' must be a positive numeric version (e.g. 28) matching versionCode."
             exit 1
           fi
 
@@ -331,15 +341,15 @@ jobs:
               exit 1
             fi
 
-            # Case-insensitive duplicate release check (guards against both vX.Y.Z and legacy VX.Y.Z)
+            # Prefix- and case-insensitive duplicate release check (guards against 28 / v28 / V28 and legacy tags)
             gh api "repos/${PUBLIC_REPO}/releases?per_page=100" >"$ALL_RELEASES_OUT" 2>/dev/null || echo "[]" >"$ALL_RELEASES_OUT"
             DUP_TAG=$(ALL_RELEASES_OUT="$ALL_RELEASES_OUT" RELEASE_TAG="$RELEASE_TAG" python3 - <<'PYEOF'
           import json, os
-          target = os.environ["RELEASE_TAG"].lower()
+          target = os.environ["RELEASE_TAG"].strip().lstrip("vV").lower()
           with open(os.environ["ALL_RELEASES_OUT"], "r", encoding="utf-8") as fh:
               releases = json.load(fh)
           for r in releases:
-              if not r.get("draft", False) and str(r.get("tag_name") or "").strip().lower() == target:
+              if not r.get("draft", False) and str(r.get("tag_name") or "").strip().lstrip("vV").lower() == target:
                   print(str(r.get("tag_name") or ""))
                   break
           PYEOF
@@ -717,8 +727,13 @@ jobs:
             echo "::error::APK badging validation failed (versionCode=$VERSION_CODE, versionName=$VERSION_NAME, launcher=$HAS_LAUNCHER)."
             exit 1
           fi
-          if [ "v${VERSION_NAME}" != "$RELEASE_TAG" ]; then
-            echo "::error::Release tag '${RELEASE_TAG}' does not match app versionName 'v${VERSION_NAME}' in app/build.gradle.kts. Keep versionName synchronized with the release tag."
+          NORM_TAG=$(printf '%s' "$RELEASE_TAG" | sed -E 's/^[vV]//')
+          if [ "$VERSION_NAME" != "$NORM_TAG" ]; then
+            echo "::error::Release tag '${RELEASE_TAG}' does not match app versionName '${VERSION_NAME}' in app/build.gradle.kts. Keep versionName synchronized with the release tag."
+            exit 1
+          fi
+          if printf '%s' "$VERSION_NAME" | grep -Eq '^[1-9][0-9]*$' && [ "$VERSION_NAME" != "$VERSION_CODE" ]; then
+            echo "::error::Unified numeric versionName '${VERSION_NAME}' must equal versionCode '${VERSION_CODE}' in app/build.gradle.kts."
             exit 1
           fi
 
@@ -860,9 +875,18 @@ jobs:
           notes_en = str(manifest.get("releaseNotesEn", "")).strip()
           bullets = "\n".join(f"- {item}" for item in manifest.get("releaseNotes", []) if str(item).strip())
 
-          body = f"""## Share Flow v{os.environ['VERSION_NAME']} (Build {os.environ['VERSION_CODE']})
+          ver_name = os.environ["VERSION_NAME"].strip()
+          ver_code = os.environ["VERSION_CODE"].strip()
+          heading = (
+              f"Share Flow {ver_name}"
+              if ver_name == ver_code
+              else f"Share Flow v{ver_name} (Build {ver_code})"
+          )
+
+          body = f"""## {heading}
 
           ### Direct Android APK Download (No ZIP)
+          - **Official Version (versionCode):** `{ver_code}`
           - **Latest Direct APK:** https://github.com/{os.environ['PUBLIC_REPO']}/releases/latest/download/Share-Flow.apk
           - **This Release APK:** https://github.com/{os.environ['PUBLIC_REPO']}/releases/download/{os.environ['RELEASE_TAG']}/Share-Flow.apk
           - **File Size:** {os.environ['SIZE_MB']} ({os.environ['APK_SIZE']} bytes)
@@ -885,6 +909,12 @@ jobs:
               out.write(body)
           PYEOF
 
+          if [ "$VERSION_NAME" = "$VERSION_CODE" ]; then
+            RELEASE_TITLE="Share Flow ${VERSION_NAME}"
+          else
+            RELEASE_TITLE="Share Flow v${VERSION_NAME} (Build ${VERSION_CODE})"
+          fi
+
           # Atomic rollback guard: if draft upload or asset verification fails before promotion, delete the incomplete draft
           DRAFT_CREATED="false"
           cleanup_failed_draft() {
@@ -902,7 +932,7 @@ jobs:
             "$MANIFEST_PATH#version.json" \
             --repo "$PUBLIC_REPO" \
             --target "${GITHUB_SHA}" \
-            --title "Share Flow v${VERSION_NAME} (Build ${VERSION_CODE})" \
+            --title "$RELEASE_TITLE" \
             --notes-file "$NOTES_FILE" \
             --draft
           DRAFT_CREATED="true"
@@ -1103,7 +1133,11 @@ jobs:
             echo ""
             echo "| Field | Value |"
             echo "|---|---|"
-            echo "| **Version** | \`v${VERSION_NAME}\` (Build \`${VERSION_CODE}\`) |"
+            if [ "$VERSION_NAME" = "$VERSION_CODE" ]; then
+              echo "| **Version** | \`${VERSION_NAME}\` (versionCode \`${VERSION_CODE}\`) |"
+            else
+              echo "| **Version** | \`v${VERSION_NAME}\` (Build \`${VERSION_CODE}\`) |"
+            fi
             echo "| **Release Tag** | \`${RELEASE_TAG}\` |"
             echo "| **Application ID** | \`com.shareflow\` |"
             echo "| **Unified Primary Repo** | \`${PUBLIC_REPO}\` |"

@@ -464,10 +464,15 @@
     return match ? match[0].toLowerCase() : "";
   }
 
-  function extractBuildNumber(title, body) {
+  function extractBuildNumber(title, body, tagName = "") {
     const combined = `${title || ""}\n${body || ""}`;
-    const match = combined.match(/\bBuild\s+(\d+)\b/i) || combined.match(/بناء\s+(\d+)/);
-    return match ? Number(match[1]) : null;
+    const match =
+      combined.match(/\b(?:Build|versionCode)\s*[:=#-]?\s*(\d+)\b/i) ||
+      combined.match(/بناء\s+(\d+)/);
+    if (match) return Number(match[1]);
+    const cleanTag = String(tagName || "").trim().replace(/^[vV]\s*/, "");
+    if (/^[1-9]\d{0,8}$/.test(cleanTag)) return Number(cleanTag);
+    return null;
   }
 
   function formatReleaseNotes(rawBody) {
@@ -534,7 +539,7 @@
       apkAsset.name === expectedName &&
       isSafeDirectApkUrl(canonicalLatestUrl);
 
-    const buildNumber = extractBuildNumber(release.name, release.body);
+    const buildNumber = extractBuildNumber(release.name, release.body, release.tag_name);
     const baseLabel = release.name || release.tag_name || "Latest";
     return {
       versionLabel: baseLabel,
@@ -625,7 +630,15 @@
         : "latest";
     const versionName = rawVersionName || "latest";
     const versionCode = Number(data.versionCode) > 0 ? Number(data.versionCode) : null;
-    const label = versionCode ? `v${versionName} (Build ${versionCode})` : `v${versionName}`;
+    const isUnifiedNumeric =
+      versionCode !== null &&
+      /^[1-9]\d*$/.test(versionName) &&
+      Number(versionName) === versionCode;
+    const label = isUnifiedNumeric
+      ? `Version ${versionName}`
+      : versionCode
+        ? `v${versionName} (Build ${versionCode})`
+        : `v${versionName}`;
     const notesAr = typeof data.releaseNotesAr === "string" ? data.releaseNotesAr.trim() : "";
     const notesEn = typeof data.releaseNotesEn === "string" ? data.releaseNotesEn.trim() : "";
     const genericNotes = Array.isArray(data.releaseNotes)

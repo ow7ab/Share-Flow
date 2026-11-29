@@ -54,6 +54,7 @@ import com.example.shareflow.data.update.CloudUpdateManager
 import com.example.shareflow.data.update.CloudUpdateManifest
 import com.example.shareflow.data.update.CloudUpdateState
 import com.example.shareflow.data.update.CloudUpdateValidator
+import com.example.shareflow.data.update.GitHubReleasesParser
 import kotlin.math.roundToInt
 
 /**
@@ -153,11 +154,18 @@ fun CloudUpdateSettingsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = stringResource(
-                        R.string.settings_about_version_format,
-                        BuildConfig.VERSION_NAME,
-                        BuildConfig.VERSION_CODE.toString()
-                    ),
+                    text = if (GitHubReleasesParser.isUnifiedNumericVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)) {
+                        stringResource(
+                            R.string.settings_about_version_unified_format,
+                            BuildConfig.VERSION_NAME
+                        )
+                    } else {
+                        stringResource(
+                            R.string.settings_about_version_format,
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE.toString()
+                        )
+                    },
                     style = ShareFlowMonoStyle,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("settings_update_current_version")
@@ -363,11 +371,18 @@ fun CloudUpdateSettingsCard(
                                 )
                             }
                             Text(
-                                text = stringResource(
-                                    R.string.settings_update_up_to_date_body,
-                                    updateState.currentVersionName,
-                                    updateState.currentVersionCode.toString()
-                                ),
+                                text = if (GitHubReleasesParser.isUnifiedNumericVersion(updateState.currentVersionName, updateState.currentVersionCode)) {
+                                    stringResource(
+                                        R.string.settings_update_up_to_date_body_unified,
+                                        updateState.currentVersionName
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.settings_update_up_to_date_body,
+                                        updateState.currentVersionName,
+                                        updateState.currentVersionCode.toString()
+                                    )
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -408,11 +423,18 @@ fun CloudUpdateSettingsCard(
                             verticalArrangement = Arrangement.spacedBy(spacing.xs)
                         ) {
                             Text(
-                                text = stringResource(
-                                    R.string.settings_update_available_title,
-                                    manifest.versionName,
-                                    manifest.versionCode.toString()
-                                ),
+                                text = if (GitHubReleasesParser.isUnifiedNumericVersion(manifest.versionName, manifest.versionCode)) {
+                                    stringResource(
+                                        R.string.settings_update_available_title_unified,
+                                        manifest.versionName
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.settings_update_available_title,
+                                        manifest.versionName,
+                                        manifest.versionCode.toString()
+                                    )
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )

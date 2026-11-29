@@ -22,9 +22,20 @@ from pathlib import Path
 from typing import Any
 
 EXPECTED_APPLICATION_ID = "com.shareflow"
+NUMERIC_VERSION_RE = re.compile(r"^[1-9][0-9]*$")
+NUMERIC_TAG_RE = re.compile(r"^[vV]?([1-9][0-9]*)$")
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 TAG_RE = re.compile(r"^v([0-9]+\.[0-9]+\.[0-9]+)$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def is_numeric_version(version_name: str) -> bool:
+    return bool(NUMERIC_VERSION_RE.match(version_name.strip()))
+
+
+def is_valid_version_name(version_name: str) -> bool:
+    cleaned = version_name.strip()
+    return bool(NUMERIC_VERSION_RE.match(cleaned) or SEMVER_RE.match(cleaned))
 
 
 def parse_gradle_metadata(gradle_path: Path) -> dict[str, Any]:
@@ -75,26 +86,45 @@ def validate_prebuild(
             f"applicationId mismatch: found '{meta['applicationId']}', expected '{expected_app_id}'."
         )
 
-    tag_match = TAG_RE.match(release_tag.strip())
-    if not tag_match:
-        raise ValueError(
-            f"Release tag '{release_tag}' must follow strict semantic version format vX.Y.Z (e.g. v1.0.12)."
-        )
-
-    if not SEMVER_RE.match(meta["versionName"]):
-        raise ValueError(
-            f"versionName '{meta['versionName']}' in {gradle_path} must follow X.Y.Z semantic versioning."
-        )
-
-    expected_tag = f"v{meta['versionName']}"
-    if release_tag.strip() != expected_tag:
-        raise ValueError(
-            f"Release tag '{release_tag}' does not match versionName '{meta['versionName']}' "
-            f"(expected tag '{expected_tag}'). Synchronize app/build.gradle.kts before releasing."
-        )
-
     if meta["versionCode"] <= 0:
         raise ValueError(f"versionCode must be a positive integer (got {meta['versionCode']}).")
+
+    version_name = meta["versionName"]
+    if not is_valid_version_name(version_name):
+        raise ValueError(
+            f"versionName '{version_name}' in {gradle_path} must be a positive integer matching "
+            f"versionCode (e.g. '28') or legacy X.Y.Z format."
+        )
+
+    cleaned_tag = release_tag.strip()
+    if is_numeric_version(version_name):
+        if int(version_name) != meta["versionCode"]:
+            raise ValueError(
+                f"Unified numeric versionName '{version_name}' must equal versionCode "
+                f"({meta['versionCode']}) in {gradle_path}."
+            )
+        num_tag_match = NUMERIC_TAG_RE.match(cleaned_tag)
+        if not num_tag_match:
+            raise ValueError(
+                f"Release tag '{release_tag}' must be a positive integer version (e.g. '{version_name}')."
+            )
+        if num_tag_match.group(1) != version_name:
+            raise ValueError(
+                f"Release tag '{release_tag}' does not match versionName '{version_name}' "
+                f"(expected tag '{version_name}'). Synchronize app/build.gradle.kts before releasing."
+            )
+    else:
+        tag_match = TAG_RE.match(cleaned_tag)
+        if not tag_match:
+            raise ValueError(
+                f"Release tag '{release_tag}' must follow format vX.Y.Z (e.g. v1.0.12) for legacy versionName '{version_name}'."
+            )
+        expected_tag = f"v{version_name}"
+        if cleaned_tag != expected_tag:
+            raise ValueError(
+                f"Release tag '{release_tag}' does not match versionName '{version_name}' "
+                f"(expected tag '{expected_tag}'). Synchronize app/build.gradle.kts before releasing."
+            )
 
     prev = load_previous_manifest(prev_manifest_path)
     prev_code = 0
@@ -104,14 +134,14 @@ def validate_prebuild(
         if meta["versionCode"] <= prev_code:
             raise ValueError(
                 f"Pre-build guard failed: versionCode ({meta['versionCode']}) must strictly exceed "
-                f"latest published versionCode ({prev_code}, v{prev_name})."
+                f"latest published versionCode ({prev_code}, {prev_name})."
             )
-        if prev_name and meta["versionName"] == prev_name:
+        if prev_name and version_name == prev_name:
             raise ValueError(
-                f"Pre-build guard failed: versionName '{meta['versionName']}' is already published."
+                f"Pre-build guard failed: versionName '{version_name}' is already published."
             )
 
-    meta["releaseTag"] = release_tag.strip()
+    meta["releaseTag"] = cleaned_tag
     meta["previousVersionCode"] = prev_code
     return meta
 
@@ -138,6 +168,12 @@ def verify_postbuild_continuity(
             raise ValueError(
                 f"Built APK versionName ('{actual_version_name.strip()}') does not match Gradle "
                 f"versionName ('{expected_version_name.strip()}'). Aborting release."
+            )
+    if actual_version_name and is_numeric_version(actual_version_name):
+        if int(actual_version_name.strip()) != new_version_code:
+            raise ValueError(
+                f"Built APK unified numeric versionName ('{actual_version_name.strip()}') must equal "
+                f"versionCode ({new_version_code}). Aborting release."
             )
 
     norm_cert = re.sub(r"[:\s]", "", new_cert_sha256).lower()
@@ -190,15 +226,23 @@ def extract_git_release_notes(release_tag: str, repo_dir: Path | None = None) ->
     if notes:
         return notes[:12]
 
-    # 2. Fall back to commit subjects since the previous vX.Y.Z tag
+    # 2. Fall back to commit subjects since the previous numeric or legacy vX.Y.Z tag
     try:
         all_tags = subprocess.check_output(
-            ["git", "tag", "--list", "v[0-9]*.[0-9]*.[0-9]*", "--sort=-v:refname"],
+            ["git", "tag", "--list", "[0-9]*", "v[0-9]*", "V[0-9]*", "--sort=-creatordate"],
             cwd=cwd,
             text=True,
             stderr=subprocess.DEVNULL,
         ).splitlines()
-        prev_tag = next((t.strip() for t in all_tags if t.strip() and t.strip() != release_tag), None)
+        norm_current = release_tag.strip().lstrip("vV").lower()
+        prev_tag = next(
+            (
+                t.strip()
+                for t in all_tags
+                if t.strip() and t.strip().lstrip("vV").lower() != norm_current
+            ),
+            None,
+        )
         rev_range = f"{prev_tag}..HEAD" if prev_tag else "-n 8 HEAD"
         cmd = ["git", "log", "--no-merges", "--pretty=format:%s"]
         if prev_tag:
@@ -244,10 +288,15 @@ def build_manifest(
     sha_norm = sha256.strip().lower()
     cert_norm = re.sub(r"[:\s]", "", cert_sha256).lower()
 
+    cleaned_ver = version_name.strip()
     if version_code <= 0:
         raise ValueError("versionCode must be > 0")
-    if not SEMVER_RE.match(version_name.strip()):
+    if not is_valid_version_name(cleaned_ver):
         raise ValueError(f"Invalid versionName: {version_name}")
+    if is_numeric_version(cleaned_ver) and int(cleaned_ver) != int(version_code):
+        raise ValueError(
+            f"Unified numeric versionName ({cleaned_ver}) must equal versionCode ({version_code})"
+        )
     if not SHA256_RE.match(sha_norm):
         raise ValueError("Invalid 64-char APK SHA-256")
     if not SHA256_RE.match(cert_norm):
@@ -259,8 +308,12 @@ def build_manifest(
             raise ValueError(f"{label} must be a direct HTTPS Share-Flow.apk URL: {url}")
 
     auto_lines = [line.strip() for line in (git_notes or []) if line.strip()]
-    default_ar = f"إصدار رسمي موقّع وموثّق من تطبيق Share Flow (النسخة {version_name} - بناء {version_code}) جاهز للتثبيت المباشر."
-    default_en = f"Verified signed Share Flow Android release (v{version_name}, build {version_code}) ready for direct APK installation."
+    if is_numeric_version(cleaned_ver):
+        default_ar = f"إصدار رسمي موقّع وموثّق من تطبيق Share Flow (الإصدار {cleaned_ver}) جاهز للتثبيت المباشر."
+        default_en = f"Verified signed Share Flow Android release (Version {cleaned_ver}) ready for direct APK installation."
+    else:
+        default_ar = f"إصدار رسمي موقّع وموثّق من تطبيق Share Flow (النسخة {cleaned_ver} - بناء {version_code}) جاهز للتثبيت المباشر."
+        default_en = f"Verified signed Share Flow Android release (v{cleaned_ver}, build {version_code}) ready for direct APK installation."
 
     resolved_ar = notes_ar.strip() or ("\n".join(auto_lines) if auto_lines else default_ar)
     resolved_en = notes_en.strip() or ("\n".join(auto_lines) if auto_lines else default_en)
@@ -338,9 +391,14 @@ def main() -> int:
                     fh.write(f"gradle_version_code={meta['versionCode']}\n")
                     fh.write(f"gradle_version_name={meta['versionName']}\n")
                     fh.write(f"previous_version_code={meta['previousVersionCode']}\n")
+            ver_label = (
+                f"Version {meta['versionName']}"
+                if is_numeric_version(meta["versionName"])
+                else f"v{meta['versionName']}"
+            )
             print(
                 f"Pre-build version check passed: {meta['applicationId']} "
-                f"v{meta['versionName']} (versionCode {meta['previousVersionCode']} -> {meta['versionCode']})."
+                f"{ver_label} (versionCode {meta['previousVersionCode']} -> {meta['versionCode']})."
             )
             return 0
 

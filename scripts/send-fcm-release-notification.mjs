@@ -102,12 +102,16 @@ export function extractSha256FromDigestOrText(text) {
 }
 
 export function deriveVersionCodeFromTagOrName(versionName, releaseBody = "") {
-  const buildMatch = String(releaseBody || "").match(/Build\s+(\d{1,9})/i);
+  const buildMatch = String(releaseBody || "").match(/(?:Build|versionCode)\s*[:=#-]?\s*(\d{1,9})/i);
   if (buildMatch) {
     const parsed = Number.parseInt(buildMatch[1], 10);
     if (Number.isInteger(parsed) && parsed > 0) return parsed;
   }
   const clean = normalizeVersionName(versionName);
+  if (/^[1-9]\d{0,8}$/.test(clean)) {
+    const numeric = Number.parseInt(clean, 10);
+    if (Number.isInteger(numeric) && numeric > 0) return numeric;
+  }
   const parts = clean.split("-")[0].split(".").map((p) => Number.parseInt(p, 10));
   if (parts.length >= 2 && parts.every((n) => Number.isInteger(n) && n >= 0)) {
     const major = parts[0] || 0;
@@ -150,9 +154,13 @@ export function resolveAndValidateReleasePayload({
     assets.find((a) => typeof a?.name === "string" && a.name.toLowerCase() === "share-flow.apk") ||
     assets.find((a) => typeof a?.name === "string" && a.name.toLowerCase().endsWith(".apk"));
 
+  const normInputVer = normalizeVersionName(versionName);
+  const fallbackTagFromVer = normInputVer
+    ? (/^[1-9]\d*$/.test(normInputVer) ? normInputVer : `v${normInputVer}`)
+    : "";
   const resolvedTag =
     String(releaseTag || releaseJson?.tag_name || manifestJson?.releaseTag || "").trim() ||
-    (versionName ? `v${normalizeVersionName(versionName)}` : "");
+    fallbackTagFromVer;
 
   const resolvedVersionName = normalizeVersionName(
     versionName || manifestJson?.versionName || resolvedTag
@@ -216,8 +224,11 @@ export function resolveAndValidateReleasePayload({
     .slice(0, MAX_RELEASE_NOTES_CHARS)
     .trim();
 
+  const defaultResolvedTag = /^[1-9]\d*$/.test(resolvedVersionName)
+    ? resolvedVersionName
+    : `v${resolvedVersionName}`;
   return {
-    releaseTag: resolvedTag || `v${resolvedVersionName}`,
+    releaseTag: resolvedTag || defaultResolvedTag,
     versionName: resolvedVersionName,
     versionCode: resolvedVersionCode,
     apkUrl: resolvedApkUrl,
@@ -235,7 +246,11 @@ export function buildFcmHttpV1Message(releaseMeta, topic = DEFAULT_FCM_TOPIC) {
   }
 
   const title = "تحديث جديد متوفر | Share Flow";
-  const body = `يتوفر الآن إصدار جديد من Share Flow (v${releaseMeta.versionName}). حدّث تطبيقك للاستفادة من المميزات الجديدة والتحسينات.`;
+  const isUnifiedNumeric = /^[1-9]\d*$/.test(String(releaseMeta.versionName || "").trim());
+  const versionLabel = isUnifiedNumeric
+    ? `الإصدار ${releaseMeta.versionName}`
+    : `v${releaseMeta.versionName}`;
+  const body = `يتوفر الآن إصدار جديد من Share Flow (${versionLabel}). حدّث تطبيقك للاستفادة من المميزات الجديدة والتحسينات.`;
 
   return {
     message: {

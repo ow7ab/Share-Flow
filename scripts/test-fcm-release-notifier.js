@@ -262,3 +262,32 @@ test("GitHub Actions FCM notification workflow enforces least privilege, release
   assert.match(releaseYml, /secrets\.FIREBASE_SERVICE_ACCOUNT_JSON/);
   assert.doesNotMatch(releaseYml, /-----BEGIN PRIVATE KEY-----/);
 });
+
+test("resolves unified numeric release tag 28 without v1 prefix and builds clean Arabic FCM message", async () => {
+  const mod = await loadNotifier();
+
+  const meta = mod.resolveAndValidateReleasePayload({
+    releaseJson: makeSampleGitHubRelease({
+      tag_name: "28",
+      name: "Share Flow 28",
+      body: "- اعتماد رقم الإصدار الرقمي الموحّد 28",
+      assets: [
+        {
+          name: "Share-Flow.apk",
+          size: 29100000,
+          digest: `sha256:${VALID_SHA}`,
+          browser_download_url: "https://github.com/ow7ab/Share-Flow/releases/download/28/Share-Flow.apk",
+        },
+      ],
+    }),
+  });
+
+  assert.equal(meta.releaseTag, "28");
+  assert.equal(meta.versionName, "28");
+  assert.equal(meta.versionCode, 28);
+  const fcm = mod.buildFcmHttpV1Message(meta);
+  assert.match(fcm.message.notification.body, /الإصدار 28/);
+  assert.doesNotMatch(fcm.message.notification.body, /v28/);
+  assert.equal(fcm.message.data.versionName, "28");
+  assert.equal(fcm.message.data.versionCode, "28");
+});

@@ -364,6 +364,21 @@ test("normalizeCustomManifest parses release workflow version.json, release note
     "دعم التحديث التلقائي المباشر عبر version.json"
   ]);
 
+  const unifiedNumeric = portal.normalizeCustomManifest({
+    versionCode: 28,
+    versionName: "28",
+    downloadUrl: `https://github.com/${PUBLIC_REPO}/releases/download/28/Share-Flow.apk`,
+    sha256: "f".repeat(64),
+    fileSizeBytes: 28200000,
+    publishedAt: "2026-11-29T07:00:00Z",
+    releaseTag: "28",
+    releaseNotes: ["اعتماد نظام الترقيم الموحّد 28"]
+  });
+  assert.equal(unifiedNumeric.status, "ready");
+  assert.equal(unifiedNumeric.data.versionLabel, "Version 28");
+  assert.equal(unifiedNumeric.data.buildNumber, 28);
+  assert.equal(unifiedNumeric.data.tagName, "28");
+
   const badZip = portal.normalizeCustomManifest({
     versionCode: 11,
     versionName: "1.0.10",

@@ -49,6 +49,7 @@ import com.example.shareflow.core.designsystem.components.StatusPill
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMonoStyle
 import com.example.shareflow.data.update.CloudUpdateState
+import com.example.shareflow.data.update.GitHubReleasesParser
 import com.example.shareflow.data.update.UpdateDetails
 import kotlin.math.roundToInt
 
@@ -139,7 +140,7 @@ fun UpdateAvailableDialog(
                             horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                         ) {
                             StatusPill(
-                                label = "v${update.versionName}",
+                                label = GitHubReleasesParser.formatVersionToken(update.versionName),
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.testTag("update_dialog_version_name")
@@ -159,8 +160,8 @@ fun UpdateAvailableDialog(
                 Text(
                     text = stringResource(
                         R.string.updates_version_transition_format,
-                        BuildConfig.VERSION_NAME,
-                        update.versionName
+                        GitHubReleasesParser.formatVersionToken(BuildConfig.VERSION_NAME),
+                        GitHubReleasesParser.formatVersionToken(update.versionName)
                     ),
                     style = ShareFlowMonoStyle,
                     color = MaterialTheme.colorScheme.primary,
