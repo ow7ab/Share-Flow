@@ -76,6 +76,7 @@ import com.example.shareflow.domain.model.MigrationCategorySummary
 import com.example.shareflow.core.designsystem.components.ShareFlowSignatureProgressBar
 import com.example.shareflow.domain.model.MigrationRole
 import com.example.shareflow.domain.model.MigrationStep
+import com.example.shareflow.ui.transfer.TransferFlowLottieStage
 
 @Composable
 fun PhoneMigrationScreen(
@@ -617,6 +618,16 @@ fun PhoneMigrationContent(
                                             style = MaterialTheme.typography.titleMedium,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
+                                        if (session != null) {
+                                            TransferFlowLottieStage(
+                                                sessionId = session.sessionId,
+                                                peerName = session.peer.displayName,
+                                                direction = session.direction,
+                                                state = session.state,
+                                                progressFraction = session.progressFraction,
+                                                bytesPerSecond = session.currentSpeedBytesPerSec
+                                            )
+                                        }
                                         ShareFlowSignatureProgressBar(
                                             progress = session?.progressFraction ?: 0f,
                                             modifier = Modifier.fillMaxWidth(),

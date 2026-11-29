@@ -608,10 +608,52 @@ class ShareFlowDesignSystemTest {
         assertEquals(1, settingsItemClicks)
         assertTrue(dialogConfirmed)
 
-        // Switch to Deep Navy Dark Mode
+        // Switch to Deep Charcoal Dark Mode
         themeMode.value = ThemeMode.DARK
         composeTestRule.waitForIdle()
         assertEquals(Color(0xFFFF6D8C), capturedPrimaryDark)
         composeTestRule.onNodeWithTag("sf2_glass_card").assertExists()
+    }
+
+    @Test
+    fun `enforces single solid colors with zero gradient glaze or border gradients in Dark Mode`() {
+        val darkTokens = com.example.shareflow.core.designsystem.theme.DarkSFGlassTokens
+        assertTrue(darkTokens.isDark)
+        assertEquals(Color.Transparent, darkTokens.topGlaze)
+        assertEquals(Color.Transparent, darkTokens.bottomGlaze)
+        assertEquals(Color.Transparent, darkTokens.navGlazeTop)
+        assertEquals(Color.Transparent, darkTokens.navGlazeBottom)
+        assertEquals(darkTokens.borderTop, darkTokens.borderMiddle)
+        assertEquals(darkTokens.borderMiddle, darkTokens.borderBottom)
+        assertEquals(darkTokens.navBorderTop, darkTokens.navBorderBottom)
+        assertEquals(darkTokens.borderMiddle, darkTokens.navBorderTop)
+        assertEquals(Color.Transparent, darkTokens.ambientGlowPrimary)
+        assertEquals(Color.Transparent, darkTokens.ambientGlowSecondary)
+        assertEquals(Color.Transparent, darkTokens.ambientGlowTertiary)
+
+        composeTestRule.setContent {
+            ShareFlowTheme(
+                themeMode = ThemeMode.DARK,
+                appLanguage = AppLanguage.ARABIC
+            ) {
+                Column {
+                    ShareFlowSignatureProgressBar(
+                        progress = 0.55f,
+                        modifier = Modifier.testTag("dark_solid_progress_determinate")
+                    )
+                    ShareFlowSignatureProgressBar(
+                        modifier = Modifier.testTag("dark_solid_progress_indeterminate")
+                    )
+                    ShareFlowSignatureTabIndicator(
+                        modifier = Modifier.testTag("dark_solid_tab_indicator")
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dark_solid_progress_determinate").assertExists()
+        composeTestRule.onNodeWithTag("dark_solid_progress_indeterminate").assertExists()
+        composeTestRule.onNodeWithTag("dark_solid_tab_indicator").assertExists()
     }
 }

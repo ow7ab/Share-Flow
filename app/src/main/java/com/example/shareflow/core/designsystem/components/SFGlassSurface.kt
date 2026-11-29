@@ -81,13 +81,20 @@ fun SFGlassCard(
     val resolvedShadow = shadowElevation ?: if (elevated) elevation.glassCard else 0.dp
 
     val borderStroke = remember(selected, glass) {
-        if (selected) {
-            BorderStroke(
+        when {
+            selected && glass.isDark -> BorderStroke(
+                width = elevation.activeBorderWidth,
+                color = glass.activeBorder
+            )
+            selected -> BorderStroke(
                 width = elevation.activeBorderWidth,
                 brush = ShareFlowBrandGradients.signatureBorder(alpha = 0.85f)
             )
-        } else {
-            BorderStroke(
+            glass.isDark -> BorderStroke(
+                width = elevation.glassBorderWidth,
+                color = glass.borderMiddle
+            )
+            else -> BorderStroke(
                 width = elevation.glassBorderWidth,
                 brush = Brush.verticalGradient(
                     colors = listOf(glass.borderTop, glass.borderMiddle, glass.borderBottom)
@@ -97,13 +104,17 @@ fun SFGlassCard(
     }
 
     val glazeBrush = remember(glass) {
-        Brush.verticalGradient(
-            colors = listOf(
-                glass.topGlaze,
-                Color.Transparent,
-                glass.bottomGlaze
+        if (glass.isDark) {
+            null
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    glass.topGlaze,
+                    Color.Transparent,
+                    glass.bottomGlaze
+                )
             )
-        )
+        }
     }
 
     val interactiveModifier = if (onClick != null) {
@@ -165,7 +176,7 @@ fun SFGlassCard(
             .border(border = borderStroke, shape = shape)
     }
 
-    if (supportsBlur) {
+    if (supportsBlur && !glass.isDark) {
         Box(modifier = modifier.then(interactiveModifier)) {
             Box(
                 modifier = Modifier
@@ -177,11 +188,13 @@ fun SFGlassCard(
                     )
                     .background(resolvedBg)
             )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(brush = glazeBrush)
-            )
+            if (glazeBrush != null) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(brush = glazeBrush)
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -190,13 +203,15 @@ fun SFGlassCard(
             )
         }
     } else {
-        // Fast single-node path for scrolling lists & API 24-30: zero matchParentSize overhead
+        // Fast single-node path for scrolling lists, Dark Mode solid surfaces & API 24-30
         Column(
             modifier = modifier
                 .then(interactiveModifier)
                 .drawBehind {
                     drawRect(color = resolvedBg)
-                    drawRect(brush = glazeBrush)
+                    if (glazeBrush != null) {
+                        drawRect(brush = glazeBrush)
+                    }
                 }
                 .padding(contentPadding),
             content = content

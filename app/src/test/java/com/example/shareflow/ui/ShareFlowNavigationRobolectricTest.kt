@@ -150,7 +150,7 @@ class ShareFlowNavigationRobolectricTest {
         composeTestRule.onNodeWithTag("top_bar_back_button").performClick()
         waitForTag("media_screen_list")
 
-        // 3. Tools tab — Private Vault, Storage Analyzer, Compression, Duplicate Finder, Phone Migration, History
+        // 3. Tools tab — streamlined 6 tools without Ready badges or removed utilities
         composeTestRule.onNodeWithTag("nav_item_tools").performClick()
         waitForTag("tools_screen_list")
         val toolsList = composeTestRule.onNodeWithTag("tools_screen_list")
@@ -158,13 +158,30 @@ class ShareFlowNavigationRobolectricTest {
             "tools_card_private_vault",
             "tools_card_storage_analyzer",
             "tools_card_compression",
-            "tools_card_duplicate_finder",
             "tools_card_phone_migration",
+            "tools_card_recent_files",
             "tools_card_transfer_history"
         ).forEach { toolTag ->
             toolsList.performScrollToNode(hasTestTag(toolTag))
             composeTestRule.onNodeWithTag(toolTag).assertIsDisplayed()
         }
+        listOf(
+            "tools_card_duplicate_finder",
+            "tools_card_large_files",
+            "tools_card_favorites",
+            "tools_card_connection_diagnostics",
+            "tools_card_app_sharing"
+        ).forEach { removedToolTag ->
+            composeTestRule.onNodeWithTag(removedToolTag).assertDoesNotExist()
+        }
+        org.junit.Assert.assertTrue(
+            "Ready badge must not appear on Tools cards",
+            composeTestRule.onAllNodes(
+                androidx.compose.ui.test.hasText("جاهز", substring = false)
+                    .or(androidx.compose.ui.test.hasText("Ready", substring = false)),
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isEmpty()
+        )
 
         // Open Storage Analyzer real screen
         toolsList.performScrollToNode(hasTestTag("tools_card_storage_analyzer"))
@@ -183,25 +200,62 @@ class ShareFlowNavigationRobolectricTest {
         composeTestRule.onNodeWithTag("top_bar_back_button").performClick()
         waitForTag("tools_screen_list")
 
-        // 4. Settings tab — all 7 sections
+        // 4. Settings tab — unified Language/Appearance/Device card, no Local Data Management, App Update inside About above Reset
         composeTestRule.onNodeWithTag("nav_item_settings").performClick()
         waitForTag("settings_list")
         val settingsList = composeTestRule.onNodeWithTag("settings_list")
+        settingsList.performScrollToNode(hasTestTag("settings_card_general_device"))
+        composeTestRule.onNodeWithTag("settings_card_general_device").assertIsDisplayed()
+        val generalCardBounds = composeTestRule.onNodeWithTag("settings_card_general_device").fetchSemanticsNode().boundsInRoot
         listOf(
-            "settings_section_appearance",
             "settings_section_language",
-            "settings_section_device_info",
-            "settings_section_transfer",
-            "settings_section_privacy",
+            "settings_section_appearance",
+            "settings_section_device_info"
+        ).forEach { innerSectionTag ->
+            composeTestRule.onNodeWithTag(innerSectionTag).assertIsDisplayed()
+            val innerBounds = composeTestRule.onNodeWithTag(innerSectionTag).fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertTrue(
+                "$innerSectionTag must be contained inside settings_card_general_device",
+                innerBounds.top >= generalCardBounds.top - 1f && innerBounds.bottom <= generalCardBounds.bottom + 1f
+            )
+        }
+        listOf(
             "settings_section_permissions",
             "settings_section_about"
         ).forEach { sectionTag ->
             settingsList.performScrollToNode(hasTestTag(sectionTag))
             composeTestRule.onNodeWithTag(sectionTag).assertIsDisplayed()
         }
+        composeTestRule.onNodeWithTag("settings_app_update_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_reset_button").assertIsDisplayed()
+        val updateBounds = composeTestRule.onNodeWithTag("settings_app_update_button").fetchSemanticsNode().boundsInRoot
+        val resetBounds = composeTestRule.onNodeWithTag("settings_reset_button").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(
+            "App Update button must appear directly above Reset Settings button",
+            updateBounds.bottom <= resetBounds.top + 1f
+        )
+
+        listOf(
+            "settings_section_local_data",
+            "settings_clear_cache_button",
+            "settings_clear_history_button",
+            "settings_clear_favorites_button",
+            "settings_revoke_trusted_button",
+            "settings_section_transfer",
+            "settings_section_privacy",
+            "settings_section_cloud_update",
+            "settings_accent_cobalt",
+            "settings_dynamic_color_switch",
+            "settings_conn_auto",
+            "settings_visibility_everyone_nearby",
+            "settings_open_official_website_button",
+            "settings_open_updates_center_button"
+        ).forEach { removedTag ->
+            composeTestRule.onNodeWithTag(removedTag).assertDoesNotExist()
+        }
 
         // 5. Return to Home tab (scroll up / allow auto-hide bottom bar to reveal)
-        settingsList.performScrollToNode(hasTestTag("settings_section_appearance"))
+        settingsList.performScrollToNode(hasTestTag("settings_card_general_device"))
         waitForTag("nav_item_home")
         composeTestRule.onNodeWithTag("nav_item_home").performClick()
         waitForTag("home_send_button")

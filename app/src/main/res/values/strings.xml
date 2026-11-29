@@ -372,9 +372,10 @@
     <string name="settings_about_version_unified_format">Version %1$s</string>
     <string name="settings_about_architecture">Native Kotlin • Jetpack Compose Material 3 • Offline-First Room &amp; Keystore</string>
 
+    <string name="settings_about_update_app">App Update</string>
     <string name="settings_reset_action">Reset Settings to Defaults</string>
     <string name="settings_reset_dialog_title">Reset all settings?</string>
-    <string name="settings_reset_dialog_body">This restores device name, theme, accent color, language, network port, and security preferences to their default values.</string>
+    <string name="settings_reset_dialog_body">This restores device name, theme, language, and vault security preferences to their default values.</string>
     <string name="settings_reset_done">Settings restored to defaults</string>
 
     <!-- Common Dialogs -->
@@ -487,6 +488,18 @@
     <string name="transfer_connect_first_hint">Connect to a nearby device below to start sending.</string>
     <string name="transfer_cancel_confirm_title">Cancel transfer?</string>
     <string name="transfer_cancel_confirm_body">Incomplete files in this session will be stopped and temporary staging files will be cleaned up.</string>
+    <string name="transfer_visualizer_this_device">This Device</string>
+    <string name="transfer_visualizer_speed_idle">Syncing</string>
+    <string name="transfer_visualizer_speed_steady">Steady Flow</string>
+    <string name="transfer_visualizer_speed_fast">Fast Stream</string>
+    <string name="transfer_visualizer_speed_turbo">Turbo Link</string>
+    <string name="transfer_visualizer_speed_verifying">Verifying</string>
+    <string name="transfer_visualizer_speed_paused">Paused</string>
+    <string name="transfer_visualizer_speed_completed">Verified</string>
+    <string name="transfer_visualizer_speed_error">Stopped</string>
+    <string name="transfer_visualizer_cd_sending">Sending data to %1$s at %2$s, %3$s complete</string>
+    <string name="transfer_visualizer_cd_receiving">Receiving data from %1$s at %2$s, %3$s complete</string>
+    <string name="transfer_visualizer_cd_completed">Transfer with %1$s completed and verified</string>
 
     <!-- Application Sharing UI -->
     <string name="apps_screen_title">Application Sharing</string>

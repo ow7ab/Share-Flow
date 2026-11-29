@@ -91,9 +91,11 @@ fun SFPrimaryButton(
     val contentColor = if (isInteractive) Color.White else semantic.onDisabled
     val activeGradient = remember { ShareFlowBrandGradients.primaryButtonGradient() }
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
-    val borderStroke = remember(isInteractive, outlineVariant) {
-        if (isInteractive) {
-            BorderStroke(
+    val borderStroke = remember(isInteractive, outlineVariant, glass.isDark) {
+        when {
+            !isInteractive -> BorderStroke(1.dp, outlineVariant)
+            glass.isDark -> BorderStroke(1.dp, ShareFlowMarpleColors.Ruby)
+            else -> BorderStroke(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
                     colors = listOf(
@@ -102,8 +104,6 @@ fun SFPrimaryButton(
                     )
                 )
             )
-        } else {
-            BorderStroke(1.dp, outlineVariant)
         }
     }
     val useShadow = isInteractive && performanceProfile.allowPressScaleMicroAnimations
@@ -129,10 +129,10 @@ fun SFPrimaryButton(
             )
             .clip(shape)
             .then(
-                if (isInteractive) {
-                    Modifier.background(brush = activeGradient)
-                } else {
-                    Modifier.background(color = semantic.disabled)
+                when {
+                    !isInteractive -> Modifier.background(color = semantic.disabled)
+                    glass.isDark -> Modifier.background(color = ShareFlowMarpleColors.Ruby)
+                    else -> Modifier.background(brush = activeGradient)
                 }
             )
             .border(border = borderStroke, shape = shape)
@@ -242,11 +242,14 @@ fun SFSecondaryButton(
         semantic.disabled,
         colorScheme.error,
         colorScheme.secondary,
-        glass.borderTop
+        glass.isDark,
+        glass.borderTop,
+        glass.borderMiddle
     ) {
         when {
             !enabled -> BorderStroke(1.dp, semantic.disabled)
             isDestructive -> BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.52f))
+            outlined && glass.isDark -> BorderStroke(1.dp, glass.borderMiddle)
             outlined -> BorderStroke(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
@@ -343,8 +346,15 @@ fun SFIconButton(
         Modifier
     }
     val resolvedContainer = containerColor ?: glass.cardBackground
-    val borderBrush = remember(glass.borderTop, glass.borderBottom) {
-        Brush.verticalGradient(listOf(glass.borderTop, glass.borderBottom))
+    val iconBorderStroke = remember(glass.isDark, glass.borderTop, glass.borderMiddle, glass.borderBottom) {
+        if (glass.isDark) {
+            BorderStroke(width = 1.dp, color = glass.borderMiddle)
+        } else {
+            BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(listOf(glass.borderTop, glass.borderBottom))
+            )
+        }
     }
 
     Box(
@@ -371,8 +381,7 @@ fun SFIconButton(
                 .clip(shape)
                 .background(resolvedContainer)
                 .border(
-                    width = 1.dp,
-                    brush = borderBrush,
+                    border = iconBorderStroke,
                     shape = shape
                 )
         ) {

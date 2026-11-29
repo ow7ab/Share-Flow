@@ -28,9 +28,11 @@ fun SFBackground(
 ) {
     val backgroundColor = MaterialTheme.colorScheme.background
     val glass = ShareFlowDesign.glass
-    val hasAmbientGlow = glass.ambientGlowPrimary.alpha > 0f ||
-        glass.ambientGlowSecondary.alpha > 0f ||
-        glass.ambientGlowTertiary.alpha > 0f
+    val hasAmbientGlow = !glass.isDark && (
+        glass.ambientGlowPrimary.alpha > 0f ||
+            glass.ambientGlowSecondary.alpha > 0f ||
+            glass.ambientGlowTertiary.alpha > 0f
+        )
 
     Box(
         modifier = modifier

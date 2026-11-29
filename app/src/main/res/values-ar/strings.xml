@@ -372,9 +372,10 @@
     <string name="settings_about_version_unified_format">الإصدار %1$s</string>
     <string name="settings_about_architecture">Kotlin أصلي • Jetpack Compose Material 3 • Room و Keystore دون إنترنت</string>
 
+    <string name="settings_about_update_app">تحديث التطبيق</string>
     <string name="settings_reset_action">إعادة تعيين الإعدادات الافتراضية</string>
     <string name="settings_reset_dialog_title">إعادة تعيين جميع الإعدادات؟</string>
-    <string name="settings_reset_dialog_body">سيؤدي ذلك إلى استعادة اسم الجهاز والمظهر ولون التمييز واللغة ومنفذ الشبكة وإعدادات الأمان إلى قيمها الافتراضية.</string>
+    <string name="settings_reset_dialog_body">سيؤدي ذلك إلى استعادة اسم الجهاز والمظهر واللغة وإعدادات أمان الخزنة إلى قيمها الافتراضية.</string>
     <string name="settings_reset_done">تمت استعادة الإعدادات الافتراضية</string>
 
     <!-- مربعات الحوار المشتركة -->
@@ -487,6 +488,18 @@
     <string name="transfer_connect_first_hint">اتصل بجهاز قريب أدناه لبدء إرسال الملفات.</string>
     <string name="transfer_cancel_confirm_title">إلغاء عملية النقل؟</string>
     <string name="transfer_cancel_confirm_body">سيتم إيقاف الملفات غير المكتملة في هذه الجلسة وحذف الملفات المؤقتة بأمان.</string>
+    <string name="transfer_visualizer_this_device">هذا الجهاز</string>
+    <string name="transfer_visualizer_speed_idle">جاري المزامنة</string>
+    <string name="transfer_visualizer_speed_steady">تدفق مستقر</string>
+    <string name="transfer_visualizer_speed_fast">تدفق سريع</string>
+    <string name="transfer_visualizer_speed_turbo">نقل فائق</string>
+    <string name="transfer_visualizer_speed_verifying">جاري التحقق</string>
+    <string name="transfer_visualizer_speed_paused">متوقف مؤقتاً</string>
+    <string name="transfer_visualizer_speed_completed">مكتمل وموثّق</string>
+    <string name="transfer_visualizer_speed_error">متوقف</string>
+    <string name="transfer_visualizer_cd_sending">إرسال البيانات إلى %1$s بسرعة %2$s، اكتمل %3$s</string>
+    <string name="transfer_visualizer_cd_receiving">استلام البيانات من %1$s بسرعة %2$s، اكتمل %3$s</string>
+    <string name="transfer_visualizer_cd_completed">اكتمل النقل مع %1$s وتم التحقق منه بنجاح</string>
 
     <!-- Application Sharing UI -->
     <string name="apps_screen_title">مشاركة التطبيقات</string>

@@ -13,6 +13,7 @@ import com.example.shareflow.core.common.DispatcherProvider
 import com.example.shareflow.core.designsystem.theme.ShareFlowTheme
 import com.example.shareflow.data.repository.SettingsRepositoryImpl
 import com.example.shareflow.domain.model.AppLanguage
+import com.example.shareflow.domain.model.AppSettings
 import com.example.shareflow.domain.model.DiscoveryVisibility
 import com.example.shareflow.domain.model.FileOverwritePolicy
 import com.example.shareflow.domain.model.HistoryRetentionPolicy
@@ -66,7 +67,7 @@ class MigrationUtilitiesAndSettingsTest {
     }
 
     @Test
-    fun `extended settings persist properly and auto-accept remains disabled by default`(): Unit = runBlocking<Unit> {
+    fun `standardized transfer settings remain locked with permanent history retention while device and privacy settings persist`(): Unit = runBlocking<Unit> {
         val context: Context = ApplicationProvider.getApplicationContext()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val dsFile = File(context.filesDir, "settings_ext_${System.nanoTime()}.preferences_pb")
@@ -75,29 +76,44 @@ class MigrationUtilitiesAndSettingsTest {
 
         try {
             val defaults = repo.settings.first()
-            assertFalse("Auto-accept MUST be disabled by default", defaults.autoAcceptTrustedDevices)
-            assertEquals(2, defaults.maxConcurrentTransfers)
+            assertEquals(AppSettings.DEFAULT_TRANSFER_PORT, defaults.transferPort)
+            assertEquals(4, defaults.maxConcurrentTransfers)
             assertEquals(FileOverwritePolicy.KEEP_BOTH_RENAME, defaults.fileOverwritePolicy)
+            assertTrue(defaults.preferWifiDirect)
+            assertTrue(defaults.verifySha256AfterTransfer)
+            assertTrue(defaults.autoAcceptTrustedDevices)
+            assertTrue(defaults.transferNotificationsEnabled)
+            assertEquals(HistoryRetentionPolicy.KEEP_FOREVER, defaults.historyRetentionPolicy)
+            assertEquals(null, defaults.defaultSaveDirectoryUri)
 
-            assertTrue(repo.updateMaxConcurrentTransfers(4) is AppResult.Success)
+            // Even if legacy/stale transfer keys are written to DataStore, standardized settings stay enforced
+            assertTrue(repo.updateMaxConcurrentTransfers(1) is AppResult.Success)
             assertTrue(repo.updateMaxConcurrentTransfers(9) is AppResult.Failure)
             assertTrue(repo.updateFileOverwritePolicy(FileOverwritePolicy.SKIP_EXISTING) is AppResult.Success)
             assertTrue(repo.updateTransferNotificationsEnabled(false) is AppResult.Success)
-            assertTrue(repo.updateHistoryRetentionPolicy(HistoryRetentionPolicy.DAYS_90) is AppResult.Success)
+            assertTrue(repo.updateHistoryRetentionPolicy(HistoryRetentionPolicy.DAYS_7) is AppResult.Success)
+            assertTrue(repo.updateDefaultSaveDirectoryUri("content://tree/downloads") is AppResult.Success)
+
+            // Vault privacy preferences remain user-configurable (managed inside Vault Settings)
             assertTrue(repo.updateDiscoveryVisibility(DiscoveryVisibility.TRUSTED_ONLY) is AppResult.Success)
             assertTrue(repo.updatePreferredConnectionMode(PreferredConnectionMode.WIFI_DIRECT) is AppResult.Success)
             assertTrue(repo.updateBiometricUnlockPreferred(false) is AppResult.Success)
-            assertTrue(repo.updateDefaultSaveDirectoryUri("content://tree/downloads") is AppResult.Success)
+            assertTrue(repo.updateRequireVaultAuthentication(false) is AppResult.Success)
 
             val updated = repo.settings.first()
+            assertEquals(AppSettings.DEFAULT_TRANSFER_PORT, updated.transferPort)
             assertEquals(4, updated.maxConcurrentTransfers)
-            assertEquals(FileOverwritePolicy.SKIP_EXISTING, updated.fileOverwritePolicy)
-            assertFalse(updated.transferNotificationsEnabled)
-            assertEquals(HistoryRetentionPolicy.DAYS_90, updated.historyRetentionPolicy)
-            assertEquals(DiscoveryVisibility.TRUSTED_ONLY, updated.discoveryVisibility)
-            assertEquals(PreferredConnectionMode.WIFI_DIRECT, updated.preferredConnectionMode)
+            assertEquals(FileOverwritePolicy.KEEP_BOTH_RENAME, updated.fileOverwritePolicy)
+            assertTrue(updated.preferWifiDirect)
+            assertTrue(updated.verifySha256AfterTransfer)
+            assertTrue(updated.autoAcceptTrustedDevices)
+            assertTrue(updated.transferNotificationsEnabled)
+            assertEquals(HistoryRetentionPolicy.KEEP_FOREVER, updated.historyRetentionPolicy)
+            assertEquals(null, updated.defaultSaveDirectoryUri)
+            assertEquals(DiscoveryVisibility.EVERYONE_NEARBY, updated.discoveryVisibility)
+            assertEquals(PreferredConnectionMode.AUTO, updated.preferredConnectionMode)
             assertFalse(updated.biometricUnlockPreferred)
-            assertEquals("content://tree/downloads", updated.defaultSaveDirectoryUri)
+            assertFalse(updated.requireVaultAuthentication)
         } finally {
             scope.cancel()
             dsFile.delete()

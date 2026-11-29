@@ -39,6 +39,7 @@ import com.example.shareflow.core.designsystem.theme.ShareFlowBrandGradients
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMonoStyle
 import com.example.shareflow.domain.model.TransferDirection
+import com.example.shareflow.ui.transfer.CompactTransferLottieStrip
 
 /**
  * Determinate brand-gradient progress bar delegating to Share Flow 2.0 [SFProgressIndicator].
@@ -78,12 +79,19 @@ fun ShareFlowSignatureTabIndicator(
     modifier: Modifier = Modifier,
     height: Dp = 3.dp
 ) {
+    val isDark = ShareFlowDesign.glass.isDark
     Box(
         modifier = modifier
             .height(height)
             .padding(horizontal = 16.dp)
             .clip(CircleShape)
-            .background(ShareFlowBrandGradients.signatureHorizontal())
+            .then(
+                if (isDark) {
+                    Modifier.background(MaterialTheme.colorScheme.primary)
+                } else {
+                    Modifier.background(ShareFlowBrandGradients.signatureHorizontal())
+                }
+            )
     )
 }
 
@@ -291,6 +299,13 @@ fun TransferProgressCard(
                     }
                 }
             }
+
+            CompactTransferLottieStrip(
+                direction = direction,
+                progressFraction = fraction,
+                bytesPerSecond = bytesPerSecond,
+                isActive = fraction < 1f
+            )
 
             SFProgressIndicator(
                 progress = fraction,

@@ -90,12 +90,16 @@ fun SFDialog(
                 .clip(shapes.dialog)
                 .background(glass.overlayBackground)
                 .border(
-                    border = BorderStroke(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(glass.borderTop, glass.borderMiddle, glass.borderBottom)
+                    border = if (glass.isDark) {
+                        BorderStroke(width = 1.dp, color = glass.borderMiddle)
+                    } else {
+                        BorderStroke(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(glass.borderTop, glass.borderMiddle, glass.borderBottom)
+                            )
                         )
-                    ),
+                    },
                     shape = shapes.dialog
                 )
         ) {
@@ -278,15 +282,19 @@ fun SFSnackbarSurface(
         color = glass.snackbarBackground,
         contentColor = glass.snackbarContent,
         shadowElevation = 10.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.horizontalGradient(
-                colors = listOf(
-                    glass.borderTop.copy(alpha = 0.40f),
-                    glass.borderBottom.copy(alpha = 0.20f)
+        border = if (glass.isDark) {
+            BorderStroke(width = 1.dp, color = glass.borderMiddle)
+        } else {
+            BorderStroke(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        glass.borderTop.copy(alpha = 0.40f),
+                        glass.borderBottom.copy(alpha = 0.20f)
+                    )
                 )
             )
-        )
+        }
     ) {
         Row(
             modifier = Modifier
@@ -299,7 +307,13 @@ fun SFSnackbarSurface(
                 modifier = Modifier
                     .size(width = 4.dp, height = 22.dp)
                     .clip(CircleShape)
-                    .background(ShareFlowBrandGradients.primaryButtonGradient())
+                    .then(
+                        if (glass.isDark) {
+                            Modifier.background(MaterialTheme.colorScheme.primary)
+                        } else {
+                            Modifier.background(ShareFlowBrandGradients.primaryButtonGradient())
+                        }
+                    )
             )
             Text(
                 text = message,

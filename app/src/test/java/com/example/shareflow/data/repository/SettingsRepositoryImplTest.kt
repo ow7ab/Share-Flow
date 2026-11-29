@@ -42,6 +42,11 @@ class SettingsRepositoryImplTest {
         val initial = repository.settings.first()
         assertEquals(AppSettings.DEFAULT_DEVICE_NAME, initial.deviceName)
         assertEquals(AppSettings.DEFAULT_TRANSFER_PORT, initial.transferPort)
+        assertEquals(4, initial.maxConcurrentTransfers)
+        assertEquals(
+            com.example.shareflow.domain.model.HistoryRetentionPolicy.KEEP_FOREVER,
+            initial.historyRetentionPolicy
+        )
         assertTrue(initial.autoCheckUpdatesOnLaunch)
 
         // Valid updates
@@ -55,9 +60,12 @@ class SettingsRepositoryImplTest {
         val updated = repository.settings.first()
         assertEquals("Galaxy Studio", updated.deviceName)
         assertEquals(ThemeMode.DARK, updated.themeMode)
-        assertEquals(AccentColor.EMERALD, updated.accentColor)
+        // Accent color and dynamic color are removed; unified brand palette remains enforced
+        assertEquals(AccentColor.COBALT, updated.accentColor)
+        assertEquals(false, updated.useDynamicColor)
         assertEquals(AppLanguage.ARABIC, updated.appLanguage)
-        assertEquals(50001, updated.transferPort)
+        // Standardized transfer port remains locked at 48721
+        assertEquals(AppSettings.DEFAULT_TRANSFER_PORT, updated.transferPort)
         assertEquals(false, updated.autoCheckUpdatesOnLaunch)
 
         // Invalid updates rejected

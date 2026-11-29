@@ -48,6 +48,7 @@ zxingCore = "3.5.3"
 biometric = "1.1.0"
 fragmentKtx = "1.8.6"
 mlkitBarcodeScanning = "17.3.0"
+lottieCompose = "6.6.6"
 
 
 [libraries]
@@ -114,6 +115,7 @@ androidx-paging-runtime = { group = "androidx.paging", name = "paging-runtime", 
 androidx-paging-compose = { group = "androidx.paging", name = "paging-compose", version.ref = "paging" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
 mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcodeScanning" }
+lottie-compose = { group = "com.airbnb.android", name = "lottie-compose", version.ref = "lottieCompose" }
 
 
 [plugins]

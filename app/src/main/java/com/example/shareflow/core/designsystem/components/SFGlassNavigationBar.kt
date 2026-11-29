@@ -125,54 +125,52 @@ fun SFGlassNavigationBar(
         ShareFlowMarpleColors.LightTextSecondary
     }
 
-    val specularBorderBrush = remember(glass) {
-        Brush.verticalGradient(
-            colors = listOf(
-                glass.navBorderTop,
-                glass.borderMiddle,
-                glass.navBorderBottom
+    val navBorderStroke = remember(glass, isDark) {
+        if (isDark) {
+            androidx.compose.foundation.BorderStroke(
+                width = 0.85.dp,
+                color = glass.borderMiddle
             )
-        )
+        } else {
+            androidx.compose.foundation.BorderStroke(
+                width = 0.85.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        glass.navBorderTop,
+                        glass.borderMiddle,
+                        glass.navBorderBottom
+                    )
+                )
+            )
+        }
     }
 
-    // Frosted translucent glass overlay ensuring underlying scrolled content never bleeds sharply
+    // Frosted translucent glass overlay in Light Mode; clean single solid surface in Dark Mode
     val frostedTintAlpha = when {
-        isDark && supportsRealBlur -> 0.88f
-        isDark -> 0.94f
+        isDark -> 1f
         supportsRealBlur -> 0.88f
         else -> 0.95f
     }
 
     val glazeBrush = remember(glass, supportsRealBlur, isDark) {
-        Brush.verticalGradient(
-            colors = if (isDark) {
-                listOf(
-                    glass.navGlazeTop,
-                    glass.navBase.copy(alpha = if (supportsRealBlur) 0.54f else 0.72f),
-                    glass.navGlazeBottom
-                )
-            } else {
-                listOf(
+        if (isDark) {
+            null
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
                     glass.navGlazeTop,
                     glass.navBase.copy(alpha = if (supportsRealBlur) 0.62f else 0.76f),
                     glass.navGlazeBottom
                 )
-            }
-        )
+            )
+        }
     }
 
     val bloomColors = remember(isDark) {
-        if (isDark) {
-            listOf(
-                ShareFlowMarpleColors.Ruby.copy(alpha = 0.14f),
-                Color.Transparent
-            )
-        } else {
-            listOf(
-                ShareFlowMarpleColors.Ruby.copy(alpha = 0.08f),
-                Color.Transparent
-            )
-        }
+        listOf(
+            ShareFlowMarpleColors.Ruby.copy(alpha = 0.08f),
+            Color.Transparent
+        )
     }
 
     Box(
@@ -195,57 +193,66 @@ fun SFGlassNavigationBar(
                 )
                 .clip(shapes.navCapsule)
                 .border(
-                    width = 0.85.dp,
-                    brush = specularBorderBrush,
+                    border = navBorderStroke,
                     shape = shapes.navCapsule
                 )
                 .testTag("shareflow_navigation_bar")
         ) {
-            // Layer 1: Dense frosted backdrop with selective Gaussian RenderEffect blur on BALANCED/HIGH API 31+
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .then(
-                        if (supportsRealBlur) {
-                            Modifier.blur(
-                                radiusX = ShareFlowDesign.elevation.blurRadiusNav,
-                                radiusY = ShareFlowDesign.elevation.blurRadiusNav,
-                                edgeTreatment = BlurredEdgeTreatment.Rectangle
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .drawWithCache {
-                        val backdropTint = glass.navBase.copy(alpha = frostedTintAlpha)
-                        val bloomRadius = (size.height * 1.25f).coerceAtLeast(1f)
-                        val centerY = size.height * 0.50f
-                        // Cached once per size/theme — zero Brush allocations per 120Hz animation frame
-                        val cachedBloomBrush = Brush.radialGradient(
-                            colors = bloomColors,
-                            center = Offset(0f, centerY),
-                            radius = bloomRadius
-                        )
-                        onDrawBehind {
-                            drawRect(color = backdropTint)
-                            val bloomCenterX = (0.10f + 0.80f * animatedBloomFractionState.value) * size.width
-                            withTransform({ translate(left = bloomCenterX) }) {
-                                drawCircle(
-                                    brush = cachedBloomBrush,
-                                    center = Offset(0f, centerY),
-                                    radius = bloomRadius
+            // Layer 1: Solid dark surface in Dark Mode; frosted blur backdrop + bloom in Light Mode
+            if (isDark) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(glass.navBase)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .then(
+                            if (supportsRealBlur) {
+                                Modifier.blur(
+                                    radiusX = ShareFlowDesign.elevation.blurRadiusNav,
+                                    radiusY = ShareFlowDesign.elevation.blurRadiusNav,
+                                    edgeTreatment = BlurredEdgeTreatment.Rectangle
                                 )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .drawWithCache {
+                            val backdropTint = glass.navBase.copy(alpha = frostedTintAlpha)
+                            val bloomRadius = (size.height * 1.25f).coerceAtLeast(1f)
+                            val centerY = size.height * 0.50f
+                            // Cached once per size/theme — zero Brush allocations per 120Hz animation frame
+                            val cachedBloomBrush = Brush.radialGradient(
+                                colors = bloomColors,
+                                center = Offset(0f, centerY),
+                                radius = bloomRadius
+                            )
+                            onDrawBehind {
+                                drawRect(color = backdropTint)
+                                val bloomCenterX = (0.10f + 0.80f * animatedBloomFractionState.value) * size.width
+                                withTransform({ translate(left = bloomCenterX) }) {
+                                    drawCircle(
+                                        brush = cachedBloomBrush,
+                                        center = Offset(0f, centerY),
+                                        radius = bloomRadius
+                                    )
+                                }
                             }
                         }
-                    }
-            )
+                )
 
-            // Layer 2: Unblurred frosted top sheen & opaque-frosted depth seal
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(brush = glazeBrush)
-            )
+                // Layer 2: Unblurred frosted top sheen & opaque-frosted depth seal (Light Mode only)
+                if (glazeBrush != null) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(brush = glazeBrush)
+                    )
+                }
+            }
 
             // Layer 3: Crisp high-contrast navigation items
             Row(
@@ -347,7 +354,13 @@ fun SFGlassNavigationBar(
                                         .width(indicatorWidth)
                                         .height(2.5.dp)
                                         .clip(CircleShape)
-                                        .background(ShareFlowBrandGradients.primaryButtonGradient())
+                                        .then(
+                                            if (isDark) {
+                                                Modifier.background(activeContentColor)
+                                            } else {
+                                                Modifier.background(ShareFlowBrandGradients.primaryButtonGradient())
+                                            }
+                                        )
                                 )
                             }
                         }

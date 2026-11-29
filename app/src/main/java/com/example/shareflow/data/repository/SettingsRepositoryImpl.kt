@@ -78,56 +78,29 @@ class SettingsRepositoryImpl(
                 ?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
                 ?: ThemeMode.SYSTEM
 
-            val storedAccent = prefs[SettingsPreferenceKeys.ACCENT_COLOR]
-                ?.let { raw -> runCatching { AccentColor.valueOf(raw) }.getOrNull() }
-                ?: AccentColor.COBALT
-
             val storedLanguage = prefs[SettingsPreferenceKeys.APP_LANGUAGE]
                 ?.let { raw -> runCatching { AppLanguage.valueOf(raw) }.getOrNull() }
                 ?: AppLanguage.SYSTEM
 
-            val storedPort = prefs[SettingsPreferenceKeys.TRANSFER_PORT]
-                ?.takeIf { SettingsValidator.isValidTransferPort(it) }
-                ?: AppSettings.DEFAULT_TRANSFER_PORT
-
-            val storedConcurrent = prefs[SettingsPreferenceKeys.MAX_CONCURRENT_TRANSFERS]
-                ?.takeIf { SettingsValidator.isValidConcurrentTransfers(it) }
-                ?: AppSettings.DEFAULT_CONCURRENT_TRANSFERS
-
-            val storedOverwrite = prefs[SettingsPreferenceKeys.FILE_OVERWRITE_POLICY]
-                ?.let { raw -> runCatching { FileOverwritePolicy.valueOf(raw) }.getOrNull() }
-                ?: FileOverwritePolicy.KEEP_BOTH_RENAME
-
-            val storedRetention = prefs[SettingsPreferenceKeys.HISTORY_RETENTION_POLICY]
-                ?.let { raw -> runCatching { HistoryRetentionPolicy.valueOf(raw) }.getOrNull() }
-                ?: HistoryRetentionPolicy.DAYS_30
-
-            val storedVisibility = prefs[SettingsPreferenceKeys.DISCOVERY_VISIBILITY]
-                ?.let { raw -> runCatching { DiscoveryVisibility.valueOf(raw) }.getOrNull() }
-                ?: DiscoveryVisibility.EVERYONE_NEARBY
-
-            val storedConnectionMode = prefs[SettingsPreferenceKeys.PREFERRED_CONNECTION_MODE]
-                ?.let { raw -> runCatching { PreferredConnectionMode.valueOf(raw) }.getOrNull() }
-                ?: PreferredConnectionMode.AUTO
-
             AppSettings(
                 deviceName = storedName,
                 themeMode = storedTheme,
-                useDynamicColor = prefs[SettingsPreferenceKeys.USE_DYNAMIC_COLOR] ?: false,
-                accentColor = storedAccent,
+                useDynamicColor = false,
+                accentColor = AccentColor.COBALT,
                 appLanguage = storedLanguage,
-                defaultSaveDirectoryUri = prefs[SettingsPreferenceKeys.DEFAULT_SAVE_DIRECTORY_URI],
-                transferPort = storedPort,
-                preferWifiDirect = prefs[SettingsPreferenceKeys.PREFER_WIFI_DIRECT] ?: true,
-                verifySha256AfterTransfer = prefs[SettingsPreferenceKeys.VERIFY_SHA256] ?: true,
-                autoAcceptTrustedDevices = prefs[SettingsPreferenceKeys.AUTO_ACCEPT_TRUSTED] ?: false,
+                // Standardized permanent transfer & discovery preferences
+                defaultSaveDirectoryUri = null,
+                transferPort = AppSettings.DEFAULT_TRANSFER_PORT,
+                preferWifiDirect = true,
+                verifySha256AfterTransfer = true,
+                autoAcceptTrustedDevices = true,
                 requireVaultAuthentication = prefs[SettingsPreferenceKeys.REQUIRE_VAULT_AUTH] ?: true,
-                maxConcurrentTransfers = storedConcurrent,
-                fileOverwritePolicy = storedOverwrite,
-                transferNotificationsEnabled = prefs[SettingsPreferenceKeys.TRANSFER_NOTIFICATIONS_ENABLED] ?: true,
-                historyRetentionPolicy = storedRetention,
-                discoveryVisibility = storedVisibility,
-                preferredConnectionMode = storedConnectionMode,
+                maxConcurrentTransfers = AppSettings.DEFAULT_CONCURRENT_TRANSFERS,
+                fileOverwritePolicy = FileOverwritePolicy.KEEP_BOTH_RENAME,
+                transferNotificationsEnabled = true,
+                historyRetentionPolicy = HistoryRetentionPolicy.KEEP_FOREVER,
+                discoveryVisibility = DiscoveryVisibility.EVERYONE_NEARBY,
+                preferredConnectionMode = PreferredConnectionMode.AUTO,
                 biometricUnlockPreferred = prefs[SettingsPreferenceKeys.BIOMETRIC_UNLOCK_PREFERRED] ?: true,
                 cloudUpdateManifestUrl = prefs[SettingsPreferenceKeys.CLOUD_UPDATE_MANIFEST_URL]
                     ?.takeIf { SettingsValidator.isValidOptionalHttpsUpdateUrl(it) }

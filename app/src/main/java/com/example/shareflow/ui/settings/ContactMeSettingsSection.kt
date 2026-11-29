@@ -20,10 +20,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -42,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -51,10 +49,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.shareflow.core.designsystem.components.SFGlassCard
@@ -63,8 +57,7 @@ import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors
 import com.example.shareflow.core.designsystem.theme.findActivity
 
-private val ContactTileShape = RoundedCornerShape(18.dp)
-private val ContactIconBadgeShape = RoundedCornerShape(14.dp)
+private val ContactIconButtonShape = RoundedCornerShape(14.dp)
 private val ContactAccentStripShape = RoundedCornerShape(percent = 50)
 
 /**
@@ -261,13 +254,19 @@ fun ContactMeSettingsSection(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(spacing.sm)
         ) {
-            // Subtle official 4-color ShareFlow Marple accent strip
+            // Subtle accent strip: 4-color brand gradient in Light Mode, single solid color in Dark Mode
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.28f)
                     .height(3.dp)
                     .clip(ContactAccentStripShape)
-                    .background(signatureBrush)
+                    .then(
+                        if (semantic.isDark) {
+                            Modifier.background(MaterialTheme.colorScheme.primary)
+                        } else {
+                            Modifier.background(signatureBrush)
+                        }
+                    )
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -285,10 +284,16 @@ fun ContactMeSettingsSection(
                 )
             }
 
-            // Single-pass adaptive 4-column / 2x2 grid Layout (zero BoxWithConstraints subcomposition during scroll)
-            AdaptiveContactChannelsLayout(modifier = Modifier.fillMaxWidth()) {
+            // Single compact horizontal row of 4 accessible social icon buttons
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_contact_icons_row"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 ContactChannel.entries.forEach { channel ->
-                    ContactChannelTile(
+                    CompactContactChannelIconButton(
                         channel = channel,
                         isDark = semantic.isDark,
                         onClick = remember(handleChannelTap, channel) { { handleChannelTap(channel) } }
@@ -300,60 +305,12 @@ fun ContactMeSettingsSection(
 }
 
 @Composable
-private fun AdaptiveContactChannelsLayout(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Layout(
-        content = content,
-        modifier = modifier
-    ) { measurables, constraints ->
-        val spacingPx = 10.dp.roundToPx()
-        val maxWidthPx = constraints.maxWidth
-        val columns = if (maxWidthPx >= 420.dp.roundToPx()) 4 else 2
-        val tileWidthPx = ((maxWidthPx - spacingPx * (columns - 1)).coerceAtLeast(0)) / columns
-        val childConstraints = Constraints(
-            minWidth = tileWidthPx,
-            maxWidth = tileWidthPx,
-            minHeight = 0,
-            maxHeight = constraints.maxHeight
-        )
-        val placeables = measurables.map { it.measure(childConstraints) }
-        val rowCount = (placeables.size + columns - 1) / columns
-        val rowHeights = IntArray(rowCount) { row ->
-            val start = row * columns
-            val end = minOf(start + columns, placeables.size)
-            var maxH = 0
-            for (i in start until end) {
-                if (placeables[i].height > maxH) maxH = placeables[i].height
-            }
-            maxH
-        }
-        val totalHeight = rowHeights.sum() + spacingPx * (rowCount - 1).coerceAtLeast(0)
-
-        layout(maxWidthPx, totalHeight) {
-            var y = 0
-            for (row in 0 until rowCount) {
-                val start = row * columns
-                val end = minOf(start + columns, placeables.size)
-                for (col in 0 until (end - start)) {
-                    val x = col * (tileWidthPx + spacingPx)
-                    placeables[start + col].placeRelative(x = x, y = y)
-                }
-                y += rowHeights[row] + spacingPx
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContactChannelTile(
+private fun CompactContactChannelIconButton(
     channel: ContactChannel,
     isDark: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val label = stringResource(channel.labelRes)
     val contentDesc = stringResource(channel.contentDescriptionRes)
     val reducedMotion = ShareFlowDesign.reducedMotion
     val performanceProfile = ShareFlowDesign.performanceProfile
@@ -367,12 +324,12 @@ private fun ContactChannelTile(
     }
     val scaleModifier = if (enablePressScale) {
         val pressScaleState = animateFloatAsState(
-            targetValue = if (isPressed) 0.96f else 1f,
+            targetValue = if (isPressed) 0.92f else 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMedium
             ),
-            label = "contact_tile_scale_${channel.name}"
+            label = "contact_icon_scale_${channel.name}"
         )
         Modifier.graphicsLayer {
             val scale = pressScaleState.value
@@ -388,9 +345,8 @@ private fun ContactChannelTile(
     }
 
     val colorScheme = MaterialTheme.colorScheme
-    val tileBackground = if (isDark) colorScheme.surfaceContainer else colorScheme.surface
-    val tileBorderColor = if (isPressed) {
-        accentBorderColor.copy(alpha = 0.72f)
+    val borderColor = if (isPressed) {
+        accentBorderColor.copy(alpha = 0.80f)
     } else {
         colorScheme.outlineVariant
     }
@@ -399,11 +355,11 @@ private fun ContactChannelTile(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .then(scaleModifier)
-            .heightIn(min = 92.dp)
+            .size(48.dp)
             .minimumInteractiveComponentSize()
-            .clip(ContactTileShape)
-            .background(tileBackground)
-            .border(BorderStroke(1.dp, tileBorderColor), ContactTileShape)
+            .clip(ContactIconButtonShape)
+            .background(badgeBackground)
+            .border(BorderStroke(1.dp, borderColor), ContactIconButtonShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = accentBorderColor),
@@ -416,37 +372,12 @@ private fun ContactChannelTile(
             }
             .testTag(channel.testTag)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(ContactIconBadgeShape)
-                    .background(badgeBackground)
-            ) {
-                Icon(
-                    painter = painterResource(id = channel.iconRes),
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Icon(
+            painter = painterResource(id = channel.iconRes),
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

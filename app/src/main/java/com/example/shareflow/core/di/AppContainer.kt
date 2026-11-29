@@ -425,7 +425,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             transferQueue = TransferQueue(),
             transferScheduler = TransferScheduler(
                 dispatchers = dispatchers,
-                maxConcurrentTransfers = 1
+                maxConcurrentTransfers = com.example.shareflow.domain.model.AppSettings.DEFAULT_CONCURRENT_TRANSFERS
             ),
             transferSender = TransferSender(
                 chunkProcessor = chunkProcessor,

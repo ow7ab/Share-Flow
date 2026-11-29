@@ -94,10 +94,10 @@ fun SFProgressIndicator(
                     .fillMaxHeight()
                     .clip(trackShape)
                     .then(
-                        if (isError) {
-                            Modifier.background(MaterialTheme.colorScheme.error)
-                        } else {
-                            Modifier.background(ShareFlowBrandGradients.signatureHorizontal())
+                        when {
+                            isError -> Modifier.background(MaterialTheme.colorScheme.error)
+                            glass.isDark -> Modifier.background(MaterialTheme.colorScheme.primary)
+                            else -> Modifier.background(ShareFlowBrandGradients.signatureHorizontal())
                         }
                     )
             )
@@ -148,16 +148,26 @@ fun SFProgressIndicator(
                 shape = trackShape
             )
     ) {
+        val darkSolidPrimary = MaterialTheme.colorScheme.primary
         Canvas(modifier = Modifier.fillMaxSize()) {
             val segWidth = size.width * 0.42f
             val startX = offsetFraction * size.width
             val radius = size.height / 2f
-            drawRoundRect(
-                brush = ShareFlowBrandGradients.signatureHorizontal(),
-                topLeft = Offset(startX, 0f),
-                size = Size(segWidth, size.height),
-                cornerRadius = CornerRadius(radius, radius)
-            )
+            if (glass.isDark) {
+                drawRoundRect(
+                    color = darkSolidPrimary,
+                    topLeft = Offset(startX, 0f),
+                    size = Size(segWidth, size.height),
+                    cornerRadius = CornerRadius(radius, radius)
+                )
+            } else {
+                drawRoundRect(
+                    brush = ShareFlowBrandGradients.signatureHorizontal(),
+                    topLeft = Offset(startX, 0f),
+                    size = Size(segWidth, size.height),
+                    cornerRadius = CornerRadius(radius, radius)
+                )
+            }
         }
     }
 }
@@ -203,6 +213,8 @@ fun SFLoadingIndicator(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(spacing.md)
     ) {
+        val isDark = ShareFlowDesign.glass.isDark
+        val darkSolidPrimary = MaterialTheme.colorScheme.primary
         Canvas(modifier = Modifier.size(indicatorSize)) {
             val strokePx = 3.5.dp.toPx()
             drawCircle(
@@ -214,13 +226,23 @@ fun SFLoadingIndicator(
                 style = Stroke(width = strokePx)
             )
             rotate(degrees = rotation) {
-                drawArc(
-                    brush = Brush.sweepGradient(ShareFlowBrandGradients.SignatureStops),
-                    startAngle = 0f,
-                    sweepAngle = 275f,
-                    useCenter = false,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                )
+                if (isDark) {
+                    drawArc(
+                        color = darkSolidPrimary,
+                        startAngle = 0f,
+                        sweepAngle = 275f,
+                        useCenter = false,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    )
+                } else {
+                    drawArc(
+                        brush = Brush.sweepGradient(ShareFlowBrandGradients.SignatureStops),
+                        startAngle = 0f,
+                        sweepAngle = 275f,
+                        useCenter = false,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    )
+                }
             }
         }
         if (message != null) {

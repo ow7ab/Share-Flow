@@ -248,23 +248,41 @@ private fun OnboardingWelcomePage(
         Spacer(modifier = Modifier.height(spacing.xs))
 
         // Official ShareFlow hero badge
+        val isDarkWelcome = ShareFlowDesign.glass.isDark
+        val darkActiveBorder = ShareFlowDesign.glass.activeBorder
         Box(
             modifier = Modifier
                 .size(78.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            ShareFlowMarpleColors.Ruby,
-                            ShareFlowMarpleColors.Coral,
-                            ShareFlowMarpleColors.Peach
+                .then(
+                    if (isDarkWelcome) {
+                        Modifier.background(ShareFlowMarpleColors.Ruby)
+                    } else {
+                        Modifier.background(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    ShareFlowMarpleColors.Ruby,
+                                    ShareFlowMarpleColors.Coral,
+                                    ShareFlowMarpleColors.Peach
+                                )
+                            )
                         )
-                    )
+                    }
                 )
-                .border(
-                    width = 1.5.dp,
-                    brush = ShareFlowBrandGradients.signatureBorder(alpha = 0.9f),
-                    shape = RoundedCornerShape(24.dp)
+                .then(
+                    if (isDarkWelcome) {
+                        Modifier.border(
+                            width = 1.5.dp,
+                            color = darkActiveBorder,
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                    } else {
+                        Modifier.border(
+                            width = 1.5.dp,
+                            brush = ShareFlowBrandGradients.signatureBorder(alpha = 0.9f),
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                    }
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -438,18 +456,34 @@ private fun OnboardingAdFreePage() {
             modifier = Modifier
                 .size(112.dp)
                 .clip(CircleShape)
-                .background(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            semantic.successContainer,
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                .then(
+                    if (semantic.isDark) {
+                        Modifier.background(semantic.successContainer)
+                    } else {
+                        Modifier.background(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    semantic.successContainer,
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                )
+                            )
                         )
-                    )
+                    }
                 )
-                .border(
-                    width = 2.dp,
-                    brush = ShareFlowBrandGradients.signatureBorder(alpha = 0.85f),
-                    shape = CircleShape
+                .then(
+                    if (semantic.isDark) {
+                        Modifier.border(
+                            width = 2.dp,
+                            color = semantic.success,
+                            shape = CircleShape
+                        )
+                    } else {
+                        Modifier.border(
+                            width = 2.dp,
+                            brush = ShareFlowBrandGradients.signatureBorder(alpha = 0.85f),
+                            shape = CircleShape
+                        )
+                    }
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -695,22 +729,39 @@ private fun OnboardingHeroIconBadge(
     icon: ImageVector,
     contentDescription: String
 ) {
+    val glass = ShareFlowDesign.glass
     Box(
         modifier = Modifier
             .size(96.dp)
             .clip(RoundedCornerShape(28.dp))
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        MaterialTheme.colorScheme.secondaryContainer
+            .then(
+                if (glass.isDark) {
+                    Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+                } else {
+                    Modifier.background(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.secondaryContainer
+                            )
+                        )
                     )
-                )
+                }
             )
-            .border(
-                width = 1.5.dp,
-                brush = ShareFlowBrandGradients.signatureBorder(alpha = 0.75f),
-                shape = RoundedCornerShape(28.dp)
+            .then(
+                if (glass.isDark) {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        color = glass.activeBorder,
+                        shape = RoundedCornerShape(28.dp)
+                    )
+                } else {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        brush = ShareFlowBrandGradients.signatureBorder(alpha = 0.75f),
+                        shape = RoundedCornerShape(28.dp)
+                    )
+                }
             ),
         contentAlignment = Alignment.Center
     ) {

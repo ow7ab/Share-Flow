@@ -140,7 +140,13 @@ fun UpdateAvailableBanner(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(accentGradient),
+                                    .then(
+                                        if (glass.isDark) {
+                                            Modifier.background(ShareFlowMarpleColors.Ruby)
+                                        } else {
+                                            Modifier.background(accentGradient)
+                                        }
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(

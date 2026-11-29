@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +55,7 @@ import com.example.shareflow.core.common.ShareFlowFormatters
 import com.example.shareflow.core.designsystem.components.SecondaryActionButton
 import com.example.shareflow.core.designsystem.components.ShareFlowChipDefaults
 import com.example.shareflow.core.designsystem.components.ShareFlowInputDefaults
+import com.example.shareflow.core.designsystem.components.StatusPill
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMonoStyle
 import com.example.shareflow.domain.model.DecryptedVaultItem
@@ -408,11 +410,17 @@ internal fun VaultInMemoryPreviewDialog(
 internal fun VaultSecuritySettingsDialog(
     status: VaultStatusSnapshot,
     biometricCapability: BiometricCapability,
+    requireVaultAuthentication: Boolean = true,
+    biometricUnlockPreferred: Boolean = true,
+    isKeystoreAvailable: Boolean = false,
     onToggleBiometric: (Boolean) -> Unit,
+    onToggleRequireVaultAuth: (Boolean) -> Unit = {},
+    onToggleBiometricPreferred: (Boolean) -> Unit = {},
     onSelectTimeout: (VaultAutoLockTimeout) -> Unit,
     onOpenChangePin: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val semantic = ShareFlowDesign.semanticColors
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("vault_security_settings_dialog"),
@@ -423,7 +431,35 @@ internal fun VaultSecuritySettingsDialog(
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text(stringResource(R.string.vault_security_settings_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_vault_pin_title),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_vault_pin_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = requireVaultAuthentication,
+                        onCheckedChange = onToggleRequireVaultAuth,
+                        modifier = Modifier.testTag("vault_settings_require_auth_switch")
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -454,6 +490,33 @@ internal fun VaultSecuritySettingsDialog(
                     )
                 }
 
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_biometric_title),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_biometric_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = biometricUnlockPreferred,
+                        onCheckedChange = onToggleBiometricPreferred,
+                        modifier = Modifier.testTag("vault_settings_biometric_preferred_switch")
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                 Text(
                     text = stringResource(R.string.vault_autolock_title),
                     style = MaterialTheme.typography.titleSmall
@@ -473,6 +536,26 @@ internal fun VaultSecuritySettingsDialog(
                                 selected = status.autoLockTimeout == timeout
                             ),
                             modifier = Modifier.testTag("vault_autolock_${timeout.name.lowercase()}")
+                        )
+                    }
+                }
+
+                if (isKeystoreAvailable) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.testTag("vault_settings_keystore_status")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Key,
+                            contentDescription = null,
+                            tint = semantic.verifiedBadge,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        StatusPill(
+                            label = stringResource(R.string.settings_keystore_status),
+                            containerColor = semantic.verifiedContainer,
+                            contentColor = semantic.verifiedBadge
                         )
                     }
                 }

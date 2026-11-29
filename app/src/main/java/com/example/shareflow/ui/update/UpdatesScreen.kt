@@ -377,7 +377,13 @@ fun UpdatesScreenContent(
                                     modifier = Modifier
                                         .size(64.dp)
                                         .clip(RoundedCornerShape(18.dp))
-                                        .background(brandGradient)
+                                        .then(
+                                            if (semantic.isDark) {
+                                                Modifier.background(ShareFlowMarpleColors.Ruby)
+                                            } else {
+                                                Modifier.background(brandGradient)
+                                            }
+                                        )
                                         .padding(6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {

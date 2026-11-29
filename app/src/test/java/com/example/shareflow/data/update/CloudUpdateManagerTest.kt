@@ -60,8 +60,8 @@ class CloudUpdateManagerTest {
 
     @Test
     fun `version metadata and default official website manifest URL are valid and consistent`() {
-        assertTrue("VERSION_CODE must be monotonic >= 28", BuildConfig.VERSION_CODE >= 28)
-        assertEquals("28", BuildConfig.VERSION_NAME)
+        assertTrue("VERSION_CODE must be monotonic >= 29", BuildConfig.VERSION_CODE >= 29)
+        assertEquals("29", BuildConfig.VERSION_NAME)
         assertEquals(BuildConfig.VERSION_CODE.toString(), BuildConfig.VERSION_NAME)
         assertTrue(
             "VERSION_NAME must follow unified positive numeric versioning",

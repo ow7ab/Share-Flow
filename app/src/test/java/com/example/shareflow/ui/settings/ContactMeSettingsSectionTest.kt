@@ -201,9 +201,17 @@ class ContactMeSettingsSectionTest {
 
         composeRule.onNodeWithTag("settings_section_contact_me").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_contact_me_title").assertTextEquals("Contact Me")
-        composeRule.onNodeWithTag("settings_contact_facebook").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_contact_linkedin").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_contact_whatsapp").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_contact_email").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_contact_icons_row").assertIsDisplayed()
+        val channelBounds = ContactChannel.entries.map { channel ->
+            composeRule.onNodeWithTag(channel.testTag).assertIsDisplayed()
+            composeRule.onNodeWithTag(channel.testTag).fetchSemanticsNode().boundsInRoot
+        }
+        val firstTop = channelBounds.first().top
+        channelBounds.forEach { bounds ->
+            assertTrue(
+                "All 4 contact icons must sit on the exact same compact horizontal row",
+                kotlin.math.abs(bounds.top - firstTop) <= 1f
+            )
+        }
     }
 }

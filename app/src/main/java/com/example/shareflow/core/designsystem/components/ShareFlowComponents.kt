@@ -240,8 +240,8 @@ fun ModuleDirectoryCard(
     title: String,
     description: String,
     icon: ImageVector,
-    statusLabel: String,
-    isReady: Boolean,
+    statusLabel: String? = null,
+    isReady: Boolean = true,
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier
@@ -297,19 +297,21 @@ fun ModuleDirectoryCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    StatusPill(
-                        label = statusLabel,
-                        containerColor = if (isReady) {
-                            semantic.verifiedContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        contentColor = if (isReady) {
-                            semantic.verifiedBadge
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
+                    if (!statusLabel.isNullOrBlank()) {
+                        StatusPill(
+                            label = statusLabel,
+                            containerColor = if (isReady) {
+                                semantic.verifiedContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            contentColor = if (isReady) {
+                                semantic.verifiedBadge
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(

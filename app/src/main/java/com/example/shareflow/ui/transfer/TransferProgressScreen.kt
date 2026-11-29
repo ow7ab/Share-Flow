@@ -650,6 +650,21 @@ fun TransferSessionProgressCard(
                 )
             }
 
+            // Live Lottie device-to-device data flow visualizer reacting to real speed & progress.
+            // Multi-item completed cards use the compact inline Lottie completion badge below so
+            // per-item Install / View buttons remain immediately visible above the fold.
+            val showFullLottieStage = session.state != TransferState.COMPLETED || displayItems.size <= 1
+            if (showFullLottieStage) {
+                TransferFlowLottieStage(
+                    sessionId = session.sessionId,
+                    peerName = session.peer.displayName,
+                    direction = session.direction,
+                    state = session.state,
+                    progressFraction = animatedProgress,
+                    bytesPerSecond = session.currentSpeedBytesPerSec
+                )
+            }
+
             // Smooth animated progress bar using the Official Share Flow Signature Gradient
             ShareFlowSignatureProgressBar(
                 progress = animatedProgress,
@@ -770,12 +785,16 @@ fun TransferSessionProgressCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Verified,
-                        contentDescription = null,
-                        tint = semantic.verifiedBadge,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    if (displayItems.size > 1) {
+                        CompletedLottieInlineIcon(sessionId = session.sessionId)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Verified,
+                            contentDescription = null,
+                            tint = semantic.verifiedBadge,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                     Text(
                         text = stringResource(R.string.transfer_sha256_verified_badge),
                         style = MaterialTheme.typography.labelMedium,

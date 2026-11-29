@@ -68,7 +68,7 @@ class SmartConnectionUiRobolectricTest {
     }
 
     @Test
-    fun `unified receive keeps QR inline and tools exposes connection diagnostics without duplicate qr scanner`() {
+    fun `unified receive keeps QR inline and tools omits removed utilities`() {
         waitForTag("home_receive_button")
         composeTestRule.onNodeWithTag("home_receive_button").performClick()
         waitForTag("receive_screen_list")
@@ -83,28 +83,35 @@ class SmartConnectionUiRobolectricTest {
         composeTestRule.onNodeWithTag("receive_toggle_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("receive_direct_p2p_badge").performScrollTo().assertIsDisplayed()
 
-        // Navigate back to Home -> Tools -> verify no duplicate standalone QR scanner, diagnostics opens cleanly
+        // Navigate back to Home -> Tools -> verify removed cards are absent and core tools display cleanly
         composeTestRule.onNodeWithTag("top_bar_back_button").performClick()
         waitForTag("nav_item_tools")
         composeTestRule.onNodeWithTag("nav_item_tools").performClick()
         waitForTag("tools_screen_list")
 
-        assertTrue(
-            composeTestRule.onAllNodesWithTag("tools_card_qr_scanner", useUnmergedTree = true)
-                .fetchSemanticsNodes()
-                .isEmpty()
-        )
+        listOf(
+            "tools_card_qr_scanner",
+            "tools_card_duplicate_finder",
+            "tools_card_large_files",
+            "tools_card_favorites",
+            "tools_card_connection_diagnostics",
+            "tools_card_app_sharing"
+        ).forEach { removedTag ->
+            assertTrue(
+                "$removedTag must be absent from Tools tab",
+                composeTestRule.onAllNodesWithTag(removedTag, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+            )
+        }
 
         val toolsList = composeTestRule.onNodeWithTag("tools_screen_list")
-        toolsList.performScrollToNode(hasTestTag("tools_card_connection_diagnostics"))
-        composeTestRule.onNodeWithTag("tools_card_connection_diagnostics").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tools_card_connection_diagnostics").performClick()
-        waitForTag("connection_diagnostics_screen")
-        composeTestRule.onNodeWithTag("connection_diagnostics_screen").assertIsDisplayed()
+        toolsList.performScrollToNode(hasTestTag("tools_card_private_vault"))
+        composeTestRule.onNodeWithTag("tools_card_private_vault").assertIsDisplayed()
     }
 
     @Test
-    fun `receive shows quick pairing guide and settings exposes Sudanese cloud update checker`() {
+    fun `receive shows quick pairing guide and settings places app update cleanly inside about card`() {
         waitForTag("home_receive_button")
         composeTestRule.onNodeWithTag("home_receive_button").performClick()
         waitForTag("receive_screen_list")
@@ -122,17 +129,27 @@ class SmartConnectionUiRobolectricTest {
         composeTestRule.waitForIdle()
 
         val settingsList = composeTestRule.onNodeWithTag("settings_list")
-        settingsList.performScrollToNode(hasTestTag("settings_section_cloud_update"))
-        composeTestRule.onNodeWithTag("settings_section_cloud_update").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_update_sudan_badge").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_update_current_version").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_update_official_source").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_check_updates_button").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_open_official_website_button").performScrollTo().assertIsDisplayed()
-        org.junit.Assert.assertTrue(
-            composeTestRule.onAllNodesWithTag("settings_update_url_input", useUnmergedTree = true)
-                .fetchSemanticsNodes()
-                .isEmpty()
-        )
+        settingsList.performScrollToNode(hasTestTag("settings_section_about"))
+        composeTestRule.onNodeWithTag("settings_section_about").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_app_update_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_reset_button").assertIsDisplayed()
+
+        val updateBounds = composeTestRule.onNodeWithTag("settings_app_update_button").fetchSemanticsNode().boundsInRoot
+        val resetBounds = composeTestRule.onNodeWithTag("settings_reset_button").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(updateBounds.bottom <= resetBounds.top + 1f)
+
+        // Standalone Cloud Update card, website link, and release log shortcuts are removed from Settings
+        listOf(
+            "settings_section_cloud_update",
+            "settings_open_official_website_button",
+            "settings_open_updates_center_button",
+            "settings_update_url_input"
+        ).forEach { removedTag ->
+            org.junit.Assert.assertTrue(
+                composeTestRule.onAllNodesWithTag(removedTag, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+            )
+        }
     }
 }

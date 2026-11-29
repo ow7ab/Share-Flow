@@ -294,28 +294,28 @@ val LightSFGlassTokens = SFGlassTokens(
 
 val DarkSFGlassTokens = SFGlassTokens(
     isDark = true,
-    cardBackground = ShareFlowMarpleColors.DarkSurface,           // #222222 card on #171717
-    cardElevatedBackground = ShareFlowMarpleColors.DarkSurfaceElevated, // #303030 elevated surface
-    cardSubtleBackground = ShareFlowMarpleColors.DarkSurfaceContainer,  // #292929 secondary surface
-    topGlaze = Color(0x0DFFFFFF),
-    bottomGlaze = Color.Transparent,                              // Zero colored haze
-    borderTop = ShareFlowMarpleColors.DarkBorder,                 // #383838
-    borderMiddle = ShareFlowMarpleColors.DarkBorder,              // #383838
-    borderBottom = ShareFlowMarpleColors.DarkBorder,              // #383838
-    activeBorder = ShareFlowMarpleColors.DarkPrimary.copy(alpha = 0.65f),
+    cardBackground = ShareFlowMarpleColors.DarkSurface,           // #222222 solid card on #171717
+    cardElevatedBackground = ShareFlowMarpleColors.DarkSurfaceElevated, // #303030 solid elevated surface
+    cardSubtleBackground = ShareFlowMarpleColors.DarkSurfaceContainer,  // #292929 solid secondary surface
+    topGlaze = Color.Transparent,                                 // Zero gradient glaze in Dark Mode
+    bottomGlaze = Color.Transparent,                              // Zero gradient glaze in Dark Mode
+    borderTop = ShareFlowMarpleColors.DarkBorder,                 // #383838 single solid border
+    borderMiddle = ShareFlowMarpleColors.DarkBorder,              // #383838 single solid border
+    borderBottom = ShareFlowMarpleColors.DarkBorder,              // #383838 single solid border
+    activeBorder = ShareFlowMarpleColors.DarkPrimary,             // Solid active border in Dark Mode
     ambientShadow = Color(0x66000000),
     spotShadow = Color(0x4D000000),
-    // Frosted translucent charcoal glass capsule for bottom navigation (zero navy cast)
-    navBase = Color(0xE8222222),
-    navGlazeTop = Color(0x1CFFFFFF),
-    navGlazeBottom = Color(0x59171717),
-    navBorderTop = Color(0x38FFFFFF),
-    navBorderBottom = Color(0xCC383838),
+    // Solid charcoal capsule for bottom navigation (zero gradient glaze or border)
+    navBase = ShareFlowMarpleColors.DarkSurface,
+    navGlazeTop = Color.Transparent,
+    navGlazeBottom = Color.Transparent,
+    navBorderTop = ShareFlowMarpleColors.DarkBorder,
+    navBorderBottom = ShareFlowMarpleColors.DarkBorder,
     navActivePill = ShareFlowMarpleColors.DarkPrimary.copy(alpha = 0.18f),
-    overlayBackground = Color(0xFA222222),
-    snackbarBackground = Color(0xF5303030),
+    overlayBackground = ShareFlowMarpleColors.DarkSurface,
+    snackbarBackground = ShareFlowMarpleColors.DarkSurfaceElevated,
     snackbarContent = Color(0xFFFAFAFA),
-    // Clean Deep Charcoal background without exaggerated colored glows
+    // Clean single solid Deep Charcoal background without any ambient glows
     ambientGlowPrimary = Color.Transparent,
     ambientGlowSecondary = Color.Transparent,
     ambientGlowTertiary = Color.Transparent

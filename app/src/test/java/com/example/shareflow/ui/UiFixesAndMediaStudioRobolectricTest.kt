@@ -679,11 +679,12 @@ class UiFixesAndMediaStudioRobolectricTest {
     }
 
     @Test
-    fun `application BuildConfig version is valid monotonic semantic release`() {
+    fun `application BuildConfig version is valid monotonic unified numeric release`() {
         assertTrue(
-            "VERSION_NAME must follow semantic versioning",
-            Regex("^\\d+\\.\\d+\\.\\d+([-.][0-9A-Za-z.]+)?$").matches(BuildConfig.VERSION_NAME)
+            "VERSION_NAME must follow unified positive numeric versioning",
+            Regex("^[1-9][0-9]*$").matches(BuildConfig.VERSION_NAME)
         )
-        assertTrue("VERSION_CODE must be monotonic >= 27", BuildConfig.VERSION_CODE >= 27)
+        assertEquals(BuildConfig.VERSION_CODE.toString(), BuildConfig.VERSION_NAME)
+        assertTrue("VERSION_CODE must be monotonic >= 29", BuildConfig.VERSION_CODE >= 29)
     }
 }

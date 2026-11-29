@@ -6,9 +6,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -87,26 +84,6 @@ fun SettingsScreen(
     val viewModel: SettingsViewModel = viewModel(factory = factory)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    val receiveFolderPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-            }
-            viewModel.onDefaultSaveDirectorySelected(uri.toString())
-        }
-    }
-
-    val onPickReceiveFolder = remember(receiveFolderPicker) {
-        { receiveFolderPicker.launch(null) }
-    }
-    val onResetReceiveFolder = remember(viewModel) {
-        { viewModel.onDefaultSaveDirectorySelected(null) }
-    }
     val onInstallVerifiedCloudUpdate = remember(viewModel, container, context) {
         { apkPath: String ->
             viewModel.installVerifiedCloudUpdate(
@@ -135,13 +112,6 @@ fun SettingsScreen(
         onRequireVaultAuthChanged = viewModel::onRequireVaultAuthChanged,
         onResetToDefaults = viewModel::resetToDefaults,
         onFeedbackConsumed = viewModel::consumeFeedbackEvent,
-        onPickReceiveFolder = onPickReceiveFolder,
-        onResetReceiveFolder = onResetReceiveFolder,
-        onMaxConcurrentSelected = viewModel::onMaxConcurrentTransfersSelected,
-        onOverwritePolicySelected = viewModel::onFileOverwritePolicySelected,
-        onNotificationsChanged = viewModel::onTransferNotificationsChanged,
-        onHistoryRetentionSelected = viewModel::onHistoryRetentionSelected,
-        onPruneExpiredHistory = viewModel::pruneExpiredHistoryNow,
         onDiscoveryVisibilitySelected = viewModel::onDiscoveryVisibilitySelected,
         onConnectionModeSelected = viewModel::onPreferredConnectionModeSelected,
         onBiometricPreferredChanged = viewModel::onBiometricUnlockPreferredChanged,
@@ -217,9 +187,6 @@ fun SettingsContent(
     val listState = rememberLazyListState()
 
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
-    var showClearHistoryDialog by rememberSaveable { mutableStateOf(false) }
-    var showClearFavoritesDialog by rememberSaveable { mutableStateOf(false) }
-    var showRevokeTrustedDialog by rememberSaveable { mutableStateOf(false) }
 
     val deviceNameSavedText = stringResource(R.string.settings_device_name_saved)
     val portSavedText = stringResource(R.string.settings_port_saved)
@@ -233,23 +200,6 @@ fun SettingsContent(
     val updateUrlSavedText = stringResource(R.string.settings_feedback_update_url_saved)
     val updateInstallPermText = stringResource(R.string.settings_feedback_update_install_perm)
     val updateInstallFailedText = stringResource(R.string.settings_feedback_update_install_failed)
-
-    val isDark = when (uiState.settings.themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
-
-    val deviceModelLabel = remember {
-        listOf(Build.MANUFACTURER, Build.MODEL)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .joinToString(" ")
-            .ifBlank { "Android" }
-    }
-    val androidVersionLabel = remember {
-        "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-    }
 
     val hasNearbyPerm = remember(context) {
         val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -286,9 +236,6 @@ fun SettingsContent(
             Unit
         }
     }
-    val onRequestClearHistory = remember { { showClearHistoryDialog = true } }
-    val onRequestClearFavorites = remember { { showClearFavoritesDialog = true } }
-    val onRequestRevokeTrusted = remember { { showRevokeTrustedDialog = true } }
     val onRequestReset = remember { { showResetDialog = true } }
     val onContactFeedback = remember(coroutineScope, snackbarHostState) {
         { message: String ->
@@ -336,51 +283,6 @@ fun SettingsContent(
         )
     }
 
-    if (showClearHistoryDialog) {
-        ConfirmationDialog(
-            title = stringResource(R.string.settings_clear_history_confirm_title),
-            body = stringResource(R.string.settings_clear_history_confirm_body),
-            confirmLabel = stringResource(R.string.action_clear),
-            onConfirm = {
-                showClearHistoryDialog = false
-                onClearHistory()
-            },
-            onDismiss = { showClearHistoryDialog = false },
-            isDestructive = true,
-            confirmTestTag = "settings_confirm_clear_history_button"
-        )
-    }
-
-    if (showClearFavoritesDialog) {
-        ConfirmationDialog(
-            title = stringResource(R.string.settings_clear_favorites_confirm_title),
-            body = stringResource(R.string.settings_clear_favorites_confirm_body),
-            confirmLabel = stringResource(R.string.action_clear),
-            onConfirm = {
-                showClearFavoritesDialog = false
-                onClearFavorites()
-            },
-            onDismiss = { showClearFavoritesDialog = false },
-            isDestructive = true,
-            confirmTestTag = "settings_confirm_clear_favorites_button"
-        )
-    }
-
-    if (showRevokeTrustedDialog) {
-        ConfirmationDialog(
-            title = stringResource(R.string.settings_revoke_trusted_confirm_title),
-            body = stringResource(R.string.settings_revoke_trusted_confirm_body),
-            confirmLabel = stringResource(R.string.action_clear),
-            onConfirm = {
-                showRevokeTrustedDialog = false
-                onRevokeTrustedDevices()
-            },
-            onDismiss = { showRevokeTrustedDialog = false },
-            isDestructive = true,
-            confirmTestTag = "settings_confirm_revoke_trusted_button"
-        )
-    }
-
     val listContentPadding = remember(spacing, topBarClearance, bottomBarClearance) {
         PaddingValues(
             start = spacing.screenHorizontal,
@@ -421,90 +323,23 @@ fun SettingsContent(
                     SectionHeader(title = stringResource(R.string.settings_title))
                 }
 
-                // 1. Appearance Section
-                item(key = "section_appearance", contentType = "appearance") {
-                    AppearanceSettingsSection(
-                        themeMode = uiState.settings.themeMode,
-                        accentColor = uiState.settings.accentColor,
-                        useDynamicColor = uiState.settings.useDynamicColor,
-                        isDark = isDark,
-                        onThemeModeSelected = onThemeModeSelected,
-                        onAccentColorSelected = onAccentColorSelected,
-                        onDynamicColorChanged = onDynamicColorChanged
-                    )
-                }
-
-                // 2. Language Section
-                item(key = "section_language", contentType = "language") {
-                    LanguageSettingsSection(
+                // 1. Unified Language, Appearance & Device Info Card
+                item(key = "section_general_device", contentType = "general_device") {
+                    GeneralDeviceSettingsCard(
                         appLanguage = uiState.settings.appLanguage,
-                        onAppLanguageSelected = onAppLanguageSelected
-                    )
-                }
-
-                // 3. Device Settings & Identity Section
-                item(key = "section_identity", contentType = "identity") {
-                    DeviceIdentitySettingsSection(
+                        onAppLanguageSelected = onAppLanguageSelected,
+                        themeMode = uiState.settings.themeMode,
+                        onThemeModeSelected = onThemeModeSelected,
                         deviceNameDraft = uiState.deviceNameDraft,
                         persistedDeviceName = uiState.settings.deviceName,
                         deviceNameError = uiState.deviceNameError,
                         isSaving = uiState.isSaving,
-                        shortDeviceId = uiState.localIdentity?.shortDeviceId,
-                        formattedFingerprint = uiState.localIdentity?.formattedFingerprint,
-                        deviceModelLabel = deviceModelLabel,
-                        androidVersionLabel = androidVersionLabel,
-                        preferredConnectionMode = uiState.settings.preferredConnectionMode,
-                        discoveryVisibility = uiState.settings.discoveryVisibility,
                         onDeviceNameDraftChange = onDeviceNameDraftChange,
-                        onSaveDeviceName = onSaveDeviceName,
-                        onConnectionModeSelected = onConnectionModeSelected,
-                        onDiscoveryVisibilitySelected = onDiscoveryVisibilitySelected
+                        onSaveDeviceName = onSaveDeviceName
                     )
                 }
 
-                // 4. Transfer Settings Section
-                item(key = "section_transfer", contentType = "transfer") {
-                    TransferSettingsSection(
-                        defaultSaveDirectoryUri = uiState.settings.defaultSaveDirectoryUri,
-                        portDraft = uiState.portDraft,
-                        persistedTransferPort = uiState.settings.transferPort,
-                        portError = uiState.portError,
-                        isSaving = uiState.isSaving,
-                        maxConcurrentTransfers = uiState.settings.maxConcurrentTransfers,
-                        fileOverwritePolicy = uiState.settings.fileOverwritePolicy,
-                        preferWifiDirect = uiState.settings.preferWifiDirect,
-                        verifySha256AfterTransfer = uiState.settings.verifySha256AfterTransfer,
-                        autoAcceptTrustedDevices = uiState.settings.autoAcceptTrustedDevices,
-                        transferNotificationsEnabled = uiState.settings.transferNotificationsEnabled,
-                        historyRetentionPolicy = uiState.settings.historyRetentionPolicy,
-                        onPickReceiveFolder = onPickReceiveFolder,
-                        onResetReceiveFolder = onResetReceiveFolder,
-                        onPortDraftChange = onPortDraftChange,
-                        onSavePort = onSavePort,
-                        onMaxConcurrentSelected = onMaxConcurrentSelected,
-                        onOverwritePolicySelected = onOverwritePolicySelected,
-                        onPreferWifiDirectChanged = onPreferWifiDirectChanged,
-                        onVerifySha256Changed = onVerifySha256Changed,
-                        onAutoAcceptTrustedChanged = onAutoAcceptTrustedChanged,
-                        onNotificationsChanged = onNotificationsChanged,
-                        onHistoryRetentionSelected = onHistoryRetentionSelected,
-                        onPruneExpiredHistory = onPruneExpiredHistory
-                    )
-                }
-
-                // 5. Privacy & Vault Section
-                item(key = "section_security", contentType = "security") {
-                    PrivacyVaultSettingsSection(
-                        requireVaultAuthentication = uiState.settings.requireVaultAuthentication,
-                        biometricUnlockPreferred = uiState.settings.biometricUnlockPreferred,
-                        isKeystoreAvailable = uiState.isKeystoreAvailable,
-                        onOpenVault = onOpenVault,
-                        onRequireVaultAuthChanged = onRequireVaultAuthChanged,
-                        onBiometricPreferredChanged = onBiometricPreferredChanged
-                    )
-                }
-
-                // 6. Permissions Status Section
+                // 2. Permissions Status Section
                 item(key = "section_permissions", contentType = "permissions") {
                     PermissionsSettingsSection(
                         hasNearbyPerm = hasNearbyPerm,
@@ -515,39 +350,15 @@ fun SettingsContent(
                     )
                 }
 
-                // 7. Local Data Management Section
-                item(key = "section_local_data", contentType = "local_data") {
-                    LocalDataSettingsSection(
-                        temporaryCacheBytes = uiState.temporaryCacheBytes,
-                        trustedDeviceCount = uiState.trustedDeviceCount,
-                        onClearCache = onClearCache,
-                        onRequestClearHistory = onRequestClearHistory,
-                        onRequestClearFavorites = onRequestClearFavorites,
-                        onRequestRevokeTrusted = onRequestRevokeTrusted
-                    )
-                }
-
-                // 8. Cloud Updates & Official ShareFlow Website Section
-                item(key = "section_cloud_update", contentType = "cloud_update") {
-                    CloudUpdateSettingsCard(
-                        updateState = uiState.cloudUpdateState,
-                        onCheckForUpdates = onCheckForCloudUpdates,
-                        onDownloadUpdate = onDownloadCloudUpdate,
-                        onPauseDownload = onPauseCloudUpdateDownload,
-                        onCancelDownload = onCancelCloudUpdateDownload,
-                        onInstallVerifiedUpdate = onInstallVerifiedCloudUpdate,
-                        onOpenUpdatesCenter = onOpenUpdates,
-                        autoCheckUpdatesOnLaunch = uiState.settings.autoCheckUpdatesOnLaunch,
-                        onAutoCheckUpdatesOnLaunchChanged = onAutoCheckUpdatesOnLaunchChanged
-                    )
-                }
-
-                // 9. About Section & Reset Action
+                // 3. About Section, App Update & Reset Action
                 item(key = "section_about", contentType = "about") {
-                    AboutSettingsSection(onRequestReset = onRequestReset)
+                    AboutSettingsSection(
+                        onAppUpdate = onOpenUpdates ?: onCheckForCloudUpdates,
+                        onRequestReset = onRequestReset
+                    )
                 }
 
-                // 10. Personal Contact & Social Media Section
+                // 4. Personal Contact & Social Media Section
                 item(key = "section_contact_me", contentType = "contact_me") {
                     ContactMeSettingsSection(onShowFeedback = onContactFeedback)
                 }

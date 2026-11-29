@@ -113,7 +113,10 @@ fun VaultScreen(
             factory = shareFlowViewModelFactory {
                 VaultViewModel(
                     context = context,
-                    vaultManager = container.vaultManager
+                    vaultManager = container.vaultManager,
+                    settingsRepository = container.settingsRepository,
+                    keystoreCipher = container.keystoreCipher,
+                    ioDispatcher = container.dispatchers.io
                 )
             }
         )
@@ -350,7 +353,12 @@ fun VaultScreen(
         VaultSecuritySettingsDialog(
             status = status,
             biometricCapability = uiState.biometricCapability,
+            requireVaultAuthentication = uiState.requireVaultAuthentication,
+            biometricUnlockPreferred = uiState.biometricUnlockPreferred,
+            isKeystoreAvailable = uiState.isKeystoreAvailable,
             onToggleBiometric = viewModel::setBiometricEnabled,
+            onToggleRequireVaultAuth = viewModel::setRequireVaultAuthentication,
+            onToggleBiometricPreferred = viewModel::setBiometricUnlockPreferred,
             onSelectTimeout = viewModel::setAutoLockTimeout,
             onOpenChangePin = {
                 viewModel.setShowSecuritySettingsDialog(false)

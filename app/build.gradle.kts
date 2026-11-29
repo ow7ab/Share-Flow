@@ -16,8 +16,8 @@ android {
     applicationId = "com.shareflow"
     minSdk = 24
     targetSdk = 36
-    versionCode = 28
-    versionName = "28"
+    versionCode = 29
+    versionName = "29"
 
     buildConfigField(
       "String",
@@ -177,6 +177,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
+  implementation(libs.lottie.compose)
   implementation(libs.zxing.core)
   // Removed bundled ~21 MB native libbarhopper_v3.so + TFLite models; QR scanning uses offline ZXing Core:
   // implementation(libs.mlkit.barcode.scanning)

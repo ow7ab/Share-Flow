@@ -271,12 +271,19 @@ fun HomeDashboardContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(spacing.sm)
                                 ) {
+                                    val isDarkTheme = ShareFlowDesign.glass.isDark
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .size(40.dp)
                                             .clip(ShareFlowDesign.shapes.iconContainer)
-                                            .background(ShareFlowBrandGradients.primaryButtonGradient())
+                                            .then(
+                                                if (isDarkTheme) {
+                                                    Modifier.background(ShareFlowMarpleColors.Ruby)
+                                                } else {
+                                                    Modifier.background(ShareFlowBrandGradients.primaryButtonGradient())
+                                                }
+                                            )
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.SwapVert,
@@ -488,8 +495,15 @@ private fun CompactHomeHeaderRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    val headerBorderBrush = remember(glass) {
-        Brush.verticalGradient(listOf(glass.borderTop, glass.borderBottom))
+    val headerBorderStroke = remember(glass) {
+        if (glass.isDark) {
+            BorderStroke(width = 1.dp, color = glass.borderMiddle)
+        } else {
+            BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(listOf(glass.borderTop, glass.borderBottom))
+            )
+        }
     }
 
     Row(
@@ -511,8 +525,7 @@ private fun CompactHomeHeaderRow(
                     .clip(RoundedCornerShape(14.dp))
                     .background(glass.cardElevatedBackground)
                     .border(
-                        width = 1.dp,
-                        brush = headerBorderBrush,
+                        border = headerBorderStroke,
                         shape = RoundedCornerShape(14.dp)
                     )
             ) {
@@ -543,8 +556,7 @@ private fun CompactHomeHeaderRow(
                 .clip(CircleShape)
                 .background(pillBgColor)
                 .border(
-                    width = 1.dp,
-                    brush = headerBorderBrush,
+                    border = headerBorderStroke,
                     shape = CircleShape
                 )
                 .semantics { contentDescription = statusDescription }
@@ -614,19 +626,24 @@ private fun PrimaryActionTile(
         Modifier
     }
 
-    val tileBrush = remember(gradientStops) {
-        Brush.linearGradient(colors = gradientStops)
+    val solidDarkTileColor = gradientStops.firstOrNull() ?: ShareFlowMarpleColors.Ruby
+    val tileBrush = remember(gradientStops, glass.isDark) {
+        if (glass.isDark) null else Brush.linearGradient(colors = gradientStops)
     }
-    val tileBorder = remember {
-        BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.45f),
-                    ShareFlowMarpleColors.Cream.copy(alpha = 0.16f)
+    val tileBorder = remember(glass.isDark, solidDarkTileColor) {
+        if (glass.isDark) {
+            BorderStroke(width = 1.dp, color = solidDarkTileColor)
+        } else {
+            BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.45f),
+                        ShareFlowMarpleColors.Cream.copy(alpha = 0.16f)
+                    )
                 )
             )
-        )
+        }
     }
 
     Box(
@@ -641,7 +658,13 @@ private fun PrimaryActionTile(
                 spotColor = spotShadowColor
             )
             .clip(tileShape)
-            .background(brush = tileBrush)
+            .then(
+                if (tileBrush != null) {
+                    Modifier.background(brush = tileBrush)
+                } else {
+                    Modifier.background(color = solidDarkTileColor)
+                }
+            )
             .border(
                 border = tileBorder,
                 shape = tileShape

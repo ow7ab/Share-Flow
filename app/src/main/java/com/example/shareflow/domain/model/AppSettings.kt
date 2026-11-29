@@ -49,8 +49,11 @@ enum class PreferredConnectionMode {
 }
 
 /**
- * Pure domain model representing persisted user-configurable ShareFlow settings.
- * Automatic transfer acceptance is strictly disabled by default.
+ * Pure domain model representing persisted ShareFlow settings.
+ * Transfer behavior uses standardized production defaults: port 48721, 4 concurrent transfers,
+ * keep-both rename conflict policy, Wi-Fi Direct preferred, strict SHA-256 verification,
+ * automatic acceptance for previously paired trusted devices only, transfer notifications enabled,
+ * and permanent history retention (never auto-deleted).
  */
 @Immutable
 data class AppSettings(
@@ -63,12 +66,12 @@ data class AppSettings(
     val transferPort: Int = DEFAULT_TRANSFER_PORT,
     val preferWifiDirect: Boolean = true,
     val verifySha256AfterTransfer: Boolean = true,
-    val autoAcceptTrustedDevices: Boolean = false,
+    val autoAcceptTrustedDevices: Boolean = true,
     val requireVaultAuthentication: Boolean = true,
     val maxConcurrentTransfers: Int = DEFAULT_CONCURRENT_TRANSFERS,
     val fileOverwritePolicy: FileOverwritePolicy = FileOverwritePolicy.KEEP_BOTH_RENAME,
     val transferNotificationsEnabled: Boolean = true,
-    val historyRetentionPolicy: HistoryRetentionPolicy = HistoryRetentionPolicy.DAYS_30,
+    val historyRetentionPolicy: HistoryRetentionPolicy = HistoryRetentionPolicy.KEEP_FOREVER,
     val discoveryVisibility: DiscoveryVisibility = DiscoveryVisibility.EVERYONE_NEARBY,
     val preferredConnectionMode: PreferredConnectionMode = PreferredConnectionMode.AUTO,
     val biometricUnlockPreferred: Boolean = true,
@@ -83,7 +86,7 @@ data class AppSettings(
         const val MAX_TRANSFER_PORT = 65535
         const val MIN_DEVICE_NAME_LENGTH = 2
         const val MAX_DEVICE_NAME_LENGTH = 32
-        const val DEFAULT_CONCURRENT_TRANSFERS = 2
+        const val DEFAULT_CONCURRENT_TRANSFERS = 4
         const val MIN_CONCURRENT_TRANSFERS = 1
         const val MAX_CONCURRENT_TRANSFERS = 4
         const val MAX_UPDATE_URL_LENGTH = 512

@@ -53,21 +53,16 @@ class StartupAppearanceCache(context: Context) {
                 ?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
                 ?: ThemeMode.SYSTEM
 
-            val accentColor = prefs.getString(KEY_ACCENT_COLOR, null)
-                ?.let { raw -> runCatching { AccentColor.valueOf(raw) }.getOrNull() }
-                ?: AccentColor.COBALT
-
             val appLanguage = prefs.getString(KEY_APP_LANGUAGE, null)
                 ?.let { raw -> runCatching { AppLanguage.valueOf(raw) }.getOrNull() }
                 ?: AppLanguage.SYSTEM
 
-            val useDynamicColor = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, false)
             val hasCompletedOnboarding = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
 
             AppSettings(
                 themeMode = themeMode,
-                useDynamicColor = useDynamicColor,
-                accentColor = accentColor,
+                useDynamicColor = false,
+                accentColor = AccentColor.COBALT,
                 appLanguage = appLanguage,
                 hasCompletedOnboarding = hasCompletedOnboarding
             ).also { memorySnapshot = it }
@@ -77,8 +72,8 @@ class StartupAppearanceCache(context: Context) {
     fun write(settings: AppSettings) {
         val normalized = AppSettings(
             themeMode = settings.themeMode,
-            useDynamicColor = settings.useDynamicColor,
-            accentColor = settings.accentColor,
+            useDynamicColor = false,
+            accentColor = AccentColor.COBALT,
             appLanguage = settings.appLanguage,
             hasCompletedOnboarding = settings.hasCompletedOnboarding
         )

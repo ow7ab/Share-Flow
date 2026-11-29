@@ -71,8 +71,8 @@ class StartupAppearanceCacheRobolectricTest {
         assertTrue(coldStartCache.isInitialized())
         val restored = coldStartCache.readOrNull()!!
         assertEquals(ThemeMode.LIGHT, restored.themeMode)
-        assertEquals(AccentColor.EMERALD, restored.accentColor)
-        assertTrue(restored.useDynamicColor)
+        assertEquals(AccentColor.COBALT, restored.accentColor)
+        assertFalse(restored.useDynamicColor)
         assertEquals(AppLanguage.ARABIC, restored.appLanguage)
     }
 
@@ -105,7 +105,8 @@ class StartupAppearanceCacheRobolectricTest {
 
         val seeded = upgradedRepo.peekInitialSettings()
         assertEquals(ThemeMode.LIGHT, seeded.themeMode)
-        assertEquals(AccentColor.CORAL, seeded.accentColor)
+        assertEquals(AccentColor.COBALT, seeded.accentColor)
+        assertFalse(seeded.useDynamicColor)
         assertTrue(upgradedCache.isInitialized())
 
         // Subsequent updates mirror directly to cache and resetToDefaults clears them back

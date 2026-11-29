@@ -7,21 +7,26 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shareflow.core.common.AppResult
+import com.example.shareflow.core.security.KeystoreCipher
 import com.example.shareflow.domain.model.DecryptedVaultItem
 import com.example.shareflow.domain.model.VaultAutoLockTimeout
 import com.example.shareflow.domain.model.VaultCategory
 import com.example.shareflow.domain.model.VaultStatusSnapshot
+import com.example.shareflow.domain.repository.SettingsRepository
 import com.example.shareflow.vault.BiometricAuthOutcome
 import com.example.shareflow.vault.BiometricCapability
 import com.example.shareflow.vault.VaultBiometricAuthenticator
 import com.example.shareflow.vault.VaultManager
 import java.io.IOException
 import java.util.Arrays
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class VaultPreviewContent(
     val item: DecryptedVaultItem,
@@ -41,13 +46,19 @@ data class VaultUiState(
     val showRecoveryDialog: Boolean = false,
     val showSecuritySettingsDialog: Boolean = false,
     val showChangePinDialog: Boolean = false,
+    val requireVaultAuthentication: Boolean = true,
+    val biometricUnlockPreferred: Boolean = true,
+    val isKeystoreAvailable: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null
 )
 
 class VaultViewModel(
     context: Context,
-    private val vaultManager: VaultManager
+    private val vaultManager: VaultManager,
+    private val settingsRepository: SettingsRepository? = null,
+    private val keystoreCipher: KeystoreCipher? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
     private val appContext = context.applicationContext
@@ -67,6 +78,26 @@ class VaultViewModel(
         viewModelScope.launch {
             vaultManager.refreshStatus()
             vaultManager.checkAutoLock()
+        }
+        settingsRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.settings.collect { persisted ->
+                    _uiState.update {
+                        it.copy(
+                            requireVaultAuthentication = persisted.requireVaultAuthentication,
+                            biometricUnlockPreferred = persisted.biometricUnlockPreferred
+                        )
+                    }
+                }
+            }
+        }
+        keystoreCipher?.let { cipher ->
+            viewModelScope.launch {
+                val available = withContext(ioDispatcher) {
+                    runCatching { cipher.isKeystoreAvailable() }.getOrDefault(false)
+                }
+                _uiState.update { it.copy(isKeystoreAvailable = available) }
+            }
         }
     }
 
@@ -229,6 +260,30 @@ class VaultViewModel(
                 is AppResult.Success -> {
                     _uiState.update { it.copy(statusMessage = "Auto-lock policy updated.") }
                 }
+                is AppResult.Failure -> {
+                    _uiState.update { it.copy(errorMessage = res.error.message) }
+                }
+            }
+        }
+    }
+
+    fun setRequireVaultAuthentication(enabled: Boolean) {
+        val repo = settingsRepository ?: return
+        viewModelScope.launch {
+            when (val res = repo.updateRequireVaultAuthentication(enabled)) {
+                is AppResult.Success -> Unit
+                is AppResult.Failure -> {
+                    _uiState.update { it.copy(errorMessage = res.error.message) }
+                }
+            }
+        }
+    }
+
+    fun setBiometricUnlockPreferred(enabled: Boolean) {
+        val repo = settingsRepository ?: return
+        viewModelScope.launch {
+            when (val res = repo.updateBiometricUnlockPreferred(enabled)) {
+                is AppResult.Success -> Unit
                 is AppResult.Failure -> {
                     _uiState.update { it.copy(errorMessage = res.error.message) }
                 }

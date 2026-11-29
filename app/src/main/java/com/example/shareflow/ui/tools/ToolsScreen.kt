@@ -17,15 +17,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.InstallMobile
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SdStorage
-import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Timeline
@@ -110,7 +106,7 @@ fun ToolsScreen(
                     title = stringResource(R.string.module_private_vault_title),
                     description = stringResource(R.string.module_private_vault_desc),
                     icon = Icons.Outlined.Lock,
-                    statusLabel = stringResource(R.string.status_ready),
+                    statusLabel = null,
                     isReady = true,
                     onClick = { onNavigateToRoute(ShareFlowRoutes.PRIVATE_VAULT) },
                     testTag = "tools_card_private_vault"
@@ -122,7 +118,7 @@ fun ToolsScreen(
                     title = stringResource(R.string.module_storage_analyzer_title),
                     description = stringResource(R.string.module_storage_analyzer_desc),
                     icon = Icons.Outlined.Storage,
-                    statusLabel = stringResource(R.string.status_ready),
+                    statusLabel = null,
                     isReady = true,
                     onClick = { onNavigateToRoute(ShareFlowRoutes.STORAGE_ANALYZER) },
                     testTag = "tools_card_storage_analyzer"
@@ -134,34 +130,10 @@ fun ToolsScreen(
                     title = stringResource(R.string.module_file_compression_title),
                     description = stringResource(R.string.module_file_compression_desc),
                     icon = Icons.Outlined.Archive,
-                    statusLabel = stringResource(R.string.status_ready),
+                    statusLabel = null,
                     isReady = true,
                     onClick = { onNavigateToRoute(ShareFlowRoutes.COMPRESSION) },
                     testTag = "tools_card_compression"
-                )
-            }
-
-            item(key = "tool_duplicate_finder") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_duplicate_finder_title),
-                    description = stringResource(R.string.module_duplicate_finder_desc),
-                    icon = Icons.Outlined.ContentCopy,
-                    statusLabel = stringResource(R.string.status_ready),
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.DUPLICATE_FINDER) },
-                    testTag = "tools_card_duplicate_finder"
-                )
-            }
-
-            item(key = "tool_large_files") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_large_files_title),
-                    description = stringResource(R.string.module_large_files_desc),
-                    icon = Icons.Outlined.SdStorage,
-                    statusLabel = stringResource(R.string.status_ready),
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.LARGE_FILES) },
-                    testTag = "tools_card_large_files"
                 )
             }
 
@@ -170,7 +142,7 @@ fun ToolsScreen(
                     title = stringResource(R.string.module_phone_migration_title),
                     description = stringResource(R.string.module_phone_migration_desc),
                     icon = Icons.Outlined.SwapHoriz,
-                    statusLabel = stringResource(R.string.status_ready),
+                    statusLabel = null,
                     isReady = true,
                     onClick = { onNavigateToRoute(ShareFlowRoutes.PHONE_MIGRATION) },
                     testTag = "tools_card_phone_migration"
@@ -182,46 +154,10 @@ fun ToolsScreen(
                     title = stringResource(R.string.module_recent_files_title),
                     description = stringResource(R.string.module_recent_files_desc),
                     icon = Icons.Outlined.AccessTime,
-                    statusLabel = stringResource(R.string.status_ready),
+                    statusLabel = null,
                     isReady = true,
                     onClick = { onNavigateToRoute(ShareFlowRoutes.RECENT_FILES) },
                     testTag = "tools_card_recent_files"
-                )
-            }
-
-            item(key = "tool_favorites") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_favorites_title),
-                    description = stringResource(R.string.module_favorites_desc),
-                    icon = Icons.Outlined.Star,
-                    statusLabel = stringResource(R.string.status_ready),
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.FAVORITES) },
-                    testTag = "tools_card_favorites"
-                )
-            }
-
-            item(key = "tool_connection_diagnostics") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_connection_diagnostics_title),
-                    description = stringResource(R.string.module_connection_diagnostics_desc),
-                    icon = Icons.Outlined.NetworkCheck,
-                    statusLabel = stringResource(R.string.status_ready),
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.CONNECTION_DIAGNOSTICS) },
-                    testTag = "tools_card_connection_diagnostics"
-                )
-            }
-
-            item(key = "tool_app_sharing") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_app_sharing_title),
-                    description = stringResource(R.string.module_app_sharing_desc),
-                    icon = Icons.Outlined.InstallMobile,
-                    statusLabel = stringResource(R.string.status_ready),
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.APPLICATION_SHARING) },
-                    testTag = "tools_card_app_sharing"
                 )
             }
 
@@ -230,7 +166,7 @@ fun ToolsScreen(
                     title = stringResource(R.string.module_transfer_history_title),
                     description = stringResource(R.string.module_transfer_history_desc),
                     icon = Icons.Outlined.History,
-                    statusLabel = stringResource(R.string.status_ready),
+                    statusLabel = null,
                     isReady = true,
                     onClick = { onNavigateToRoute(ShareFlowRoutes.TRANSFER_HISTORY) },
                     testTag = "tools_card_transfer_history"

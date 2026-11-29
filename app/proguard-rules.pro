@@ -162,7 +162,10 @@
 -keep class androidx.biometric.BiometricPrompt$* { *; }
 -keep class coil.fetch.Fetcher$Factory { *; }
 -keep class coil.decode.Decoder$Factory { *; }
+-keep class com.airbnb.lottie.value.** { *; }
+-keep class com.airbnb.lottie.model.** { *; }
 -keep class okhttp3.internal.publicsuffix.PublicSuffixDatabase { *; }
+-dontwarn com.airbnb.lottie.**
 -dontwarn androidx.media3.**
 -dontwarn okhttp3.**
 -dontwarn okio.**

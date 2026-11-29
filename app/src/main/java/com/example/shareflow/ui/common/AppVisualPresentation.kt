@@ -559,6 +559,8 @@ fun TransferItemVisualAvatar(
             if (shouldRenderOverlay) {
                 val pctInt = (animatedProgress * 100f).toInt().coerceIn(0, 100)
                 val progressCd = stringResource(R.string.transfer_app_progress_cd, item.displayTitle, pctInt)
+                val isDark = com.example.shareflow.core.designsystem.theme.ShareFlowDesign.glass.isDark
+                val darkSolidPrimary = MaterialTheme.colorScheme.primary
                 val signatureSweep = Brush.sweepGradient(ShareFlowBrandGradients.SignatureStops)
                 Box(
                     contentAlignment = Alignment.Center,
@@ -584,7 +586,7 @@ fun TransferItemVisualAvatar(
                             height = (this.size.height - strokePx).coerceAtLeast(1f)
                         )
                         val topLeft = Offset(inset, inset)
-                        // Subtle Coral circular track
+                        // Subtle circular track
                         drawArc(
                             color = ShareFlowMarpleColors.Coral.copy(alpha = 0.30f),
                             startAngle = -90f,
@@ -594,18 +596,30 @@ fun TransferItemVisualAvatar(
                             size = arcSize,
                             style = Stroke(width = strokePx, cap = StrokeCap.Round)
                         )
-                        // Official Marple Signature Gradient arc
+                        // Solid primary arc in Dark Mode; official signature gradient arc in Light Mode
                         val sweep = (animatedProgress * 360f).coerceIn(0f, 360f)
                         if (sweep > 0.5f) {
-                            drawArc(
-                                brush = signatureSweep,
-                                startAngle = -90f,
-                                sweepAngle = sweep,
-                                useCenter = false,
-                                topLeft = topLeft,
-                                size = arcSize,
-                                style = Stroke(width = strokePx + 0.6.dp.toPx(), cap = StrokeCap.Round)
-                            )
+                            if (isDark) {
+                                drawArc(
+                                    color = darkSolidPrimary,
+                                    startAngle = -90f,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = strokePx + 0.6.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                            } else {
+                                drawArc(
+                                    brush = signatureSweep,
+                                    startAngle = -90f,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = strokePx + 0.6.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                            }
                         }
                     }
                     Text(
@@ -666,13 +680,14 @@ fun ReceivedHistoryAppIcon(
         }
     }
 
+    val isDark = com.example.shareflow.core.designsystem.theme.ShareFlowDesign.glass.isDark
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(iconSize + 10.dp)
             .drawBehind {
                 val glowAlpha = glowAlphaAnim.value
-                if (glowAlpha > 0.01f) {
+                if (!isDark && glowAlpha > 0.01f) {
                     val radius = (size.minDimension / 2f) * 1.12f
                     drawCircle(
                         brush = Brush.radialGradient(
