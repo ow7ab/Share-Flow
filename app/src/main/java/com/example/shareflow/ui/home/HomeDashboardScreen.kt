@@ -1,8 +1,8 @@
 package com.example.shareflow.ui.home
 
+import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,9 +55,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -518,6 +521,17 @@ private fun CompactHomeHeaderRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.weight(1f, fill = false)
         ) {
+            val logoContext = LocalContext.current
+            val logoDensity = LocalDensity.current
+            val logoPx = remember(logoDensity) { with(logoDensity) { 32.dp.roundToPx() }.coerceAtLeast(32) }
+            val brandLogoRequest = remember(logoContext, logoPx) {
+                ImageRequest.Builder(logoContext)
+                    .data(R.drawable.ic_shareflow_foreground_art)
+                    .size(logoPx, logoPx)
+                    .bitmapConfig(Bitmap.Config.RGB_565)
+                    .crossfade(false)
+                    .build()
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -529,8 +543,8 @@ private fun CompactHomeHeaderRow(
                         shape = RoundedCornerShape(14.dp)
                     )
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_shareflow_foreground_art),
+                AsyncImage(
+                    model = brandLogoRequest,
                     contentDescription = stringResource(R.string.cd_app_logo),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier

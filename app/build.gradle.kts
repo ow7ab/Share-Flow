@@ -1,4 +1,14 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.CRC32
+import java.util.zip.Deflater
+import java.util.zip.Inflater
 
 plugins {
   alias(libs.plugins.android.application)
@@ -16,8 +26,8 @@ android {
     applicationId = "com.shareflow"
     minSdk = 24
     targetSdk = 36
-    versionCode = 29
-    versionName = "29"
+    versionCode = 30
+    versionName = "30"
 
     buildConfigField(
       "String",
@@ -50,9 +60,16 @@ android {
         "META-INF/NOTICE*",
         "META-INF/*.version",
         "META-INF/*.kotlin_module",
+        "META-INF/INDEX.LIST",
+        "META-INF/com/android/build/gradle/app-metadata.properties",
+        "META-INF/proguard/*",
+        "META-INF/maven/**",
+        "META-INF/services/kotlin.reflect.*",
         "DebugProbesKt.bin",
         "kotlin-tooling-metadata.json",
-        "kotlin/**"
+        "kotlin/**",
+        "**/*.kotlin_builtins",
+        "**/*.kotlin_metadata"
       )
     }
   }
@@ -77,10 +94,16 @@ android {
 
   buildTypes {
     release {
+      // R8 Full Mode (enabled via android.enableR8.fullMode=true + proguard-android-optimize.txt)
+      // combined with strict resource shrinking & PNG crunching for minimum APK footprint.
       isCrunchPngs = true
       isMinifyEnabled = true
       isShrinkResources = true
-      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      isPseudoLocalesEnabled = false
+      proguardFiles(
+        getDefaultProguardFile("proguard-android-optimize.txt"),
+        "proguard-rules.pro"
+      )
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
@@ -98,6 +121,9 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    aidl = false
+    shaders = false
+    resValues = false
   }
   testOptions {
     unitTests {
@@ -240,3 +266,295 @@ tasks.matching { it.name.startsWith("ksp") }.configureEach {
     }
   }
 }
+
+/**
+ * Configuration-Cache-safe Gradle task that automatically optimizes and compresses all PNG and WEBP
+ * assets under `src/main/res` and `src/main/assets` (skipping `.9.png` nine-patch assets):
+ * - PNG: Losslessly strips non-visual metadata chunks (`tEXt`, `zTXt`, `iTXt`, `tIME`, `pHYs`, `eXIf`)
+ *   and re-compresses pixel `IDAT` streams at maximum zlib level 9 (`Deflater.BEST_COMPRESSION`).
+ * - WEBP: Losslessly strips non-visual `EXIF` / `XMP ` RIFF metadata chunks and optionally invokes
+ *   `cwebp -lossless -m 6` if available on the host PATH.
+ * Files are atomically replaced ONLY when the optimized output is strictly smaller and verified valid.
+ */
+abstract class OptimizeImageAssetsTask : DefaultTask() {
+
+  @get:InputFiles
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val imageFiles: ConfigurableFileCollection
+
+  @get:OutputFile
+  abstract val reportFile: RegularFileProperty
+
+  @TaskAction
+  fun optimize() {
+    val reportLines = mutableListOf<String>()
+    var scannedCount = 0
+    var optimizedCount = 0
+    var totalBytesBefore = 0L
+    var totalBytesAfter = 0L
+
+    val files = imageFiles.files
+      .filter { it.isFile }
+      .sortedBy { it.path }
+
+    for (file in files) {
+      val lowerName = file.name.lowercase()
+      if (lowerName.endsWith(".9.png")) {
+        reportLines += "SKIP_9PATCH ${file.name}"
+        continue
+      }
+      if (!lowerName.endsWith(".png") && !lowerName.endsWith(".webp")) continue
+
+      val originalBytes = file.readBytes()
+      if (originalBytes.isEmpty()) continue
+      scannedCount++
+      totalBytesBefore += originalBytes.size
+
+      val candidateBytes: ByteArray? = when {
+        lowerName.endsWith(".png") -> optimizePngLossless(originalBytes)
+        lowerName.endsWith(".webp") -> optimizeWebpLossless(file, originalBytes)
+        else -> null
+      }
+
+      if (candidateBytes != null && candidateBytes.size < originalBytes.size) {
+        val tempFile = File(file.parentFile, "${file.name}.opt.tmp")
+        try {
+          tempFile.writeBytes(candidateBytes)
+          if (!tempFile.renameTo(file)) {
+            file.writeBytes(candidateBytes)
+          }
+          optimizedCount++
+          totalBytesAfter += candidateBytes.size
+          val saved = originalBytes.size - candidateBytes.size
+          reportLines += "OPTIMIZED ${file.name}: ${originalBytes.size} -> ${candidateBytes.size} bytes (-$saved B)"
+        } finally {
+          if (tempFile.exists()) tempFile.delete()
+        }
+      } else {
+        totalBytesAfter += originalBytes.size
+        reportLines += "ALREADY_OPTIMAL ${file.name}: ${originalBytes.size} bytes"
+      }
+    }
+
+    val totalSaved = (totalBytesBefore - totalBytesAfter).coerceAtLeast(0L)
+    val summary = buildString {
+      appendLine("ShareFlow Image Asset Optimization Report")
+      appendLine("Scanned: $scannedCount | Optimized: $optimizedCount | Before: $totalBytesBefore B | After: $totalBytesAfter B | Saved: $totalSaved B")
+      appendLine("---")
+      reportLines.forEach { appendLine(it) }
+    }
+
+    val outFile = reportFile.get().asFile
+    outFile.parentFile?.mkdirs()
+    outFile.writeText(summary)
+    logger.lifecycle("optimizeImageAssets: scanned=$scannedCount optimized=$optimizedCount saved=${totalSaved}B")
+  }
+
+  private fun optimizePngLossless(original: ByteArray): ByteArray? {
+    val pngSig = byteArrayOf(
+      0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+    )
+    if (original.size < pngSig.size || !original.copyOfRange(0, 8).contentEquals(pngSig)) {
+      return null
+    }
+    val strippableAncillary = setOf("tEXt", "zTXt", "iTXt", "tIME", "pHYs", "eXIf")
+
+    return runCatching {
+      val input = DataInputStream(ByteArrayInputStream(original, 8, original.size - 8))
+      val preIdatChunks = mutableListOf<Pair<String, ByteArray>>()
+      val postIdatChunks = mutableListOf<Pair<String, ByteArray>>()
+      val combinedIdat = ByteArrayOutputStream()
+      var seenIdat = false
+      var seenIend = false
+
+      while (input.available() >= 12) {
+        val length = input.readInt()
+        if (length < 0 || length > original.size) return null
+        val typeBytes = ByteArray(4)
+        input.readFully(typeBytes)
+        val type = String(typeBytes, Charsets.US_ASCII)
+        val data = ByteArray(length)
+        if (length > 0) input.readFully(data)
+        val expectedCrc = input.readInt().toLong() and 0xFFFFFFFFL
+
+        val crcCheck = CRC32().apply {
+          update(typeBytes)
+          update(data)
+        }
+        if (crcCheck.value != expectedCrc) return null
+
+        when (type) {
+          "IDAT" -> {
+            seenIdat = true
+            combinedIdat.write(data)
+          }
+          "IEND" -> {
+            seenIend = true
+            break
+          }
+          else -> {
+            if (type !in strippableAncillary) {
+              if (!seenIdat) preIdatChunks += type to data else postIdatChunks += type to data
+            }
+          }
+        }
+      }
+
+      if (!seenIdat || !seenIend) return null
+
+      val rawIdatBytes = combinedIdat.toByteArray()
+      val recompressedIdat = recompressZlibBest(rawIdatBytes) ?: rawIdatBytes
+      val bestIdat = if (recompressedIdat.size < rawIdatBytes.size) recompressedIdat else rawIdatBytes
+
+      val out = ByteArrayOutputStream(original.size)
+      out.write(pngSig)
+      val dos = DataOutputStream(out)
+
+      fun writeChunk(type: String, data: ByteArray) {
+        val typeBytes = type.toByteArray(Charsets.US_ASCII)
+        dos.writeInt(data.size)
+        dos.write(typeBytes)
+        if (data.isNotEmpty()) dos.write(data)
+        val crc = CRC32().apply {
+          update(typeBytes)
+          update(data)
+        }
+        dos.writeInt(crc.value.toInt())
+      }
+
+      preIdatChunks.forEach { (t, d) -> writeChunk(t, d) }
+      writeChunk("IDAT", bestIdat)
+      postIdatChunks.forEach { (t, d) -> writeChunk(t, d) }
+      writeChunk("IEND", ByteArray(0))
+      dos.flush()
+      out.toByteArray()
+    }.getOrNull()
+  }
+
+  private fun recompressZlibBest(compressed: ByteArray): ByteArray? {
+    val inflater = Inflater()
+    val deflater = Deflater(Deflater.BEST_COMPRESSION)
+    return try {
+      inflater.setInput(compressed)
+      val inflated = ByteArrayOutputStream(compressed.size * 2)
+      val buf = ByteArray(16 * 1024)
+      while (!inflater.finished()) {
+        val n = inflater.inflate(buf)
+        if (n == 0) {
+          if (inflater.needsInput() || inflater.needsDictionary()) break
+        } else {
+          inflated.write(buf, 0, n)
+        }
+      }
+      if (!inflater.finished()) return null
+
+      val rawPixels = inflated.toByteArray()
+      deflater.setInput(rawPixels)
+      deflater.finish()
+      val out = ByteArrayOutputStream(compressed.size)
+      while (!deflater.finished()) {
+        val n = deflater.deflate(buf)
+        if (n > 0) out.write(buf, 0, n)
+      }
+      out.toByteArray()
+    } catch (_: Throwable) {
+      null
+    } finally {
+      inflater.end()
+      deflater.end()
+    }
+  }
+
+  private fun optimizeWebpLossless(file: File, original: ByteArray): ByteArray? {
+    if (original.size < 12) return null
+    val riff = String(original, 0, 4, Charsets.US_ASCII)
+    val webp = String(original, 8, 4, Charsets.US_ASCII)
+    if (riff != "RIFF" || webp != "WEBP") return null
+
+    // 1. Pure-JVM RIFF metadata chunk stripper (strips non-visual EXIF & XMP chunks safely)
+    var bestBytes: ByteArray = stripWebpMetadataChunks(original) ?: original
+
+    // 2. If host has `cwebp`, attempt lossless max-effort (-m 6) compaction into a temp file
+    val cwebpTemp = File(file.parentFile, "${file.name}.cwebp.tmp")
+    try {
+      val proc = ProcessBuilder("cwebp", "-quiet", "-lossless", "-m", "6", file.absolutePath, "-o", cwebpTemp.absolutePath)
+        .redirectErrorStream(true)
+        .start()
+      val exit = proc.waitFor()
+      if (exit == 0 && cwebpTemp.isFile && cwebpTemp.length() in 12L until bestBytes.size.toLong()) {
+        val cwebpBytes = cwebpTemp.readBytes()
+        if (String(cwebpBytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+          String(cwebpBytes, 8, 4, Charsets.US_ASCII) == "WEBP"
+        ) {
+          bestBytes = cwebpBytes
+        }
+      }
+    } catch (_: Throwable) {
+      // `cwebp` is optional; pure-JVM path already executed safely.
+    } finally {
+      if (cwebpTemp.exists()) cwebpTemp.delete()
+    }
+
+    return if (bestBytes.size < original.size) bestBytes else null
+  }
+
+  private fun stripWebpMetadataChunks(original: ByteArray): ByteArray? {
+    return runCatching {
+      val out = ByteArrayOutputStream(original.size)
+      out.write("RIFF".toByteArray(Charsets.US_ASCII))
+      out.write(ByteArray(4)) // placeholder for RIFF payload length
+      out.write("WEBP".toByteArray(Charsets.US_ASCII))
+
+      var offset = 12
+      var strippedAny = false
+      while (offset + 8 <= original.size) {
+        val fourCc = String(original, offset, 4, Charsets.US_ASCII)
+        val chunkSize = ByteBuffer.wrap(original, offset + 4, 4)
+          .order(ByteOrder.LITTLE_ENDIAN)
+          .int
+        if (chunkSize < 0) return null
+        val paddedSize = chunkSize + (chunkSize and 1)
+        val nextOffset = offset + 8 + paddedSize
+        if (nextOffset > original.size) return null
+
+        if (fourCc == "EXIF" || fourCc == "XMP ") {
+          strippedAny = true
+        } else {
+          val chunkBytes = original.copyOfRange(offset, nextOffset)
+          // Clear EXIF (bit 3) and XMP (bit 2) flags in VP8X header if present
+          if (fourCc == "VP8X" && chunkBytes.size >= 12) {
+            chunkBytes[8] = (chunkBytes[8].toInt() and 0xF3).toByte()
+          }
+          out.write(chunkBytes)
+        }
+        offset = nextOffset
+      }
+      if (!strippedAny) return null
+      val result = out.toByteArray()
+      val riffSize = result.size - 8
+      ByteBuffer.wrap(result, 4, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(riffSize)
+      result
+    }.getOrNull()
+  }
+}
+
+val optimizeImageAssets = tasks.register<OptimizeImageAssetsTask>("optimizeImageAssets") {
+  group = "optimization"
+  description = "Automatically optimizes and compresses all PNG and WEBP assets in res/ and assets/ to reduce APK size."
+  imageFiles.from(
+    fileTree("src/main/res") {
+      include("**/*.png", "**/*.webp")
+      exclude("**/*.9.png")
+    },
+    fileTree("src/main/assets") {
+      include("**/*.png", "**/*.webp")
+      exclude("**/*.9.png")
+    }
+  )
+  reportFile.set(layout.buildDirectory.file("outputs/image-optimization/report.txt"))
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+  dependsOn(optimizeImageAssets)
+}
+

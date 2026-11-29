@@ -9,8 +9,13 @@ import android.os.Build
 import android.util.Size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import coil.ImageLoader
+import coil.compose.AsyncImage
 import coil.decode.DataSource
 import coil.disk.DiskCache
 import coil.fetch.DrawableResult
@@ -218,3 +223,42 @@ fun rememberPreviewImageRequest(
             .build()
     }
 }
+
+/**
+ * Downsampled, asynchronously decoded ShareFlow brand mark rendered via Coil so 512×512 WebP
+ * decoding never stalls the Main Thread on Onboarding, Home, Updates, or Update dialogs.
+ */
+@Composable
+fun ShareFlowBrandLogoImage(
+    drawableResId: Int,
+    contentDescription: String?,
+    targetSize: Dp,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val targetPx = remember(density, targetSize) {
+        with(density) { targetSize.roundToPx().coerceIn(48, 256) }
+    }
+    val request = remember(context, drawableResId, targetPx) {
+        ImageRequest.Builder(context)
+            .data(drawableResId)
+            .size(targetPx, targetPx)
+            .scale(Scale.FIT)
+            .precision(Precision.INEXACT)
+            .bitmapConfig(Bitmap.Config.RGB_565)
+            .allowHardware(true)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .memoryCacheKey("brand_logo_${drawableResId}_$targetPx")
+            .crossfade(false)
+            .build()
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        modifier = modifier
+    )
+}
+

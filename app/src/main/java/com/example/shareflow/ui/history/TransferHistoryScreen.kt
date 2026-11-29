@@ -82,16 +82,18 @@ fun TransferHistoryScreen(
     var previewRecord by remember { mutableStateOf<TransferRecord?>(null) }
 
     val settings by container.settingsRepository.settings.collectAsStateWithLifecycle(
-        initialValue = AppSettings()
+        initialValue = remember(container) { container.settingsRepository.peekInitialSettings() }
     )
-    val viewModel: HistoryViewModel = viewModel(
-        factory = shareFlowViewModelFactory {
+    val latestDeviceName by androidx.compose.runtime.rememberUpdatedState(settings.deviceName)
+    val viewModelFactory = remember(container) {
+        shareFlowViewModelFactory {
             HistoryViewModel(
                 repository = container.transferHistoryRepository,
-                localDeviceNameProvider = { settings.deviceName }
+                localDeviceNameProvider = { latestDeviceName }
             )
         }
-    )
+    }
+    val viewModel: HistoryViewModel = viewModel(factory = viewModelFactory)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     previewRecord?.let { record ->
@@ -250,7 +252,7 @@ fun TransferHistoryContent(
                         verticalArrangement = Arrangement.spacedBy(spacing.sm)
                     ) {
                         if (onNavigateBack == null) {
-                            item(key = "history_header") {
+                            item(key = "history_header", contentType = "header") {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -275,7 +277,7 @@ fun TransferHistoryContent(
                         }
 
                         if (hasAnyRecords) {
-                            item(key = "history_search") {
+                            item(key = "history_search", contentType = "search") {
                                 OutlinedTextField(
                                     value = uiState.searchQuery,
                                     onValueChange = onSearchQueryChange,
@@ -290,7 +292,7 @@ fun TransferHistoryContent(
                                 )
                             }
 
-                            item(key = "history_filters") {
+                            item(key = "history_filters", contentType = "filters") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -321,7 +323,7 @@ fun TransferHistoryContent(
                                 }
                             }
 
-                            item(key = "history_summary") {
+                            item(key = "history_summary", contentType = "summary") {
                                 Text(
                                     text = stringResource(
                                         R.string.history_summary_format,
@@ -337,7 +339,7 @@ fun TransferHistoryContent(
                         }
 
                         if (uiState.errorMessage != null) {
-                            item(key = "history_error") {
+                            item(key = "history_error", contentType = "error") {
                                 ErrorState(
                                     message = uiState.errorMessage,
                                     onRetry = onDismissError,
@@ -347,7 +349,7 @@ fun TransferHistoryContent(
                         }
 
                         if (uiState.records.isEmpty()) {
-                            item(key = "history_empty") {
+                            item(key = "history_empty", contentType = "empty") {
                                 EmptyState(
                                     icon = Icons.Filled.History,
                                     title = stringResource(R.string.history_empty_title),
@@ -358,7 +360,8 @@ fun TransferHistoryContent(
                         } else {
                             items(
                                 items = uiState.records,
-                                key = { it.id }
+                                key = { it.id },
+                                contentType = { "history_record" }
                             ) { record ->
                                 val sessionCount = uiState.sessionFileCounts[record.sessionId] ?: 1
                                 val routeText = if (record.direction == TransferDirection.SENT) {

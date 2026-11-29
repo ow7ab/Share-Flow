@@ -68,6 +68,17 @@ import com.example.shareflow.domain.model.AppLanguage
 import com.example.shareflow.domain.model.AppSettings
 import com.example.shareflow.domain.model.ShareFlowModuleId
 import com.example.shareflow.domain.model.TransferState
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.content.ContextCompat
+import com.example.shareflow.core.designsystem.theme.LocalShareFlowHostActivity
+import com.example.shareflow.core.designsystem.theme.findActivity
 import com.example.shareflow.ui.apps.AppSharingScreen
 import com.example.shareflow.ui.discovery.ConnectionDiagnosticsScreen
 import com.example.shareflow.ui.files.FileCategoryDetailScreen
@@ -76,7 +87,6 @@ import com.example.shareflow.ui.files.FilesScreen
 import com.example.shareflow.ui.history.TransferHistoryScreen
 import com.example.shareflow.ui.home.HomeDashboardScreen
 import com.example.shareflow.ui.media.ImageGalleryScreen
-import com.example.shareflow.ui.media.MediaScreen
 import com.example.shareflow.ui.media.MusicPlayerScreen
 import com.example.shareflow.ui.media.VideoPlayerScreen
 import com.example.shareflow.ui.migration.PhoneMigrationScreen
@@ -256,6 +266,7 @@ fun ShareFlowApp(
 
                 if (backgroundServicesReady) {
                     ShareFlowActiveSessionBridge(
+                        keepScreenOnDuringTransfer = settings.keepScreenOnDuringTransfer,
                         expandedUpdateVersionCode = expandedUpdateVersionCode,
                         onExpandedUpdateVersionCodeChange = { expandedUpdateVersionCode = it },
                         onOptionalBannerUpdateChanged = { bannerUpdate = it },
@@ -459,6 +470,7 @@ fun ShareFlowApp(
 
 @Composable
 private fun ShareFlowActiveSessionBridge(
+    keepScreenOnDuringTransfer: Boolean,
     expandedUpdateVersionCode: Int?,
     onExpandedUpdateVersionCodeChange: (Int?) -> Unit,
     onOptionalBannerUpdateChanged: (com.example.shareflow.data.update.UpdateDetails?) -> Unit,
@@ -468,7 +480,10 @@ private fun ShareFlowActiveSessionBridge(
     // Isolate each reactive bridge in its own restart scope so high-frequency transfer progress
     // or update download byte ticks NEVER trigger cross-bridge recompositions.
     NetworkAutoDiscoveryBridge()
-    TransferSessionMonitorBridge(onActiveTransferCountChanged = onActiveTransferCountChanged)
+    TransferSessionMonitorBridge(
+        keepScreenOnDuringTransfer = keepScreenOnDuringTransfer,
+        onActiveTransferCountChanged = onActiveTransferCountChanged
+    )
     IncomingApprovalAndOfferBridge()
     UpdateCoordinatorBridge(
         expandedUpdateVersionCode = expandedUpdateVersionCode,
@@ -509,22 +524,92 @@ private fun NetworkAutoDiscoveryBridge() {
 
 @Composable
 private fun TransferSessionMonitorBridge(
+    keepScreenOnDuringTransfer: Boolean,
     onActiveTransferCountChanged: (Int) -> Unit
 ) {
     val container = LocalAppContainer.current
+    val context = LocalContext.current
     val activeTransferSessions by container.transferManager.activeSessions
         .collectAsStateWithLifecycle()
     val activeCount = activeTransferSessions.size
     val isTransferring = activeTransferSessions.any { it.state == TransferState.TRANSFERRING }
+    val hasActiveRunningTransfer = activeTransferSessions.any { session ->
+        session.state == TransferState.CONNECTING ||
+            session.state == TransferState.WAITING_APPROVAL ||
+            session.state == TransferState.TRANSFERRING ||
+            session.state == TransferState.VERIFYING
+    }
+    val shouldKeepScreenOn = keepScreenOnDuringTransfer && hasActiveRunningTransfer
+
+    var requestedTransferNotificationPerm by remember(container) { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && activeTransferSessions.any { it.state.isActive }) {
+            com.example.shareflow.network.transfer.TransferForegroundService.startOrSync(context)
+        }
+    }
+
+    TransferKeepScreenOnEffect(keepScreenOn = shouldKeepScreenOn)
 
     LaunchedEffect(activeCount) {
         onActiveTransferCountChanged(activeCount)
+    }
+
+    LaunchedEffect(hasActiveRunningTransfer) {
+        if (hasActiveRunningTransfer &&
+            !requestedTransferNotificationPerm &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                requestedTransferNotificationPerm = true
+                runCatching {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
     }
 
     LaunchedEffect(isTransferring) {
         if (isTransferring || container.isSmartCoordinatorInitialized) {
             runCatching { container.smartConnectionCoordinator.notifyTransferActivity(isTransferring) }
                 .onFailure { if (it is CancellationException) throw it }
+        }
+    }
+}
+
+/**
+ * Applies [WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON] and [android.view.View.setKeepScreenOn]
+ * strictly while large file transfers are actively running and the user's setting is enabled,
+ * releasing the wake flag immediately when transfers finish, pause, or leave composition.
+ */
+@Composable
+internal fun TransferKeepScreenOnEffect(keepScreenOn: Boolean) {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val hostActivity = LocalShareFlowHostActivity.current ?: remember(context) { context.findActivity() }
+
+    DisposableEffect(view, hostActivity, keepScreenOn) {
+        if (keepScreenOn) {
+            view.keepScreenOn = true
+            runCatching {
+                hostActivity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        } else {
+            view.keepScreenOn = false
+            runCatching {
+                hostActivity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+        onDispose {
+            view.keepScreenOn = false
+            runCatching {
+                hostActivity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
         }
     }
 }

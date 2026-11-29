@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.InstallMobile
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.BrightnessLow
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -119,15 +121,19 @@ fun TransferProgressScreen(
     val context = LocalContext.current
     val hostActivity = LocalShareFlowHostActivity.current
     val scope = rememberCoroutineScope()
-    val viewModel: TransferViewModel = viewModel(
-        factory = shareFlowViewModelFactory {
+    val factory = remember(container) {
+        shareFlowViewModelFactory {
             TransferViewModel(
                 transferManager = container.transferManager,
                 connectionRepository = container.connectionRepository
             )
         }
-    )
+    }
+    val viewModel: TransferViewModel = viewModel(factory = factory)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val appSettings by container.settingsRepository.settings.collectAsStateWithLifecycle(
+        initialValue = remember(container) { container.settingsRepository.peekInitialSettings() }
+    )
     val receivedApks by container.appSharingRepository.observeReceivedApks()
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val installState by container.applicationInstallationManager.installState.collectAsStateWithLifecycle()
@@ -136,6 +142,22 @@ fun TransferProgressScreen(
     var previewFile by remember { mutableStateOf<LocalFileEntry?>(null) }
     var resumeTick by remember { mutableIntStateOf(0) }
     val resolvedPackagesByKey = remember { mutableStateMapOf<String, String>() }
+    val receivedApkByPath = remember(receivedApks) {
+        receivedApks.associateBy { it.filePath }
+    }
+    val receivedApkByLowerFileName = remember(receivedApks) {
+        receivedApks.associateBy { it.fileName.lowercase() }
+    }
+    val receivedApkByLowerLabel = remember(receivedApks) {
+        buildMap {
+            receivedApks.forEach { apk ->
+                val normalized = apk.appLabel?.lowercase()
+                if (!normalized.isNullOrBlank()) {
+                    put(normalized, apk)
+                }
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -176,13 +198,17 @@ fun TransferProgressScreen(
 
     fun resolvePackageForDisplayItem(displayItem: TransferDisplayItem): String? {
         resolvedPackagesByKey[displayItem.key]?.let { return it }
-        return receivedApks.firstOrNull { apk ->
-            val targetFile = displayItem.iconApkPathOrUri?.let(AppIconBitmapCache::resolveLocalApkFile)
-            (targetFile != null && apk.filePath == targetFile.absolutePath) ||
-                (!displayItem.bundleFolderName.isNullOrBlank() && apk.filePath.contains(displayItem.bundleFolderName)) ||
-                apk.fileName.equals(displayItem.rawFileName, ignoreCase = true) ||
-                apk.appLabel.equals(displayItem.displayTitle, ignoreCase = true)
-        }?.packageName
+        val targetPath = displayItem.iconApkPathOrUri?.let(AppIconBitmapCache::resolveLocalApkFile)?.absolutePath
+        if (targetPath != null) {
+            receivedApkByPath[targetPath]?.packageName?.let { return it }
+        }
+        receivedApkByLowerFileName[displayItem.rawFileName.lowercase()]?.packageName?.let { return it }
+        receivedApkByLowerLabel[displayItem.displayTitle.lowercase()]?.packageName?.let { return it }
+        val bundle = displayItem.bundleFolderName
+        if (!bundle.isNullOrBlank()) {
+            return receivedApks.firstOrNull { it.filePath.contains(bundle) }?.packageName
+        }
+        return null
     }
 
     fun canQuickOpenDisplayItem(displayItem: TransferDisplayItem): Boolean {
@@ -277,8 +303,19 @@ fun TransferProgressScreen(
         it.direction == TransferDirection.RECEIVED && it.state == TransferState.COMPLETED
     }
 
+    val onToggleKeepScreenOn = remember(container, scope) {
+        { enabled: Boolean ->
+            scope.launch {
+                container.settingsRepository.updateKeepScreenOnDuringTransfer(enabled)
+            }
+            Unit
+        }
+    }
+
     TransferProgressContent(
         uiState = uiState,
+        keepScreenOnDuringTransfer = appSettings.keepScreenOnDuringTransfer,
+        onToggleKeepScreenOn = onToggleKeepScreenOn,
         onNavigateBack = onNavigateBack,
         onOpenSend = onOpenSend,
         onOpenHistory = onOpenHistory,
@@ -343,6 +380,8 @@ fun TransferProgressContent(
     onRetrySession: (String) -> Unit,
     onCancelSession: (String) -> Unit,
     onConsumeFeedback: () -> Unit,
+    keepScreenOnDuringTransfer: Boolean = true,
+    onToggleKeepScreenOn: ((Boolean) -> Unit)? = null,
     onViewFile: ((TransferDisplayItem) -> Unit)? = null,
     onInstallApp: ((TransferDisplayItem) -> Unit)? = null,
     onQuickOpenApp: ((TransferDisplayItem) -> Unit)? = null,
@@ -388,6 +427,28 @@ fun TransferProgressContent(
                 title = stringResource(R.string.transfer_progress_title),
                 onNavigateBack = onNavigateBack,
                 actions = {
+                    if (onToggleKeepScreenOn != null) {
+                        IconButton(
+                            onClick = { onToggleKeepScreenOn(!keepScreenOnDuringTransfer) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("transfer_keep_screen_on_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (keepScreenOnDuringTransfer) {
+                                    Icons.Filled.BrightnessHigh
+                                } else {
+                                    Icons.Outlined.BrightnessLow
+                                },
+                                contentDescription = stringResource(R.string.transfer_keep_screen_on_toggle_cd),
+                                tint = if (keepScreenOnDuringTransfer) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onOpenHistory,
                         modifier = Modifier
@@ -520,19 +581,26 @@ fun TransferSessionProgressCard(
         } ?: displayItems.firstOrNull()
     }
 
+    val reducedMotion = ShareFlowDesign.reducedMotion
     val progress = session.progressFraction
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "session_progress"
-    )
+    val animatedProgress = if (reducedMotion || session.state.isTerminal) {
+        progress
+    } else {
+        animateFloatAsState(
+            targetValue = progress,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "session_progress"
+        ).value
+    }
 
     val stateLabel = transferStateLabel(session.state)
     val (stateBg, stateFg) = transferStateColors(session.state)
-    val cleanCompletedCount = displayItems.count { it.state == TransferState.COMPLETED }
+    val cleanCompletedCount = remember(displayItems) {
+        displayItems.count { it.state == TransferState.COMPLETED }
+    }
     val cleanTotalCount = if (displayItems.isNotEmpty()) displayItems.size else session.totalFileCount
 
     Surface(

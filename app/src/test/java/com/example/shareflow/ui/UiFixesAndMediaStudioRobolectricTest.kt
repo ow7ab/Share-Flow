@@ -685,6 +685,6 @@ class UiFixesAndMediaStudioRobolectricTest {
             Regex("^[1-9][0-9]*$").matches(BuildConfig.VERSION_NAME)
         )
         assertEquals(BuildConfig.VERSION_CODE.toString(), BuildConfig.VERSION_NAME)
-        assertTrue("VERSION_CODE must be monotonic >= 29", BuildConfig.VERSION_CODE >= 29)
+        assertTrue("VERSION_CODE must be monotonic >= 30", BuildConfig.VERSION_CODE >= 30)
     }
 }

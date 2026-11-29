@@ -1421,6 +1421,37 @@
     <string name="updates_err_server_unavailable">GitHub Releases servers are temporarily unavailable. Please try again shortly.</string>
     <string name="updates_err_release_not_found">No official release package was found on GitHub Releases yet.</string>
     <string name="updates_allow_notifications_action">Enable Push Alerts</string>
+
+    <!-- Persistent Foreground Transfer Notification -->
+    <string name="transfer_notif_channel_progress_name">Active File Transfers</string>
+    <string name="transfer_notif_channel_progress_desc">Live real-time progress bar while sending or receiving files in the background.</string>
+    <string name="transfer_notif_channel_status_name">Transfer Results</string>
+    <string name="transfer_notif_channel_status_desc">Alerts when a background file transfer finishes or encounters an error.</string>
+    <string name="transfer_notif_title_sending">Sending • %1$s</string>
+    <string name="transfer_notif_title_receiving">Receiving • %1$s</string>
+    <string name="transfer_notif_title_sending_multi">Sending %1$d of %2$d • %3$s</string>
+    <string name="transfer_notif_title_receiving_multi">Receiving %1$d of %2$d • %3$s</string>
+    <string name="transfer_notif_title_preparing">Preparing secure transfer…</string>
+    <string name="transfer_notif_title_verifying">Verifying file integrity • %1$s</string>
+    <string name="transfer_notif_title_paused">Transfer paused • %1$s</string>
+    <string name="transfer_notif_body_preparing">Establishing encrypted peer-to-peer transfer…</string>
+    <string name="transfer_notif_body_progress_with_speed">%1$s • %2$s / %3$s • %4$s</string>
+    <string name="transfer_notif_body_progress_with_eta">%1$s • %2$s / %3$s • %4$s • %5$s</string>
+    <string name="transfer_notif_body_progress_simple">%1$s • %2$s / %3$s</string>
+    <string name="transfer_notif_body_verifying">Verifying SHA-256 checksum…</string>
+    <string name="transfer_notif_action_cancel">Cancel</string>
+    <string name="transfer_notif_done_title_sent">Files sent</string>
+    <string name="transfer_notif_done_title_received">Files received</string>
+    <string name="transfer_notif_done_body_format">%1$d file(s) verified with %2$s</string>
+    <string name="transfer_notif_failed_title">Transfer interrupted</string>
+    <string name="transfer_notif_failed_body_format">Tap to review or resume transfer with %1$s</string>
+
+    <!-- Keep Screen On Transfer Setting -->
+    <string name="settings_section_transfer_behavior">Transfer Screen</string>
+    <string name="settings_keep_screen_on_title">Keep screen on during transfers</string>
+    <string name="settings_keep_screen_on_desc">Prevent the device from sleeping while sending or receiving large files.</string>
+    <string name="transfer_keep_screen_on_active_badge">Screen awake</string>
+    <string name="transfer_keep_screen_on_toggle_cd">Toggle keep screen on during transfers</string>
 </resources>
 
 

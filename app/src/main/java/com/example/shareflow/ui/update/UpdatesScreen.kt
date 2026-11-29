@@ -74,7 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import com.example.shareflow.core.common.ShareFlowBrandLogoImage
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -407,9 +407,10 @@ fun UpdatesScreenContent(
                                         .padding(6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.ic_shareflow_foreground_art),
+                                    ShareFlowBrandLogoImage(
+                                        drawableResId = R.drawable.ic_shareflow_foreground_art,
                                         contentDescription = stringResource(R.string.cd_app_logo),
+                                        targetSize = 64.dp,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize()
                                     )

@@ -180,9 +180,13 @@ internal fun LazyListScope.sendPhotosTabItems(
     }
 
     if (uiState.photoFilter == SendPhotoFilter.ALBUMS && uiState.availableAlbums.isNotEmpty()) {
-        item(key = "photos_album_chips") {
+        item(key = "photos_album_chips", contentType = "album_chips_row") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(ShareFlowDesign.spacing.xs)) {
-                items(uiState.availableAlbums, key = { it }) { album ->
+                items(
+                    items = uiState.availableAlbums,
+                    key = { it },
+                    contentType = { "album_chip" }
+                ) { album ->
                     val albumSelected = uiState.selectedAlbum == album
                     FilterChip(
                         selected = albumSelected,
@@ -198,7 +202,7 @@ internal fun LazyListScope.sendPhotosTabItems(
     }
 
     if (uiState.isLoadingPhotos) {
-        item(key = "photos_loading") {
+        item(key = "photos_loading", contentType = "loading") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -212,7 +216,7 @@ internal fun LazyListScope.sendPhotosTabItems(
             }
         }
     } else if (uiState.visiblePhotos.isEmpty()) {
-        item(key = "photos_empty") {
+        item(key = "photos_empty", contentType = "empty") {
             EmptyState(
                 icon = Icons.Filled.Image,
                 title = stringResource(R.string.send_photos_empty_title),
@@ -224,7 +228,11 @@ internal fun LazyListScope.sendPhotosTabItems(
         }
     } else {
         val rows = uiState.visiblePhotos.chunked(3)
-        items(items = rows, key = { row -> row.joinToString("|") { it.uriString } }) { rowPhotos ->
+        items(
+            items = rows,
+            key = { row -> "photo_row_${row.first().uriString}" },
+            contentType = { "photo_row" }
+        ) { rowPhotos ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(ShareFlowDesign.spacing.xs)
@@ -404,7 +412,7 @@ internal fun LazyListScope.sendVideosTabItems(
             }
         }
     } else if (uiState.videos.isEmpty()) {
-        item(key = "videos_empty") {
+        item(key = "videos_empty", contentType = "empty") {
             EmptyState(
                 icon = Icons.Filled.VideoLibrary,
                 title = stringResource(R.string.send_videos_empty_title),
@@ -416,7 +424,11 @@ internal fun LazyListScope.sendVideosTabItems(
         }
     } else {
         val rows = uiState.videos.chunked(2)
-        items(items = rows, key = { row -> "vid_row_" + row.joinToString("|") { it.uriString } }) { rowVideos ->
+        items(
+            items = rows,
+            key = { row -> "vid_row_${row.first().uriString}" },
+            contentType = { "video_row" }
+        ) { rowVideos ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(ShareFlowDesign.spacing.xs)
@@ -668,7 +680,7 @@ internal fun LazyListScope.sendAppsTabItems(
             }
         }
     } else if (uiState.visibleApps.isEmpty()) {
-        item(key = "apps_empty") {
+        item(key = "apps_empty", contentType = "empty") {
             EmptyState(
                 icon = Icons.Filled.Android,
                 title = stringResource(R.string.apps_empty_title),
@@ -677,7 +689,11 @@ internal fun LazyListScope.sendAppsTabItems(
             )
         }
     } else {
-        items(items = uiState.visibleApps, key = { "app_${it.packageName}" }) { app ->
+        items(
+            items = uiState.visibleApps,
+            key = { "app_${it.packageName}" },
+            contentType = { "app_row" }
+        ) { app ->
             val selected = app.packageName in uiState.selectedAppPackages
             InstalledAppSelectionCard(
                 app = app,
@@ -782,6 +798,15 @@ private fun InstalledAppSelectionCard(
     }
 }
 
+private val SEND_FILE_CATEGORIES: List<Pair<FileCategory?, Int>> = listOf(
+    null to R.string.send_files_filter_all,
+    FileCategory.DOCUMENTS to R.string.send_files_filter_docs,
+    FileCategory.AUDIO to R.string.send_files_filter_audio,
+    FileCategory.ARCHIVES to R.string.send_files_filter_archives,
+    FileCategory.APKS to R.string.send_files_filter_apks,
+    FileCategory.OTHER to R.string.send_files_filter_other
+)
+
 internal fun LazyListScope.sendFilesTabItems(
     uiState: SendUiState,
     onSelectCategory: (FileCategory?) -> Unit,
@@ -792,18 +817,14 @@ internal fun LazyListScope.sendFilesTabItems(
     onPreviewFile: (LocalFileEntry) -> Unit = {},
     onRemoveSelectedFile: (String) -> Unit
 ) {
-    item(key = "files_category_chips") {
+    item(key = "files_category_chips", contentType = "category_chips_row") {
         val spacing = ShareFlowDesign.spacing
-        val fileCategories: List<Pair<FileCategory?, Int>> = listOf(
-            null to R.string.send_files_filter_all,
-            FileCategory.DOCUMENTS to R.string.send_files_filter_docs,
-            FileCategory.AUDIO to R.string.send_files_filter_audio,
-            FileCategory.ARCHIVES to R.string.send_files_filter_archives,
-            FileCategory.APKS to R.string.send_files_filter_apks,
-            FileCategory.OTHER to R.string.send_files_filter_other
-        )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-            items(fileCategories) { (category, labelRes) ->
+            items(
+                items = SEND_FILE_CATEGORIES,
+                key = { (category, _) -> category?.name ?: "ALL" },
+                contentType = { "category_chip" }
+            ) { (category, labelRes) ->
                 val catSelected = uiState.activeCategory == category
                 FilterChip(
                     selected = catSelected,
@@ -818,7 +839,7 @@ internal fun LazyListScope.sendFilesTabItems(
         }
     }
 
-    item(key = "files_saf_pickers") {
+    item(key = "files_saf_pickers", contentType = "saf_pickers") {
         val spacing = ShareFlowDesign.spacing
         Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
             SecondaryActionButton(
@@ -844,7 +865,7 @@ internal fun LazyListScope.sendFilesTabItems(
 
     val browsed = uiState.visibleBrowsedFiles
     if (browsed.isNotEmpty()) {
-        item(key = "files_select_all_row") {
+        item(key = "files_select_all_row", contentType = "select_all_row") {
             val allSelected = browsed.all { it.uriString in uiState.selectedUriSet }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -858,7 +879,11 @@ internal fun LazyListScope.sendFilesTabItems(
                 }
             }
         }
-        items(items = browsed, key = { "browsed_${it.uriString}" }) { file ->
+        items(
+            items = browsed,
+            key = { "browsed_${it.uriString}" },
+            contentType = { "browsed_file" }
+        ) { file ->
             val selected = file.uriString in uiState.selectedUriSet
             FileItem(
                 file = file,
@@ -885,7 +910,7 @@ internal fun LazyListScope.sendFilesTabItems(
             )
         }
     } else if (uiState.filteredFiles.isEmpty()) {
-        item(key = "files_empty") {
+        item(key = "files_empty", contentType = "empty") {
             EmptyState(
                 icon = Icons.Filled.FolderOpen,
                 title = stringResource(R.string.send_empty_title),
@@ -894,7 +919,11 @@ internal fun LazyListScope.sendFilesTabItems(
             )
         }
     } else {
-        items(items = uiState.filteredFiles, key = { "sel_${it.uriString}" }) { file ->
+        items(
+            items = uiState.filteredFiles,
+            key = { "sel_${it.uriString}" },
+            contentType = { "selected_file" }
+        ) { file ->
             FileItem(
                 file = file,
                 onClick = { onPreviewFile(file) },

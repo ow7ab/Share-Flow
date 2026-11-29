@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -56,7 +58,8 @@ class TransferManager(
     private val dispatchers: DispatcherProvider,
     private val clock: Clock = SystemClock(),
     private val requireExplicitOfferApproval: Boolean = false,
-    private val chunkProcessor: ChunkProcessor? = null
+    private val chunkProcessor: ChunkProcessor? = null,
+    private val onActiveTransferPresenceChanged: (Boolean) -> Unit = {}
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
     private val sendStartMutex = Mutex()
@@ -93,16 +96,16 @@ class TransferManager(
         initialValue = emptyList()
     )
 
-    val activeSessions: StateFlow<List<TransferSession>> = combine(
-        allSessions,
-        liveSessionsById
-    ) { sessions, _ ->
-        sessions.filter { it.state.isActive || it.isResumable }
-    }.stateIn(
-        scope = scope,
-        started = SharingStarted.Eagerly,
-        initialValue = emptyList()
-    )
+    val activeSessions: StateFlow<List<TransferSession>> = allSessions
+        .map { sessions ->
+            sessions.filter { it.state.isActive || it.isResumable }
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = scope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
 
     private var receiverListenerJob: Job? = null
     private var observedChannelSessionId: String? = null
@@ -120,6 +123,18 @@ class TransferManager(
                     nowEpochMillis = clock.nowEpochMillis()
                 )
             }
+        }
+        scope.launch {
+            var lastActivePresence = false
+            activeSessions
+                .map { sessions -> sessions.any { it.state.isActive } }
+                .distinctUntilChanged()
+                .collect { hasActive ->
+                    if (hasActive != lastActivePresence) {
+                        lastActivePresence = hasActive
+                        runCatching { onActiveTransferPresenceChanged(hasActive) }
+                    }
+                }
         }
         observeConnectionCoordinator()
     }

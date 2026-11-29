@@ -119,7 +119,7 @@ class AppSharingUiTest {
         composeRule.onNodeWithTag("apps_installed_list")
             .performScrollToNode(hasTestTag("app_item_com.example.notes"))
         composeRule.onNodeWithText("Quick Notes").assertIsDisplayed()
-        composeRule.onNodeWithText("com.example.notes").assertIsDisplayed()
+        composeRule.onNodeWithText("v2.1.0", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("app_checkbox_com.example.notes").assertIsEnabled()
 
         composeRule.onNodeWithTag("apps_installed_list")

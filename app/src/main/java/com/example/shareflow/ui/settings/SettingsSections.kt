@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -68,7 +71,9 @@ internal fun GeneralDeviceSettingsCard(
     deviceNameError: Boolean,
     isSaving: Boolean,
     onDeviceNameDraftChange: (String) -> Unit,
-    onSaveDeviceName: () -> Unit
+    onSaveDeviceName: () -> Unit,
+    keepScreenOnDuringTransfer: Boolean = true,
+    onKeepScreenOnDuringTransferChanged: (Boolean) -> Unit = {}
 ) {
     val spacing = ShareFlowDesign.spacing
     val inputColors = ShareFlowInputDefaults.outlinedTextFieldColors()
@@ -212,6 +217,51 @@ internal fun GeneralDeviceSettingsCard(
                     modifier = Modifier
                         .align(Alignment.End)
                         .testTag("settings_save_device_name_button")
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // 4. Keep Screen On During Large File Transfers
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        role = Role.Switch,
+                        onClick = { onKeepScreenOnDuringTransferChanged(!keepScreenOnDuringTransfer) }
+                    )
+                    .padding(vertical = 2.dp)
+                    .testTag("settings_keep_screen_on_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.BrightnessHigh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_keep_screen_on_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_keep_screen_on_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = keepScreenOnDuringTransfer,
+                    onCheckedChange = onKeepScreenOnDuringTransferChanged,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_keep_screen_on_switch")
                 )
             }
         }

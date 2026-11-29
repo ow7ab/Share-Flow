@@ -97,8 +97,8 @@ fun AppSharingScreen(
     modifier: Modifier = Modifier
 ) {
     val container = LocalAppContainer.current
-    val viewModel: AppSharingViewModel = viewModel(
-        factory = shareFlowViewModelFactory {
+    val viewModelFactory = remember(container) {
+        shareFlowViewModelFactory {
             AppSharingViewModel(
                 appSharingRepository = container.appSharingRepository,
                 localSessionController = container.localSessionController,
@@ -106,7 +106,8 @@ fun AppSharingScreen(
                 transferManager = container.transferManager
             )
         }
-    )
+    }
+    val viewModel: AppSharingViewModel = viewModel(factory = viewModelFactory)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val hostActivity = LocalShareFlowHostActivity.current
@@ -417,7 +418,7 @@ private fun InstalledAppsTabContent(
             ),
             verticalArrangement = Arrangement.spacedBy(spacing.sm)
         ) {
-            item(key = "visibility_notice") {
+            item(key = "visibility_notice", contentType = "notice") {
                 Surface(
                     shape = ShareFlowDesign.shapes.card,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -452,7 +453,7 @@ private fun InstalledAppsTabContent(
                 }
             }
 
-            item(key = "search_and_filter") {
+            item(key = "search_and_filter", contentType = "search") {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs)
@@ -538,7 +539,8 @@ private fun InstalledAppsTabContent(
                 else -> {
                     items(
                         items = uiState.filteredInstalledApps,
-                        key = { it.packageName }
+                        key = { it.packageName },
+                        contentType = { "installed_app" }
                     ) { app ->
                         InstalledAppCard(
                             app = app,
@@ -550,7 +552,7 @@ private fun InstalledAppsTabContent(
                 }
             }
 
-            item(key = "bottom_spacer") {
+            item(key = "bottom_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(spacing.md))
             }
         }
@@ -709,7 +711,7 @@ private fun ReceivedApksTabContent(
             verticalArrangement = Arrangement.spacedBy(spacing.sm)
         ) {
             if (receivedApks.isEmpty()) {
-                item(key = "received_empty") {
+                item(key = "received_empty", contentType = "empty") {
                     EmptyState(
                         icon = Icons.Filled.InstallMobile,
                         title = stringResource(R.string.apps_received_empty_title),
@@ -720,7 +722,8 @@ private fun ReceivedApksTabContent(
             } else {
                 items(
                     items = receivedApks,
-                    key = { it.id }
+                    key = { it.id },
+                    contentType = { "received_apk" }
                 ) { apk ->
                     ReceivedApkCard(
                         apk = apk,
@@ -729,7 +732,7 @@ private fun ReceivedApksTabContent(
                 }
             }
 
-            item(key = "received_bottom_spacer") {
+            item(key = "received_bottom_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(spacing.md))
             }
         }

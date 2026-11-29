@@ -129,6 +129,7 @@ fun SettingsScreen(
         onOpenUpdates = onOpenUpdates,
         onInstallVerifiedCloudUpdate = onInstallVerifiedCloudUpdate,
         onAutoCheckUpdatesOnLaunchChanged = viewModel::onAutoCheckUpdatesOnLaunchChanged,
+        onKeepScreenOnDuringTransferChanged = viewModel::onKeepScreenOnDuringTransferChanged,
         topBarClearance = topBarClearance,
         bottomBarClearance = bottomBarClearance,
         modifier = modifier
@@ -176,6 +177,7 @@ fun SettingsContent(
     onOpenUpdates: (() -> Unit)? = null,
     onInstallVerifiedCloudUpdate: (String) -> Unit = {},
     onAutoCheckUpdatesOnLaunchChanged: (Boolean) -> Unit = {},
+    onKeepScreenOnDuringTransferChanged: (Boolean) -> Unit = {},
     topBarClearance: Dp = 0.dp,
     bottomBarClearance: Dp = 0.dp,
     modifier: Modifier = Modifier
@@ -335,7 +337,9 @@ fun SettingsContent(
                         deviceNameError = uiState.deviceNameError,
                         isSaving = uiState.isSaving,
                         onDeviceNameDraftChange = onDeviceNameDraftChange,
-                        onSaveDeviceName = onSaveDeviceName
+                        onSaveDeviceName = onSaveDeviceName,
+                        keepScreenOnDuringTransfer = uiState.settings.keepScreenOnDuringTransfer,
+                        onKeepScreenOnDuringTransferChanged = onKeepScreenOnDuringTransferChanged
                     )
                 }
 

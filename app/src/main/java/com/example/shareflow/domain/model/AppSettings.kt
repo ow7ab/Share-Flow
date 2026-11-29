@@ -77,7 +77,8 @@ data class AppSettings(
     val biometricUnlockPreferred: Boolean = true,
     val cloudUpdateManifestUrl: String = "",
     val hasCompletedOnboarding: Boolean = false,
-    val autoCheckUpdatesOnLaunch: Boolean = true
+    val autoCheckUpdatesOnLaunch: Boolean = true,
+    val keepScreenOnDuringTransfer: Boolean = true
 ) {
     companion object {
         const val DEFAULT_DEVICE_NAME = "ShareFlow Device"

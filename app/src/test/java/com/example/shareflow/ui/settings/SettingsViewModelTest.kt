@@ -138,4 +138,22 @@ class SettingsViewModelTest {
             assertEquals(1, keystoreChecks)
             assertTrue(viewModel.uiState.value.isKeystoreAvailable)
         }
+
+    @Test
+    fun `toggles keep screen on during transfer setting cleanly`() = runTest(mainDispatcherRule.dispatcher) {
+        val fakeRepo = FakeSettingsRepository()
+        val viewModel = SettingsViewModel(fakeRepo, FakeKeystoreCipher(available = true))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.settings.keepScreenOnDuringTransfer)
+
+        viewModel.onKeepScreenOnDuringTransferChanged(false)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.settings.keepScreenOnDuringTransfer)
+
+        viewModel.onKeepScreenOnDuringTransferChanged(true)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.settings.keepScreenOnDuringTransfer)
+    }
 }
+

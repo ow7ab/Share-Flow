@@ -1,5 +1,6 @@
 package com.example.shareflow.ui.vault
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,11 +40,13 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -50,6 +54,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.R
 import com.example.shareflow.core.common.ShareFlowFormatters
 import com.example.shareflow.core.designsystem.components.SecondaryActionButton
@@ -329,23 +335,75 @@ internal fun VaultItemDetailsDialog(
     )
 }
 
+private sealed interface VaultDecodedPreview {
+    data object Loading : VaultDecodedPreview
+    data class ImageReady(val bitmap: ImageBitmap) : VaultDecodedPreview
+    data class TextReady(val text: String) : VaultDecodedPreview
+    data object Unavailable : VaultDecodedPreview
+}
+
+internal fun computeVaultPreviewSampleSize(
+    rawWidth: Int,
+    rawHeight: Int,
+    maxDimensionPx: Int = 1280
+): Int {
+    if (rawWidth <= 0 || rawHeight <= 0) return 1
+    val boundedMax = maxDimensionPx.coerceIn(256, 2048)
+    var sampleSize = 1
+    while ((rawWidth / (sampleSize * 2)) >= boundedMax || (rawHeight / (sampleSize * 2)) >= boundedMax) {
+        sampleSize *= 2
+    }
+    return sampleSize
+}
+
+/**
+ * Decodes decrypted in-memory image bytes with two-pass `inJustDecodeBounds` + power-of-2
+ * `inSampleSize` downsampling so high-resolution photos never cause Main-Thread jank or OOM.
+ */
+internal fun decodeBoundedVaultPreviewBitmap(
+    bytes: ByteArray,
+    maxDimensionPx: Int = 1280
+): Bitmap? {
+    if (bytes.isEmpty()) return null
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val rawW = bounds.outWidth
+        val rawH = bounds.outHeight
+        if (rawW <= 0 || rawH <= 0) {
+            return@runCatching null
+        }
+        val sampleSize = computeVaultPreviewSampleSize(rawW, rawH, maxDimensionPx)
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+    }.getOrNull()
+}
+
 @Composable
 internal fun VaultInMemoryPreviewDialog(
     preview: VaultPreviewContent,
     onClose: () -> Unit
 ) {
     val isImage = preview.item.originalMimeType.startsWith("image/", ignoreCase = true)
-    val decodedBitmap = remember(preview.item.id) {
-        if (isImage) {
-            runCatching {
-                BitmapFactory.decodeByteArray(preview.bytes, 0, preview.bytes.size)?.asImageBitmap()
-            }.getOrNull()
-        } else {
-            null
+    val decodedPreview by produceState<VaultDecodedPreview>(
+        initialValue = VaultDecodedPreview.Loading,
+        key1 = preview.item.id,
+        key2 = isImage
+    ) {
+        value = withContext(Dispatchers.Default) {
+            if (isImage) {
+                val bmp = decodeBoundedVaultPreviewBitmap(preview.bytes)
+                if (bmp != null) VaultDecodedPreview.ImageReady(bmp.asImageBitmap()) else VaultDecodedPreview.Unavailable
+            } else {
+                val text = runCatching {
+                    String(preview.bytes, Charsets.UTF_8).take(12_000)
+                }.getOrNull()
+                if (text != null) VaultDecodedPreview.TextReady(text) else VaultDecodedPreview.Unavailable
+            }
         }
-    }
-    val textBody = remember(preview.item.id) {
-        if (!isImage) String(preview.bytes, Charsets.UTF_8).take(12_000) else null
     }
 
     AlertDialog(
@@ -370,25 +428,42 @@ internal fun VaultInMemoryPreviewDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                if (decodedBitmap != null) {
-                    Image(
-                        bitmap = decodedBitmap,
-                        contentDescription = preview.item.displayName,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 280.dp)
-                    )
-                } else if (textBody != null) {
-                    Text(
-                        text = textBody,
-                        style = ShareFlowMonoStyle
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.vault_preview_unavailable),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                when (val state = decodedPreview) {
+                    VaultDecodedPreview.Loading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                            )
+                        }
+                    }
+                    is VaultDecodedPreview.ImageReady -> {
+                        Image(
+                            bitmap = state.bitmap,
+                            contentDescription = preview.item.displayName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 280.dp)
+                        )
+                    }
+                    is VaultDecodedPreview.TextReady -> {
+                        Text(
+                            text = state.text,
+                            style = ShareFlowMonoStyle
+                        )
+                    }
+                    VaultDecodedPreview.Unavailable -> {
+                        Text(
+                            text = stringResource(R.string.vault_preview_unavailable),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
             }
         },

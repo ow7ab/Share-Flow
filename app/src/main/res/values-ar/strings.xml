@@ -1421,6 +1421,37 @@
     <string name="updates_err_server_unavailable">خوادم GitHub Releases غير متاحة مؤقتاً. يرجى المحاولة بعد قليل.</string>
     <string name="updates_err_release_not_found">لا يوجد ملف إصدار رسمي منشور حالياً على GitHub Releases.</string>
     <string name="updates_allow_notifications_action">تفعيل إشعارات التحديثات</string>
+
+    <!-- Persistent Foreground Transfer Notification -->
+    <string name="transfer_notif_channel_progress_name">عمليات نقل الملفات النشطة</string>
+    <string name="transfer_notif_channel_progress_desc">شريط تقدم حي ومستمر أثناء إرسال أو استقبال الملفات في الخلفية.</string>
+    <string name="transfer_notif_channel_status_name">نتائج النقل</string>
+    <string name="transfer_notif_channel_status_desc">تنبيهات عند اكتمال عملية نقل الملفات في الخلفية أو توقفها.</string>
+    <string name="transfer_notif_title_sending">جارٍ الإرسال • %1$s</string>
+    <string name="transfer_notif_title_receiving">جارٍ الاستقبال • %1$s</string>
+    <string name="transfer_notif_title_sending_multi">إرسال %1$d من %2$d • %3$s</string>
+    <string name="transfer_notif_title_receiving_multi">استقبال %1$d من %2$d • %3$s</string>
+    <string name="transfer_notif_title_preparing">جارٍ تجهيز النقل الآمن…</string>
+    <string name="transfer_notif_title_verifying">جارٍ التحقق من سلامة الملف • %1$s</string>
+    <string name="transfer_notif_title_paused">النقل متوقف مؤقتاً • %1$s</string>
+    <string name="transfer_notif_body_preparing">جارٍ تأسيس قناة نقل مشفرة بين الجهازين…</string>
+    <string name="transfer_notif_body_progress_with_speed">%1$s • %2$s / %3$s • %4$s</string>
+    <string name="transfer_notif_body_progress_with_eta">%1$s • %2$s / %3$s • %4$s • %5$s</string>
+    <string name="transfer_notif_body_progress_simple">%1$s • %2$s / %3$s</string>
+    <string name="transfer_notif_body_verifying">جارٍ التحقق من بصمة SHA-256…</string>
+    <string name="transfer_notif_action_cancel">إلغاء</string>
+    <string name="transfer_notif_done_title_sent">تم إرسال الملفات</string>
+    <string name="transfer_notif_done_title_received">تم استلام الملفات</string>
+    <string name="transfer_notif_done_body_format">تم التحقق من %1$d ملف مع %2$s</string>
+    <string name="transfer_notif_failed_title">توقف النقل مؤقتاً</string>
+    <string name="transfer_notif_failed_body_format">اضغط لمراجعة أو استئناف النقل مع %1$s</string>
+
+    <!-- Keep Screen On Transfer Setting -->
+    <string name="settings_section_transfer_behavior">شاشة النقل</string>
+    <string name="settings_keep_screen_on_title">إبقاء الشاشة مضاءة أثناء النقل</string>
+    <string name="settings_keep_screen_on_desc">منع قفل أو إطفاء الشاشة تلقائياً أثناء إرسال واستقبال الملفات الكبيرة.</string>
+    <string name="transfer_keep_screen_on_active_badge">الشاشة مضاءة</string>
+    <string name="transfer_keep_screen_on_toggle_cd">تبديل خيار إبقاء الشاشة مضاءة أثناء النقل</string>
 </resources>
 
 

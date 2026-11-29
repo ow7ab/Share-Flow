@@ -446,6 +446,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.updateAutoCheckUpdatesOnLaunch(enabled) }
     }
 
+    fun onKeepScreenOnDuringTransferChanged(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.updateKeepScreenOnDuringTransfer(enabled) }
+    }
+
     fun checkForCloudUpdates() {
         val updater = cloudUpdateManager ?: return
         activeUpdateJob?.cancel()

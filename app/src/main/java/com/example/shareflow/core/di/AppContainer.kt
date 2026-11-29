@@ -447,7 +447,14 @@ class DefaultAppContainer(context: Context) : AppContainer {
             dispatchers = dispatchers,
             clock = clock,
             requireExplicitOfferApproval = true,
-            chunkProcessor = chunkProcessor
+            chunkProcessor = chunkProcessor,
+            onActiveTransferPresenceChanged = { hasActiveTransfer ->
+                if (hasActiveTransfer) {
+                    com.example.shareflow.network.transfer.TransferForegroundService.startOrSync(appContext)
+                } else {
+                    com.example.shareflow.network.transfer.TransferForegroundService.stop(appContext)
+                }
+            }
         )
     }
 

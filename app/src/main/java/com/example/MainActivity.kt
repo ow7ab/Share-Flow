@@ -25,6 +25,7 @@ import com.example.shareflow.data.update.fcm.ShareFlowUpdateNotificationManager
 import com.example.shareflow.domain.model.ThemeMode
 import com.example.shareflow.navigation.ShareFlowApp
 import com.example.shareflow.navigation.ShareFlowRoutes
+import com.example.shareflow.network.transfer.TransferNotificationBuilder
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : FragmentActivity() {
@@ -124,19 +125,8 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun extractDeepLinkRoute(intent: Intent?): String? {
-        if (intent == null) return null
-        if (intent.action == ShareFlowUpdateNotificationManager.ACTION_OPEN_UPDATES) {
-            return ShareFlowRoutes.UPDATES
-        }
-        val extraRoute = intent.getStringExtra(ShareFlowUpdateNotificationManager.EXTRA_OPEN_ROUTE)
-            ?: intent.getStringExtra("targetRoute")
-        return if (extraRoute.equals(ShareFlowRoutes.UPDATES, ignoreCase = true)) {
-            ShareFlowRoutes.UPDATES
-        } else {
-            null
-        }
-    }
+    internal fun extractDeepLinkRoute(intent: Intent?): String? =
+        Companion.extractDeepLinkRoute(intent)
 
     /**
      * Opts into the display's highest native refresh rate (e.g., 90Hz / 120Hz) at the current
@@ -171,6 +161,23 @@ class MainActivity : FragmentActivity() {
         internal const val WINDOW_BG_LIGHT = 0xFFF8F7F4.toInt()
         internal const val WINDOW_BG_DARK = 0xFF171717.toInt()
         private const val SPLASH_EXIT_FADE_MS = 140L
+
+        internal fun extractDeepLinkRoute(intent: Intent?): String? {
+            if (intent == null) return null
+            if (intent.action == ShareFlowUpdateNotificationManager.ACTION_OPEN_UPDATES) {
+                return ShareFlowRoutes.UPDATES
+            }
+            if (intent.action == TransferNotificationBuilder.ACTION_OPEN_TRANSFER_PROGRESS) {
+                return ShareFlowRoutes.TRANSFER_PROGRESS
+            }
+            val extraRoute = intent.getStringExtra(ShareFlowUpdateNotificationManager.EXTRA_OPEN_ROUTE)
+                ?: intent.getStringExtra("targetRoute")
+            return when {
+                extraRoute.equals(ShareFlowRoutes.UPDATES, ignoreCase = true) -> ShareFlowRoutes.UPDATES
+                extraRoute.equals(ShareFlowRoutes.TRANSFER_PROGRESS, ignoreCase = true) -> ShareFlowRoutes.TRANSFER_PROGRESS
+                else -> null
+            }
+        }
 
         internal fun resolveInitialDarkTheme(
             themeMode: ThemeMode,

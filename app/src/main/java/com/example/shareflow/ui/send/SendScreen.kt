@@ -92,8 +92,8 @@ fun SendScreen(
 ) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
-    val viewModel: SendViewModel = viewModel(
-        factory = shareFlowViewModelFactory {
+    val viewModelFactory = remember(container) {
+        shareFlowViewModelFactory {
             SendViewModel(
                 sessionController = container.localSessionController,
                 trustedDeviceRepository = container.trustedDeviceRepository,
@@ -107,7 +107,8 @@ fun SendScreen(
                 unifiedConnectionManager = container.unifiedConnectionManager
             )
         }
-    )
+    }
+    val viewModel: SendViewModel = viewModel(factory = viewModelFactory)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()

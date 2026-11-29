@@ -106,7 +106,8 @@ class SettingsRepositoryImpl(
                     ?.takeIf { SettingsValidator.isValidOptionalHttpsUpdateUrl(it) }
                     .orEmpty(),
                 hasCompletedOnboarding = prefs[SettingsPreferenceKeys.HAS_COMPLETED_ONBOARDING] ?: false,
-                autoCheckUpdatesOnLaunch = prefs[SettingsPreferenceKeys.AUTO_CHECK_UPDATES_ON_LAUNCH] ?: true
+                autoCheckUpdatesOnLaunch = prefs[SettingsPreferenceKeys.AUTO_CHECK_UPDATES_ON_LAUNCH] ?: true,
+                keepScreenOnDuringTransfer = prefs[SettingsPreferenceKeys.KEEP_SCREEN_ON_DURING_TRANSFER] ?: true
             )
         }
         .onEach { resolved ->
@@ -258,6 +259,11 @@ class SettingsRepositoryImpl(
     override suspend fun updateAutoCheckUpdatesOnLaunch(enabled: Boolean): AppResult<Unit> =
         safeEdit { prefs ->
             prefs[SettingsPreferenceKeys.AUTO_CHECK_UPDATES_ON_LAUNCH] = enabled
+        }
+
+    override suspend fun updateKeepScreenOnDuringTransfer(enabled: Boolean): AppResult<Unit> =
+        safeEdit { prefs ->
+            prefs[SettingsPreferenceKeys.KEEP_SCREEN_ON_DURING_TRANSFER] = enabled
         }
 
     override suspend fun markOnboardingCompleted(): AppResult<Unit> {

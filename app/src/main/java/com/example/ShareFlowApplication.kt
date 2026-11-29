@@ -9,6 +9,8 @@ import com.example.shareflow.core.di.AppContainer
 import com.example.shareflow.core.di.DefaultAppContainer
 import com.example.shareflow.data.local.preferences.StartupAppearanceCache
 import com.example.shareflow.data.update.fcm.ShareFlowUpdateNotificationManager
+import com.example.shareflow.network.transfer.TransferNotificationBuilder
+import com.example.shareflow.ui.common.AppIconBitmapCache
 
 /**
  * ShareFlow Android Application entry point initializing the modular dependency container
@@ -31,6 +33,7 @@ class ShareFlowApplication : Application(), ImageLoaderFactory {
         container = DefaultAppContainer(this)
         registerActivityLifecycleCallbacks(container.appForegroundTracker)
         ShareFlowUpdateNotificationManager.ensureNotificationChannel(this)
+        TransferNotificationBuilder.ensureNotificationChannels(this)
     }
 
     override fun newImageLoader(): ImageLoader =
@@ -44,6 +47,7 @@ class ShareFlowApplication : Application(), ImageLoaderFactory {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        runCatching { AppIconBitmapCache.trimMemory(level) }
         val loader = initializedImageLoader ?: return
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
@@ -59,6 +63,7 @@ class ShareFlowApplication : Application(), ImageLoaderFactory {
 
     override fun onLowMemory() {
         super.onLowMemory()
+        runCatching { AppIconBitmapCache.clear() }
         runCatching { initializedImageLoader?.memoryCache?.clear() }
     }
 }

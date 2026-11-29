@@ -3,6 +3,7 @@ package com.example.shareflow.core.performance
 import android.content.Context
 import android.graphics.Color
 import android.os.Build
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.test.core.app.ApplicationProvider
 import com.example.shareflow.core.di.DefaultAppContainer
 import com.example.shareflow.data.update.fcm.ShareFlowUpdateNotificationManager
@@ -150,4 +151,55 @@ class PerformanceOptimizationTest {
         app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
         app.onLowMemory()
     }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `application memory trim callbacks trim and clear AppIconBitmapCache under RAM pressure`() {
+        val app = context as com.example.ShareFlowApplication
+        val cache = com.example.shareflow.ui.common.AppIconBitmapCache
+        cache.clear()
+        val dummyBitmap = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.RGB_565)
+        val img = dummyBitmap.asImageBitmap()
+        for (i in 0 until 40) {
+            cache.put("pkg:com.test.app$i", img)
+        }
+        assertEquals(40, cache.currentIconCacheSize())
+
+        app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        assertTrue(
+            "UI_HIDDEN trim must cap AppIconBitmapCache to <= 24 entries",
+            cache.currentIconCacheSize() <= 24
+        )
+
+        app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+        assertEquals(0, cache.currentIconCacheSize())
+    }
+
+    @Test
+    fun `decodeBoundedVaultPreviewBitmap downsamples high-res images safely and handles empty input`() {
+        assertEquals(null, com.example.shareflow.ui.vault.decodeBoundedVaultPreviewBitmap(ByteArray(0)))
+        assertEquals(1, com.example.shareflow.ui.vault.computeVaultPreviewSampleSize(640, 480, maxDimensionPx = 1280))
+        assertEquals(2, com.example.shareflow.ui.vault.computeVaultPreviewSampleSize(2560, 1440, maxDimensionPx = 1280))
+        assertEquals(4, com.example.shareflow.ui.vault.computeVaultPreviewSampleSize(4000, 3000, maxDimensionPx = 640))
+
+        val largeBmp = android.graphics.Bitmap.createBitmap(2560, 1440, android.graphics.Bitmap.Config.RGB_565)
+        val baos = java.io.ByteArrayOutputStream()
+        largeBmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, baos)
+        val pngBytes = baos.toByteArray()
+
+        val decoded = com.example.shareflow.ui.vault.decodeBoundedVaultPreviewBitmap(
+            bytes = pngBytes,
+            maxDimensionPx = 640
+        )
+        assertNotNull("Valid PNG bytes should decode cleanly", decoded)
+        assertTrue(
+            "Decoded width must be downsampled from 2560px (actual=${decoded!!.width})",
+            decoded.width <= 1280
+        )
+        assertTrue(
+            "Decoded height must be downsampled from 1440px (actual=${decoded.height})",
+            decoded.height <= 720
+        )
+    }
 }
+

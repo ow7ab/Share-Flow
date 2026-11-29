@@ -136,9 +136,36 @@ object AppIconBitmapCache {
         }
     }
 
+    private val labelCache = LruCache<String, String>(96)
+    private val packageNameCache = LruCache<String, String>(96)
+
+    fun currentIconCacheSize(): Int = synchronized(cache) { cache.size() }
+
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int) {
+        when {
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                clear()
+            }
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                synchronized(cache) { cache.trimToSize(LOW_MEMORY_ICON_CAP) }
+            }
+        }
+    }
+
+    fun clear() {
+        synchronized(cache) { cache.evictAll() }
+    }
+
+    private const val LOW_MEMORY_ICON_CAP = 24
+
     @Suppress("DEPRECATION")
     suspend fun loadLabelForApkPathOrUri(context: Context, pathOrUri: String): String? {
         val resolvedFile = resolveLocalApkFile(pathOrUri) ?: return null
+        val key = "${resolvedFile.absolutePath}:${resolvedFile.lastModified()}"
+        synchronized(labelCache) { labelCache.get(key) }?.let { return it }
         return withContext(Dispatchers.IO) {
             runCatching {
                 val pm = context.packageManager
@@ -153,12 +180,13 @@ object AppIconBitmapCache {
                 val appInfo = pkgInfo.applicationInfo ?: return@runCatching null
                 appInfo.sourceDir = resolvedFile.absolutePath
                 appInfo.publicSourceDir = resolvedFile.absolutePath
-                pm.getApplicationLabel(appInfo)?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                val label = pm.getApplicationLabel(appInfo)?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                    ?: return@runCatching null
+                synchronized(labelCache) { labelCache.put(key, label) }
+                label
             }.getOrNull()
         }
     }
-
-    private val packageNameCache = LruCache<String, String>(96)
 
     @Suppress("DEPRECATION")
     suspend fun loadPackageNameForApkPathOrUri(context: Context, pathOrUri: String): String? {

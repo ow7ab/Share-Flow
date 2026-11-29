@@ -128,6 +128,11 @@ class FakeSettingsRepository(
         return AppResult.Success(Unit)
     }
 
+    override suspend fun updateKeepScreenOnDuringTransfer(enabled: Boolean): AppResult<Unit> {
+        state.update { it.copy(keepScreenOnDuringTransfer = enabled) }
+        return AppResult.Success(Unit)
+    }
+
     override suspend fun markOnboardingCompleted(): AppResult<Unit> {
         state.update { it.copy(hasCompletedOnboarding = true) }
         return AppResult.Success(Unit)
