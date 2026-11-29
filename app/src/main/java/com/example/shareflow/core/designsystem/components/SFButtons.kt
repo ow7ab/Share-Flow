@@ -67,58 +67,75 @@ fun SFPrimaryButton(
     val glass = ShareFlowDesign.glass
     val motion = ShareFlowDesign.motion
     val reducedMotion = ShareFlowDesign.reducedMotion
+    val performanceProfile = ShareFlowDesign.performanceProfile
     val isInteractive = enabled && !isLoading
+    val enablePressScale = isInteractive && !reducedMotion && performanceProfile.allowPressScaleMicroAnimations
 
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && isInteractive && !reducedMotion) motion.pressScale else 1f,
-        animationSpec = motion.buttonSpring(),
-        label = "sf_primary_btn_scale"
-    )
+    val scaleModifier = if (enablePressScale) {
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val scaleState = animateFloatAsState(
+            targetValue = if (isPressed) motion.pressScale else 1f,
+            animationSpec = motion.buttonSpring(),
+            label = "sf_primary_btn_scale"
+        )
+        Modifier.graphicsLayer {
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+        }
+    } else {
+        Modifier
+    }
 
     val contentColor = if (isInteractive) Color.White else semantic.onDisabled
+    val activeGradient = remember { ShareFlowBrandGradients.primaryButtonGradient() }
+    val outlineVariant = MaterialTheme.colorScheme.outlineVariant
+    val borderStroke = remember(isInteractive, outlineVariant) {
+        if (isInteractive) {
+            BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.42f),
+                        ShareFlowMarpleColors.Cream.copy(alpha = 0.14f)
+                    )
+                )
+            )
+        } else {
+            BorderStroke(1.dp, outlineVariant)
+        }
+    }
+    val useShadow = isInteractive && performanceProfile.allowPressScaleMicroAnimations
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(scaleModifier)
             .heightIn(min = spacing.minTouchTarget)
             .minimumInteractiveComponentSize()
-            .shadow(
-                elevation = if (isInteractive) 6.dp else 0.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = glass.ambientShadow,
-                spotColor = ShareFlowMarpleColors.Ruby.copy(alpha = 0.28f)
+            .then(
+                if (useShadow) {
+                    Modifier.shadow(
+                        elevation = 5.dp,
+                        shape = shape,
+                        clip = false,
+                        ambientColor = glass.ambientShadow,
+                        spotColor = ShareFlowMarpleColors.Ruby.copy(alpha = 0.24f)
+                    )
+                } else {
+                    Modifier
+                }
             )
             .clip(shape)
             .then(
                 if (isInteractive) {
-                    Modifier.background(brush = ShareFlowBrandGradients.primaryButtonGradient())
+                    Modifier.background(brush = activeGradient)
                 } else {
                     Modifier.background(color = semantic.disabled)
                 }
             )
-            .border(
-                border = if (isInteractive) {
-                    BorderStroke(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.42f),
-                                ShareFlowMarpleColors.Cream.copy(alpha = 0.14f)
-                            )
-                        )
-                    )
-                } else {
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                },
-                shape = shape
-            )
+            .border(border = borderStroke, shape = shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = Color.White),
@@ -181,53 +198,72 @@ fun SFSecondaryButton(
     val glass = ShareFlowDesign.glass
     val motion = ShareFlowDesign.motion
     val reducedMotion = ShareFlowDesign.reducedMotion
+    val performanceProfile = ShareFlowDesign.performanceProfile
+    val enablePressScale = enabled && !reducedMotion && performanceProfile.allowPressScaleMicroAnimations
 
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !reducedMotion) motion.pressScale else 1f,
-        animationSpec = motion.buttonSpring(),
-        label = "sf_secondary_btn_scale"
-    )
+    val scaleModifier = if (enablePressScale) {
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val scaleState = animateFloatAsState(
+            targetValue = if (isPressed) motion.pressScale else 1f,
+            animationSpec = motion.buttonSpring(),
+            label = "sf_secondary_btn_scale"
+        )
+        Modifier.graphicsLayer {
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+        }
+    } else {
+        Modifier
+    }
 
+    val colorScheme = MaterialTheme.colorScheme
     val containerColor = when {
         !enabled -> semantic.disabled.copy(alpha = 0.55f)
-        isDestructive && !outlined -> MaterialTheme.colorScheme.errorContainer
+        isDestructive && !outlined -> colorScheme.errorContainer
         isDestructive -> glass.cardBackground
-        !outlined -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+        !outlined -> colorScheme.secondaryContainer.copy(alpha = 0.85f)
         else -> glass.cardBackground
     }
 
     val contentColor = when {
         !enabled -> semantic.onDisabled
-        isDestructive && !outlined -> MaterialTheme.colorScheme.onErrorContainer
-        isDestructive -> MaterialTheme.colorScheme.error
-        !outlined -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.primary
+        isDestructive && !outlined -> colorScheme.onErrorContainer
+        isDestructive -> colorScheme.error
+        !outlined -> colorScheme.onSecondaryContainer
+        else -> colorScheme.primary
     }
 
-    val borderStroke = when {
-        !enabled -> BorderStroke(1.dp, semantic.disabled)
-        isDestructive -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.52f))
-        outlined -> BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    glass.borderTop,
-                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+    val borderStroke = remember(
+        enabled,
+        isDestructive,
+        outlined,
+        semantic.disabled,
+        colorScheme.error,
+        colorScheme.secondary,
+        glass.borderTop
+    ) {
+        when {
+            !enabled -> BorderStroke(1.dp, semantic.disabled)
+            isDestructive -> BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.52f))
+            outlined -> BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        glass.borderTop,
+                        colorScheme.secondary.copy(alpha = 0.45f)
+                    )
                 )
             )
-        )
-        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f))
+            else -> BorderStroke(1.dp, colorScheme.secondary.copy(alpha = 0.28f))
+        }
     }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(scaleModifier)
             .heightIn(min = spacing.minTouchTarget)
             .minimumInteractiveComponentSize()
             .clip(shape)
@@ -287,14 +323,29 @@ fun SFIconButton(
     val glass = ShareFlowDesign.glass
     val motion = ShareFlowDesign.motion
     val reducedMotion = ShareFlowDesign.reducedMotion
+    val performanceProfile = ShareFlowDesign.performanceProfile
+    val enablePressScale = enabled && !reducedMotion && performanceProfile.allowPressScaleMicroAnimations
+
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !reducedMotion) motion.iconPressScale else 1f,
-        animationSpec = motion.buttonSpring(),
-        label = "sf_icon_btn_scale"
-    )
+    val scaleModifier = if (enablePressScale) {
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val scaleState = animateFloatAsState(
+            targetValue = if (isPressed) motion.iconPressScale else 1f,
+            animationSpec = motion.buttonSpring(),
+            label = "sf_icon_btn_scale"
+        )
+        Modifier.graphicsLayer {
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+        }
+    } else {
+        Modifier
+    }
     val resolvedContainer = containerColor ?: glass.cardBackground
+    val borderBrush = remember(glass.borderTop, glass.borderBottom) {
+        Brush.verticalGradient(listOf(glass.borderTop, glass.borderBottom))
+    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -316,15 +367,12 @@ fun SFIconButton(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(visualSize)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
+                .then(scaleModifier)
                 .clip(shape)
                 .background(resolvedContainer)
                 .border(
                     width = 1.dp,
-                    brush = Brush.verticalGradient(listOf(glass.borderTop, glass.borderBottom)),
+                    brush = borderBrush,
                     shape = shape
                 )
         ) {

@@ -43,10 +43,18 @@ interface KeystoreCipher {
 
 class AndroidKeystoreCipher : KeystoreCipher {
 
-    override fun isKeystoreAvailable(): Boolean = runCatching {
-        KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        true
-    }.getOrDefault(false)
+    @Volatile
+    private var cachedKeystoreAvailable: Boolean? = null
+
+    override fun isKeystoreAvailable(): Boolean {
+        cachedKeystoreAvailable?.let { return it }
+        val available = runCatching {
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            true
+        }.getOrDefault(false)
+        cachedKeystoreAvailable = available
+        return available
+    }
 
     override fun encrypt(keyAlias: String, plainBytes: ByteArray): AppResult<EncryptedPayload> {
         if (keyAlias.isBlank()) {

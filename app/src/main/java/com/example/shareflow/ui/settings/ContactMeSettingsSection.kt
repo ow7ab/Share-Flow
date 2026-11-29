@@ -12,13 +12,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,19 +28,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -51,14 +54,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.PaddingValues
 import com.example.R
 import com.example.shareflow.core.designsystem.components.SFGlassCard
 import com.example.shareflow.core.designsystem.theme.ShareFlowBrandGradients
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors
 import com.example.shareflow.core.designsystem.theme.findActivity
+
+private val ContactTileShape = RoundedCornerShape(18.dp)
+private val ContactIconBadgeShape = RoundedCornerShape(14.dp)
+private val ContactAccentStripShape = RoundedCornerShape(percent = 50)
 
 /**
  * Official personal contact & social media channels displayed in Settings -> Contact Me.
@@ -215,23 +222,30 @@ fun ContactMeSettingsSection(
     val spacing = ShareFlowDesign.spacing
     val semantic = ShareFlowDesign.semanticColors
     var lastTapElapsedMs by remember { mutableLongStateOf(0L) }
+    val currentOnShowFeedback by rememberUpdatedState(onShowFeedback)
+    val currentOnChannelClick by rememberUpdatedState(onChannelClick)
+    val currentElapsedRealtimeProvider by rememberUpdatedState(elapsedRealtimeProvider)
+    val signatureBrush = remember { ShareFlowBrandGradients.signatureHorizontal() }
 
-    val handleChannelTap: (ContactChannel) -> Unit = { channel ->
-        val nowMs = elapsedRealtimeProvider()
-        if (nowMs - lastTapElapsedMs >= ExternalContactLauncher.CLICK_DEBOUNCE_MS) {
-            lastTapElapsedMs = nowMs
-            if (onChannelClick != null) {
-                onChannelClick(channel)
-            } else {
-                val result = ExternalContactLauncher.openChannel(context, channel)
-                if (result !is ContactLaunchResult.Launched) {
-                    val message = if (channel == ContactChannel.EMAIL) {
-                        context.getString(R.string.settings_contact_open_email_error)
-                    } else {
-                        val label = context.getString(channel.labelRes)
-                        context.getString(R.string.settings_contact_open_link_error, label)
+    val handleChannelTap = remember(context) {
+        { channel: ContactChannel ->
+            val nowMs = currentElapsedRealtimeProvider()
+            if (nowMs - lastTapElapsedMs >= ExternalContactLauncher.CLICK_DEBOUNCE_MS) {
+                lastTapElapsedMs = nowMs
+                val customClick = currentOnChannelClick
+                if (customClick != null) {
+                    customClick(channel)
+                } else {
+                    val result = ExternalContactLauncher.openChannel(context, channel)
+                    if (result !is ContactLaunchResult.Launched) {
+                        val message = if (channel == ContactChannel.EMAIL) {
+                            context.getString(R.string.settings_contact_open_email_error)
+                        } else {
+                            val label = context.getString(channel.labelRes)
+                            context.getString(R.string.settings_contact_open_link_error, label)
+                        }
+                        currentOnShowFeedback(message)
                     }
-                    onShowFeedback(message)
                 }
             }
         }
@@ -252,8 +266,8 @@ fun ContactMeSettingsSection(
                 modifier = Modifier
                     .fillMaxWidth(0.28f)
                     .height(3.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(ShareFlowBrandGradients.signatureHorizontal())
+                    .clip(ContactAccentStripShape)
+                    .background(signatureBrush)
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -271,45 +285,62 @@ fun ContactMeSettingsSection(
                 )
             }
 
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val useFourColumnRow = maxWidth >= 420.dp
-                val channels = ContactChannel.entries
-                if (useFourColumnRow) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        channels.forEach { channel ->
-                            ContactChannelTile(
-                                channel = channel,
-                                isDark = semantic.isDark,
-                                onClick = { handleChannelTap(channel) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        channels.chunked(2).forEach { rowChannels ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                rowChannels.forEach { channel ->
-                                    ContactChannelTile(
-                                        channel = channel,
-                                        isDark = semantic.isDark,
-                                        onClick = { handleChannelTap(channel) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
+            // Single-pass adaptive 4-column / 2x2 grid Layout (zero BoxWithConstraints subcomposition during scroll)
+            AdaptiveContactChannelsLayout(modifier = Modifier.fillMaxWidth()) {
+                ContactChannel.entries.forEach { channel ->
+                    ContactChannelTile(
+                        channel = channel,
+                        isDark = semantic.isDark,
+                        onClick = remember(handleChannelTap, channel) { { handleChannelTap(channel) } }
+                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveContactChannelsLayout(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        content = content,
+        modifier = modifier
+    ) { measurables, constraints ->
+        val spacingPx = 10.dp.roundToPx()
+        val maxWidthPx = constraints.maxWidth
+        val columns = if (maxWidthPx >= 420.dp.roundToPx()) 4 else 2
+        val tileWidthPx = ((maxWidthPx - spacingPx * (columns - 1)).coerceAtLeast(0)) / columns
+        val childConstraints = Constraints(
+            minWidth = tileWidthPx,
+            maxWidth = tileWidthPx,
+            minHeight = 0,
+            maxHeight = constraints.maxHeight
+        )
+        val placeables = measurables.map { it.measure(childConstraints) }
+        val rowCount = (placeables.size + columns - 1) / columns
+        val rowHeights = IntArray(rowCount) { row ->
+            val start = row * columns
+            val end = minOf(start + columns, placeables.size)
+            var maxH = 0
+            for (i in start until end) {
+                if (placeables[i].height > maxH) maxH = placeables[i].height
+            }
+            maxH
+        }
+        val totalHeight = rowHeights.sum() + spacingPx * (rowCount - 1).coerceAtLeast(0)
+
+        layout(maxWidthPx, totalHeight) {
+            var y = 0
+            for (row in 0 until rowCount) {
+                val start = row * columns
+                val end = minOf(start + columns, placeables.size)
+                for (col in 0 until (end - start)) {
+                    val x = col * (tileWidthPx + spacingPx)
+                    placeables[start + col].placeRelative(x = x, y = y)
+                }
+                y += rowHeights[row] + spacingPx
             }
         }
     }
@@ -324,47 +355,61 @@ private fun ContactChannelTile(
 ) {
     val label = stringResource(channel.labelRes)
     val contentDesc = stringResource(channel.contentDescriptionRes)
+    val reducedMotion = ShareFlowDesign.reducedMotion
+    val performanceProfile = ShareFlowDesign.performanceProfile
+    val enablePressScale = !reducedMotion && performanceProfile.allowPressScaleMicroAnimations
+
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "contact_tile_scale_${channel.name}"
-    )
+    val isPressed = if (enablePressScale) {
+        interactionSource.collectIsPressedAsState().value
+    } else {
+        false
+    }
+    val scaleModifier = if (enablePressScale) {
+        val pressScaleState = animateFloatAsState(
+            targetValue = if (isPressed) 0.96f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "contact_tile_scale_${channel.name}"
+        )
+        Modifier.graphicsLayer {
+            val scale = pressScaleState.value
+            scaleX = scale
+            scaleY = scale
+        }
+    } else {
+        Modifier
+    }
 
     val (badgeBackground, iconTint, accentBorderColor) = remember(channel, isDark) {
         contactChannelVisualTokens(channel = channel, isDark = isDark)
     }
 
-    val tileBackground = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainer
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-
+    val colorScheme = MaterialTheme.colorScheme
+    val tileBackground = if (isDark) colorScheme.surfaceContainer else colorScheme.surface
     val tileBorderColor = if (isPressed) {
         accentBorderColor.copy(alpha = 0.72f)
     } else {
-        MaterialTheme.colorScheme.outlineVariant
+        colorScheme.outlineVariant
     }
 
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        shape = RoundedCornerShape(18.dp),
-        color = tileBackground,
-        tonalElevation = if (isDark) 2.dp else 1.dp,
-        border = BorderStroke(1.dp, tileBorderColor),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
+            .then(scaleModifier)
             .heightIn(min = 92.dp)
             .minimumInteractiveComponentSize()
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
+            .clip(ContactTileShape)
+            .background(tileBackground)
+            .border(BorderStroke(1.dp, tileBorderColor), ContactTileShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = accentBorderColor),
+                role = Role.Button,
+                onClick = onClick
+            )
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription = contentDesc
@@ -382,7 +427,7 @@ private fun ContactChannelTile(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(ContactIconBadgeShape)
                     .background(badgeBackground)
             ) {
                 Icon(
@@ -396,7 +441,7 @@ private fun ContactChannelTile(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = colorScheme.onSurface,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

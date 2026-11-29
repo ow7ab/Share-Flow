@@ -32,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -78,14 +79,21 @@ fun CloudUpdateSettingsCard(
     val locale = ShareFlowDesign.locale
     val isArabicLocale = locale.language.equals("ar", ignoreCase = true)
     val officialPortalUrl = CloudUpdateManager.OFFICIAL_RELEASES_PAGE_URL
+    val outlineVariant = MaterialTheme.colorScheme.outlineVariant
+    val cardBorder = remember(outlineVariant) { BorderStroke(1.dp, outlineVariant) }
 
-    fun openSafeHttpsWebsite(url: String?) {
-        val candidate = url?.trim().orEmpty()
-        if (CloudUpdateValidator.isValidPublicHttpsUrl(candidate)) {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(candidate))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(intent) }
+    val openSafeHttpsWebsite = remember(context) {
+        { url: String? ->
+            val candidate = url?.trim().orEmpty()
+            if (CloudUpdateValidator.isValidPublicHttpsUrl(candidate)) {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(candidate))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(intent) }
+            }
         }
+    }
+    val openOfficialPortal = remember(openSafeHttpsWebsite, officialPortalUrl) {
+        { openSafeHttpsWebsite(officialPortalUrl) }
     }
 
     Surface(
@@ -94,7 +102,7 @@ fun CloudUpdateSettingsCard(
             .testTag("settings_section_cloud_update"),
         shape = ShareFlowDesign.shapes.card,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = cardBorder
     ) {
         Column(
             modifier = Modifier
@@ -163,7 +171,7 @@ fun CloudUpdateSettingsCard(
                     .testTag("settings_update_official_source"),
                 shape = ShareFlowDesign.shapes.input,
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                border = cardBorder
             ) {
                 Row(
                     modifier = Modifier
@@ -261,7 +269,7 @@ fun CloudUpdateSettingsCard(
 
             SecondaryActionButton(
                 text = stringResource(R.string.settings_update_open_portal_action),
-                onClick = { openSafeHttpsWebsite(officialPortalUrl) },
+                onClick = openOfficialPortal,
                 outlined = true,
                 leadingIcon = Icons.Filled.Language,
                 modifier = Modifier

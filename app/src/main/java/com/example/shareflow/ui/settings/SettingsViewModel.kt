@@ -1,5 +1,6 @@
 package com.example.shareflow.ui.settings
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shareflow.core.common.AppResult
@@ -25,6 +26,7 @@ import com.example.shareflow.domain.repository.TransferHistoryRepository
 import com.example.shareflow.domain.repository.TrustedDeviceRepository
 import com.example.shareflow.network.security.DeviceIdentityManager
 import com.example.shareflow.utilities.UtilitiesRepository
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class SettingsFeedbackType {
     DEVICE_NAME_SAVED,
@@ -48,6 +51,7 @@ enum class SettingsFeedbackType {
     UPDATE_INSTALL_LAUNCH_FAILED
 }
 
+@Immutable
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val deviceNameDraft: String = AppSettings.DEFAULT_DEVICE_NAME,
@@ -74,20 +78,41 @@ class SettingsViewModel(
     private val trustedDeviceRepository: TrustedDeviceRepository? = null,
     private val utilitiesRepository: UtilitiesRepository? = null,
     private val cloudUpdateManager: CloudUpdateManager? = null,
-    private val clock: Clock = SystemClock()
+    private val clock: Clock = SystemClock(),
+    private val ioDispatcher: CoroutineDispatcher? = null
 ) : ViewModel() {
 
     private var activeUpdateJob: Job? = null
 
-    private val _uiState = MutableStateFlow(
-        SettingsUiState(
-            isKeystoreAvailable = keystoreCipher.isKeystoreAvailable(),
-            localIdentity = runCatching { deviceIdentityManager?.getLocalIdentity() }.getOrNull()
-        )
-    )
+    private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     init {
+        // Offload AndroidKeyStore IPC and ECDSA identity lookup off the Main Thread
+        // so switching to Settings never drops initial frames.
+        viewModelScope.launch {
+            val (keystoreAvailable, identity) = if (ioDispatcher != null) {
+                withContext(ioDispatcher) {
+                    val ks = runCatching { keystoreCipher.isKeystoreAvailable() }.getOrDefault(false)
+                    val id = runCatching { deviceIdentityManager?.getLocalIdentity() }.getOrNull()
+                    ks to id
+                }
+            } else {
+                val ks = runCatching { keystoreCipher.isKeystoreAvailable() }.getOrDefault(false)
+                val id = runCatching { deviceIdentityManager?.getLocalIdentity() }.getOrNull()
+                ks to id
+            }
+            _uiState.update { current ->
+                if (current.isKeystoreAvailable == keystoreAvailable && current.localIdentity == identity) {
+                    current
+                } else {
+                    current.copy(
+                        isKeystoreAvailable = keystoreAvailable,
+                        localIdentity = identity
+                    )
+                }
+            }
+        }
         viewModelScope.launch {
             settingsRepository.settings.collectLatest { persisted ->
                 _uiState.update { current ->
@@ -106,14 +131,18 @@ class SettingsViewModel(
         trustedDeviceRepository?.let { repo ->
             viewModelScope.launch {
                 repo.observeTrustedCount().collectLatest { count ->
-                    _uiState.update { it.copy(trustedDeviceCount = count) }
+                    _uiState.update { current ->
+                        if (current.trustedDeviceCount == count) current else current.copy(trustedDeviceCount = count)
+                    }
                 }
             }
         }
         cloudUpdateManager?.let { updater ->
             viewModelScope.launch {
                 updater.state.collectLatest { updateState ->
-                    _uiState.update { it.copy(cloudUpdateState = updateState) }
+                    _uiState.update { current ->
+                        if (current.cloudUpdateState == updateState) current else current.copy(cloudUpdateState = updateState)
+                    }
                 }
             }
         }
@@ -124,7 +153,9 @@ class SettingsViewModel(
         val utilRepo = utilitiesRepository ?: return
         viewModelScope.launch {
             val bytes = utilRepo.computeTemporaryCacheBytes()
-            _uiState.update { it.copy(temporaryCacheBytes = bytes) }
+            _uiState.update { current ->
+                if (current.temporaryCacheBytes == bytes) current else current.copy(temporaryCacheBytes = bytes)
+            }
         }
     }
 

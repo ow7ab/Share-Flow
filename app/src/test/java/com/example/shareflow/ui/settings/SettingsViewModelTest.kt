@@ -98,4 +98,44 @@ class SettingsViewModelTest {
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.settings.autoCheckUpdatesOnLaunch)
     }
+
+    @Test
+    fun `defers keystore availability check off constructor onto ioDispatcher to prevent settings main-thread jank`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fakeRepo = FakeSettingsRepository()
+            var keystoreChecks = 0
+            val trackingCipher = object : com.example.shareflow.core.security.KeystoreCipher {
+                override fun isKeystoreAvailable(): Boolean {
+                    keystoreChecks++
+                    return true
+                }
+
+                override fun encrypt(
+                    keyAlias: String,
+                    plainBytes: ByteArray
+                ) = com.example.shareflow.core.common.AppResult.Success(
+                    com.example.shareflow.core.security.EncryptedPayload(ByteArray(12), plainBytes)
+                )
+
+                override fun decrypt(
+                    keyAlias: String,
+                    payload: com.example.shareflow.core.security.EncryptedPayload
+                ) = com.example.shareflow.core.common.AppResult.Success(payload.cipherText)
+
+                override fun deleteKey(keyAlias: String) =
+                    com.example.shareflow.core.common.AppResult.Success(Unit)
+            }
+
+            val viewModel = SettingsViewModel(
+                settingsRepository = fakeRepo,
+                keystoreCipher = trackingCipher,
+                ioDispatcher = mainDispatcherRule.dispatcher
+            )
+            // Constructor MUST NOT block synchronously on AndroidKeyStore IPC before coroutine dispatch
+            assertEquals(0, keystoreChecks)
+
+            advanceUntilIdle()
+            assertEquals(1, keystoreChecks)
+            assertTrue(viewModel.uiState.value.isKeystoreAvailable)
+        }
 }
