@@ -16,6 +16,8 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -245,92 +247,104 @@ class ApkMetadataExtractor(
             }
             if (ungroupedApkIndices.isEmpty()) return@withContext sources
 
-            val inspections = HashMap<Int, ExternalApkInspection>()
-            for (idx in ungroupedApkIndices) {
-                val file = resolveLocalFile(sources[idx].uriString) ?: continue
-                inspections[idx] = inspectExternalApkFile(file)
-            }
-            if (inspections.isEmpty()) return@withContext sources
+            val tempStageDir = File(appContext.cacheDir, "apk_group_stage_${System.nanoTime()}").apply { mkdirs() }
+            try {
+                val inspections = HashMap<Int, ExternalApkInspection>()
+                for (idx in ungroupedApkIndices) {
+                    val file = resolveLocalFile(sources[idx].uriString)
+                        ?: stageContentApkForInspection(
+                            uriString = sources[idx].uriString,
+                            displayName = sources[idx].fileName,
+                            stageDir = tempStageDir,
+                            index = idx
+                        )
+                        ?: continue
+                    inspections[idx] = inspectExternalApkFile(file)
+                }
+                if (inspections.isEmpty()) return@withContext sources
 
-            // Group by (packageName, versionCode) first; attach sibling config splits from the same parent folder
-            val mutableSources = sources.toMutableList()
-            val groupsByPkgVersion = linkedMapOf<String, MutableList<Int>>()
-            val unparsedSplitsByParentDir = linkedMapOf<String, MutableList<Int>>()
-            val baseGroupByParentDir = HashMap<String, String>()
+                // Group by (packageName, versionCode) first; attach sibling config splits from the same parent folder
+                val mutableSources = sources.toMutableList()
+                val groupsByPkgVersion = linkedMapOf<String, MutableList<Int>>()
+                val unparsedSplitsByParentDir = linkedMapOf<String, MutableList<Int>>()
+                val baseGroupByParentDir = HashMap<String, String>()
 
-            for (idx in ungroupedApkIndices) {
-                val inspection = inspections[idx] ?: continue
-                if (!inspection.isValidArchive) continue
-                val parentDir = inspection.file.parentFile?.absolutePath.orEmpty()
-                if (!inspection.packageName.isNullOrBlank()) {
-                    val key = "${inspection.packageName}|${inspection.versionCode ?: 0L}"
-                    groupsByPkgVersion.getOrPut(key) { mutableListOf() }.add(idx)
-                    if (inspection.isBaseApk && parentDir.isNotBlank()) {
-                        baseGroupByParentDir[parentDir] = key
+                for (idx in ungroupedApkIndices) {
+                    val inspection = inspections[idx] ?: continue
+                    if (!inspection.isValidArchive) continue
+                    val parentDir = inspection.file.parentFile?.absolutePath.orEmpty()
+                    if (!inspection.packageName.isNullOrBlank()) {
+                        val key = "${inspection.packageName}|${inspection.versionCode ?: 0L}"
+                        groupsByPkgVersion.getOrPut(key) { mutableListOf() }.add(idx)
+                        if (inspection.isBaseApk && parentDir.isNotBlank()) {
+                            baseGroupByParentDir[parentDir] = key
+                        }
+                    } else if (inspection.splitName != null && parentDir.isNotBlank()) {
+                        unparsedSplitsByParentDir.getOrPut(parentDir) { mutableListOf() }.add(idx)
                     }
-                } else if (inspection.splitName != null && parentDir.isNotBlank()) {
-                    unparsedSplitsByParentDir.getOrPut(parentDir) { mutableListOf() }.add(idx)
-                }
-            }
-
-            // Attach unparsed config splits (like split_config.arm64_v8a.apk) to their sibling base.apk group
-            unparsedSplitsByParentDir.forEach { (parentDir, splitIndices) ->
-                val siblingGroupKey = baseGroupByParentDir[parentDir]
-                if (siblingGroupKey != null) {
-                    groupsByPkgVersion[siblingGroupKey]?.addAll(splitIndices)
-                }
-            }
-
-            groupsByPkgVersion.forEach { (_, memberIndices) ->
-                if (memberIndices.isEmpty()) return@forEach
-                val baseIndex = memberIndices.firstOrNull { inspections[it]?.isBaseApk == true }
-                    ?: memberIndices.first()
-                val baseInspection = inspections[baseIndex] ?: return@forEach
-                val pkgName = baseInspection.packageName ?: return@forEach
-                val versionCode = baseInspection.versionCode ?: 0L
-                val versionName = baseInspection.versionName.orEmpty()
-                val appName = baseInspection.appName?.takeIf { it.isNotBlank() }
-                    ?: cleanFallbackAppName(sources[baseIndex].fileName)
-                val groupId = buildLogicalGroupId(pkgName, versionCode)
-                val isSplit = memberIndices.size > 1
-                val splitNames = memberIndices.mapNotNull { inspections[it]?.splitName }.distinct()
-
-                val safeFolder = if (isSplit && sources[baseIndex].relativePath.isBlank()) {
-                    val stem = sanitizeKey(appName).ifBlank { sanitizeKey(pkgName) }
-                    "${stem}_split_apk"
-                } else {
-                    sources[baseIndex].relativePath
                 }
 
-                val metadata = AppPackageMetadata(
-                    logicalGroupId = groupId,
-                    packageName = pkgName,
-                    appName = appName,
-                    versionName = versionName,
-                    versionCode = versionCode,
-                    isSplitBundle = isSplit,
-                    baseApkFileName = sources[baseIndex].fileName,
-                    componentCount = memberIndices.size,
-                    splitNames = splitNames,
-                    iconCachePath = baseInspection.iconCachePath
-                )
+                // Attach unparsed config splits (like split_config.arm64_v8a.apk) to their sibling base.apk group
+                unparsedSplitsByParentDir.forEach { (parentDir, splitIndices) ->
+                    val siblingGroupKey = baseGroupByParentDir[parentDir]
+                    if (siblingGroupKey != null) {
+                        groupsByPkgVersion[siblingGroupKey]?.addAll(splitIndices)
+                    }
+                }
 
-                for (idx in memberIndices) {
-                    val src = mutableSources[idx]
-                    val insp = inspections[idx]
-                    mutableSources[idx] = src.copy(
-                        relativePath = if (src.relativePath.isBlank() && isSplit) safeFolder else src.relativePath,
-                        mimeType = APK_MIME_TYPE,
-                        fileType = TransferFileType.APK,
+                groupsByPkgVersion.forEach { (_, memberIndices) ->
+                    if (memberIndices.isEmpty()) return@forEach
+                    val baseIndex = memberIndices.firstOrNull { inspections[it]?.isBaseApk == true }
+                        ?: memberIndices.first()
+                    val baseInspection = inspections[baseIndex] ?: return@forEach
+                    val pkgName = baseInspection.packageName ?: return@forEach
+                    val versionCode = baseInspection.versionCode ?: 0L
+                    val versionName = baseInspection.versionName.orEmpty()
+                    val appName = baseInspection.appName?.takeIf { it.isNotBlank() }
+                        ?: cleanFallbackAppName(sources[baseIndex].fileName)
+                    val groupId = buildLogicalGroupId(pkgName, versionCode)
+                    val isSplit = memberIndices.size > 1
+                    val splitNames = memberIndices.mapNotNull { inspections[it]?.splitName }.distinct()
+
+                    val safeFolder = if (isSplit && sources[baseIndex].relativePath.isBlank()) {
+                        val stem = sanitizeKey(appName).ifBlank { sanitizeKey(pkgName) }
+                        "${stem}_split_apk"
+                    } else {
+                        sources[baseIndex].relativePath
+                    }
+
+                    val metadata = AppPackageMetadata(
                         logicalGroupId = groupId,
-                        appMetadata = metadata,
-                        isBaseApk = insp?.isBaseApk == true || idx == baseIndex,
-                        splitName = insp?.splitName
+                        packageName = pkgName,
+                        appName = appName,
+                        versionName = versionName,
+                        versionCode = versionCode,
+                        isSplitBundle = isSplit,
+                        baseApkFileName = sources[baseIndex].fileName,
+                        componentCount = memberIndices.size,
+                        splitNames = splitNames,
+                        iconCachePath = baseInspection.iconCachePath
                     )
-                }
-            }
 
-            mutableSources
+                    for (idx in memberIndices) {
+                        val src = mutableSources[idx]
+                        val insp = inspections[idx]
+                        mutableSources[idx] = src.copy(
+                            relativePath = if (src.relativePath.isBlank() && isSplit) safeFolder else src.relativePath,
+                            mimeType = APK_MIME_TYPE,
+                            fileType = TransferFileType.APK,
+                            logicalGroupId = groupId,
+                            appMetadata = metadata,
+                            isBaseApk = insp?.isBaseApk == true || idx == baseIndex,
+                            splitName = insp?.splitName
+                        )
+                    }
+                }
+
+                mutableSources
+            } finally {
+                runCatching { tempStageDir.deleteRecursively() }
+            }
         }
 
     private fun cacheInstalledAppIcon(packageName: String, groupId: String): String? {
@@ -363,6 +377,64 @@ class ApkMetadataExtractor(
             dimension -= 16
         }
         return null
+    }
+
+    private suspend fun stageContentApkForInspection(
+        uriString: String,
+        displayName: String,
+        stageDir: File,
+        index: Int
+    ): File? {
+        if (!uriString.startsWith("content://", ignoreCase = true)) return null
+        val parsedUri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+        val safeName = sanitizeKey(displayName.ifBlank { "package_$index.apk" })
+            .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
+        val target = if (!File(stageDir, safeName).exists()) {
+            File(stageDir, safeName)
+        } else {
+            File(File(stageDir, "dup_$index").apply { mkdirs() }, safeName)
+        }
+        return try {
+            appContext.contentResolver.openInputStream(parsedUri)?.use { input ->
+                val header = ByteArray(4)
+                var headerRead = 0
+                while (headerRead < 4) {
+                    val r = input.read(header, headerRead, 4 - headerRead)
+                    if (r < 0) break
+                    headerRead += r
+                }
+                val isZipHeader = headerRead == 4 &&
+                    header[0] == 0x50.toByte() &&
+                    header[1] == 0x4B.toByte() &&
+                    header[2] == 0x03.toByte() &&
+                    header[3] == 0x04.toByte()
+                if (!isZipHeader) return null
+
+                var totalWritten = 4L
+                target.outputStream().use { output ->
+                    output.write(header, 0, 4)
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        totalWritten += read
+                        if (totalWritten > MAX_TEMP_CONTENT_APK_BYTES) {
+                            runCatching { target.delete() }
+                            return null
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+                target.takeIf { it.exists() && it.isFile }
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            runCatching { target.delete() }
+            throw ce
+        } catch (_: Throwable) {
+            runCatching { target.delete() }
+            null
+        }
     }
 
     private fun resolveLocalFile(uriString: String): File? {
@@ -399,6 +471,7 @@ class ApkMetadataExtractor(
         const val MAX_WIRE_ICON_BYTES = 32 * 1024
         const val MAX_ICON_DIMENSION_PX = 256
         private const val ICON_EXPORT_SIZE_PX = 96
+        private const val MAX_TEMP_CONTENT_APK_BYTES = 256L * 1024L * 1024L
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 
         private val SPLIT_CONFIG_REGEX = Regex(
@@ -407,11 +480,11 @@ class ApkMetadataExtractor(
         )
 
         fun buildLogicalGroupId(packageName: String, versionCode: Long): String {
-            val raw = "${packageName.trim().lowercase()}:$versionCode"
+            val raw = "${packageName.trim().lowercase(java.util.Locale.US)}:$versionCode"
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(raw.toByteArray(Charsets.UTF_8))
                 .take(8)
-                .joinToString("") { "%02x".format(it) }
+                .joinToString("") { "%02x".format(java.util.Locale.US, it) }
             return "app_$digest"
         }
 

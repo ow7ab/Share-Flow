@@ -48,7 +48,7 @@ import com.example.shareflow.data.local.database.entity.VaultItemEntity
         FavoriteFileEntity::class,
         StorageSnapshotEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class ShareFlowDatabase : RoomDatabase() {
@@ -385,6 +385,18 @@ abstract class ShareFlowDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Preserves original PBKDF2 iteration count used to derive the offline Recovery KEK even
+         * after the user rotates their PIN under an updated default iteration policy.
+         */
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `vault_config` ADD COLUMN `recovery_iterations` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         fun create(context: Context): ShareFlowDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -397,7 +409,8 @@ abstract class ShareFlowDatabase : RoomDatabase() {
                     MIGRATION_2_3,
                     MIGRATION_3_4,
                     MIGRATION_4_5,
-                    MIGRATION_5_6
+                    MIGRATION_5_6,
+                    MIGRATION_6_7
                 )
                 .build()
     }

@@ -25,7 +25,7 @@ class Sha256ChecksumVerifier : ChecksumVerifier {
             }
             bytesRead = inputStream.read(buffer)
         }
-        digest.digest().joinToString(separator = "") { byte -> "%02x".format(byte) }
+        digest.digest().joinToString(separator = "") { byte -> "%02x".format(java.util.Locale.US, byte) }
     }.fold(
         onSuccess = { AppResult.Success(it) },
         onFailure = { AppResult.Failure(AppError.Storage("Failed to compute SHA-256 digest", it)) }

@@ -56,6 +56,7 @@ class VaultManager(
         File(context.applicationContext.filesDir, VAULT_BLOB_DIR_NAME).apply { mkdirs() }
     }
 ) {
+    private val appContext: Context = context.applicationContext
     private val mutex = Mutex()
 
     // Volatile in-memory VMK: strictly null when locked or after process restart; zeroized on lock.
@@ -177,7 +178,8 @@ class VaultManager(
                 lockoutUntilEpochMillis = 0L,
                 keystoreKeyAlias = keystoreAlias,
                 createdAtEpochMillis = now,
-                updatedAtEpochMillis = now
+                updatedAtEpochMillis = now,
+                recoveryIterations = cryptoEngine.configuredIterations
             )
             pinMaterial.zeroize()
 
@@ -502,10 +504,11 @@ class VaultManager(
                     )
                 }
 
+                val recoveryIterations = config.recoveryIterations.takeIf { it > 0 } ?: config.pinIterations
                 val recoveryKek = cryptoEngine.deriveRecoveryKek(
                     recoveryKey = recoveryKey,
                     salt = b64Decode(config.recoverySaltB64),
-                    iterations = config.pinIterations
+                    iterations = recoveryIterations
                 )
                 val vmkRes = cryptoEngine.decryptAes256Gcm(
                     keyBytes = recoveryKek,
@@ -708,6 +711,7 @@ class VaultManager(
             val dek = cryptoEngine.generateAes256Key()
             val category = categoryOverride ?: VaultCategory.fromMimeType(mimeType)
 
+            var committed = false
             try {
                 val encRes = openInputStream().use { stream ->
                     cryptoEngine.encryptStreamAtomically(
@@ -729,7 +733,6 @@ class VaultManager(
                     aad = "DEK:$itemId".toByteArray(Charsets.UTF_8)
                 )
                 if (wrappedDekRes is AppResult.Failure) {
-                    cryptoEngine.secureDeleteFile(blobFile)
                     return@withContext wrappedDekRes
                 }
                 val wrappedDek = (wrappedDekRes as AppResult.Success).data
@@ -752,7 +755,6 @@ class VaultManager(
                 )
                 Arrays.fill(metaJson, 0)
                 if (encMetaRes is AppResult.Failure) {
-                    cryptoEngine.secureDeleteFile(blobFile)
                     return@withContext encMetaRes
                 }
                 val encMeta = (encMetaRes as AppResult.Success).data
@@ -777,6 +779,7 @@ class VaultManager(
                     chunkCount = enc.chunkCount
                 )
                 vaultItemDao.upsert(entity)
+                committed = true
                 lastActivityEpochMillis = now
 
                 val decrypted = DecryptedVaultItem(
@@ -795,6 +798,9 @@ class VaultManager(
                 refreshStatusLocked()
                 AppResult.Success(decrypted)
             } finally {
+                if (!committed) {
+                    cryptoEngine.secureDeleteFile(blobFile)
+                }
                 Arrays.fill(dek, 0)
             }
         }
@@ -869,12 +875,15 @@ class VaultManager(
             val dekRes = unwrapItemDek(vmk, entity)
             if (dekRes is AppResult.Failure) return@withContext dekRes
             val dek = (dekRes as AppResult.Success).data
+            val stagingParent = appContext.cacheDir ?: vaultBlobDirProvider()
+            val stagingDir = File(stagingParent, "vault_export_staging").apply { mkdirs() }
+            val stagedFile = File.createTempFile("sfv_export_", ".tmp", stagingDir)
             try {
                 val blobFile = resolveConfinedBlobFile(entity.encryptedFileName)
                     ?: return@withContext AppResult.Failure(
                         AppError.Security("Blocked unsafe vault blob path.")
                     )
-                val decRes = openOutputStream().use { out ->
+                val decRes = stagedFile.outputStream().use { out ->
                     cryptoEngine.decryptStreamVerified(
                         itemId = entity.id,
                         dek = dek,
@@ -885,11 +894,19 @@ class VaultManager(
                         outputStream = out
                     )
                 }
-                if (decRes is AppResult.Success) {
-                    lastActivityEpochMillis = clock.nowEpochMillis()
+                if (decRes is AppResult.Failure) {
+                    return@withContext decRes
                 }
+                stagedFile.inputStream().use { input ->
+                    openOutputStream().use { out ->
+                        input.copyTo(out)
+                        out.flush()
+                    }
+                }
+                lastActivityEpochMillis = clock.nowEpochMillis()
                 decRes
             } finally {
+                cryptoEngine.secureDeleteFile(stagedFile)
                 Arrays.fill(dek, 0)
             }
         }
@@ -1051,6 +1068,6 @@ class VaultManager(
         private val AAD_VMK_KEYSTORE = "SHAREFLOW_VAULT_VMK_KEYSTORE_V1".toByteArray(Charsets.UTF_8)
 
         fun isValidPin(pin: String): Boolean =
-            pin.length in MIN_PIN_LENGTH..MAX_PIN_LENGTH && pin.all { it.isDigit() }
+            pin.length in MIN_PIN_LENGTH..MAX_PIN_LENGTH && pin.all { it in '0'..'9' }
     }
 }

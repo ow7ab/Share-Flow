@@ -1,8 +1,10 @@
 package com.example.shareflow.ui.viewer
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -63,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -502,6 +505,8 @@ internal fun ApkInstallIntentScreen(
     val locale = ShareFlowDesign.locale
 
     val installState by container.applicationInstallationManager.installState.collectAsStateWithLifecycle()
+    val hostActivity = remember(context) { context.findActivity() }
+    var hasInitializedUri by rememberSaveable(incomingUri?.toString()) { mutableStateOf(false) }
     var isInspecting by remember(incomingUri) { mutableStateOf(incomingUri != null) }
     var stagedApk by remember(incomingUri) { mutableStateOf<StagedIncomingApk?>(null) }
     var inspectError by remember(incomingUri) { mutableStateOf<String?>(null) }
@@ -512,7 +517,10 @@ internal fun ApkInstallIntentScreen(
 
     // Inspect and stage incoming APK safely off the main thread
     LaunchedEffect(incomingUri) {
-        container.applicationInstallationManager.resetState()
+        if (!hasInitializedUri) {
+            container.applicationInstallationManager.resetState()
+            hasInitializedUri = true
+        }
         if (incomingUri == null) {
             isInspecting = false
             stagedApk = null
@@ -547,7 +555,9 @@ internal fun ApkInstallIntentScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            container.applicationInstallationManager.resetState()
+            if (hostActivity?.isChangingConfigurations != true) {
+                container.applicationInstallationManager.resetState()
+            }
         }
     }
 
@@ -726,6 +736,7 @@ internal fun ApkInstallIntentScreen(
                         .padding(horizontal = spacing.screenHorizontal, vertical = spacing.md),
                     verticalArrangement = Arrangement.spacedBy(spacing.md)
                 ) {
+                    val currentStagedApk = stagedApk
                     if (isInspecting) {
                         SFGlassCard(
                             modifier = Modifier
@@ -751,7 +762,7 @@ internal fun ApkInstallIntentScreen(
                                 )
                             }
                         }
-                    } else if (inspectError != null && stagedApk == null) {
+                    } else if (inspectError != null && currentStagedApk == null) {
                         SFGlassCard(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -777,8 +788,8 @@ internal fun ApkInstallIntentScreen(
                                 )
                             }
                         }
-                    } else if (stagedApk != null) {
-                        val apk = stagedApk!!
+                    } else if (currentStagedApk != null) {
+                        val apk = currentStagedApk
                         SFGlassCard(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1055,4 +1066,10 @@ private fun ApkInstallStateBanner(installState: AppInstallSessionState) {
 
         AppInstallSessionState.Idle -> Unit
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

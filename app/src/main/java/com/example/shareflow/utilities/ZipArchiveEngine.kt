@@ -73,6 +73,7 @@ class ZipArchiveEngine(
         val usedEntryNames = mutableSetOf<String>()
         val buffer = ByteArray(IO_BUFFER_BYTES)
 
+        var committed = false
         try {
             FileOutputStream(tempFile).use { fos ->
                 ZipOutputStream(BufferedOutputStream(fos, IO_BUFFER_BYTES)).use { zos ->
@@ -106,15 +107,14 @@ class ZipArchiveEngine(
             }
 
             if (includedCount == 0) {
-                tempFile.delete()
                 return@withContext AppResult.Failure(AppError.Validation("No readable files were archived."))
             }
 
             if (targetFile.exists()) targetFile.delete()
             if (!tempFile.renameTo(targetFile)) {
-                tempFile.delete()
                 return@withContext AppResult.Failure(AppError.Storage("Failed to finalize ZIP archive."))
             }
+            committed = true
 
             val sha256 = FileInputStream(targetFile).use { stream ->
                 (checksumVerifier.computeSha256(stream) as? AppResult.Success)?.data.orEmpty()
@@ -132,11 +132,13 @@ class ZipArchiveEngine(
                 )
             )
         } catch (ce: CancellationException) {
-            runCatching { tempFile.delete() }
             throw ce
         } catch (t: Throwable) {
-            runCatching { tempFile.delete() }
             AppResult.Failure(AppError.Storage("ZIP compression failed safely: ${t.message ?: t.javaClass.simpleName}", t))
+        } finally {
+            if (!committed) {
+                runCatching { tempFile.delete() }
+            }
         }
     }
 
@@ -147,7 +149,7 @@ class ZipArchiveEngine(
         val stream = openUriInputStream(archiveUri)
             ?: return@withContext AppResult.Failure(AppError.NotFound("Selected archive cannot be opened."))
 
-        runCatching {
+        try {
             val entries = mutableListOf<ArchiveEntryInfo>()
             ZipInputStream(BufferedInputStream(stream, IO_BUFFER_BYTES)).use { zis ->
                 while (true) {
@@ -168,17 +170,14 @@ class ZipArchiveEngine(
                     zis.closeEntry()
                 }
             }
-            entries
-        }.fold(
-            onSuccess = { AppResult.Success(it) },
-            onFailure = { err ->
-                if (err is SecurityException) {
-                    AppResult.Failure(AppError.Security(err.message ?: "Unsafe ZIP archive rejected.", err))
-                } else {
-                    AppResult.Failure(AppError.Validation("File is not a valid ZIP archive: ${err.message}"))
-                }
-            }
-        )
+            AppResult.Success(entries)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (se: SecurityException) {
+            AppResult.Failure(AppError.Security(se.message ?: "Unsafe ZIP archive rejected.", se))
+        } catch (err: Throwable) {
+            AppResult.Failure(AppError.Validation("File is not a valid ZIP archive: ${err.message}"))
+        }
     }
 
     /**
@@ -286,8 +285,10 @@ class ZipArchiveEngine(
                 )
             )
         } catch (ce: CancellationException) {
+            cleanupExtractedFiles(extractedPaths)
             throw ce
         } catch (t: Throwable) {
+            cleanupExtractedFiles(extractedPaths)
             AppResult.Failure(AppError.Storage("ZIP extraction failed: ${t.message ?: t.javaClass.simpleName}", t))
         }
     }

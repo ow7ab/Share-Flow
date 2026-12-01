@@ -134,6 +134,7 @@ class StartupAppearanceCacheRobolectricTest {
             assertEquals(0xFFF8F7F4.toInt(), settledBg)
         } finally {
             controller.pause().stop().destroy()
+            app.container.shutdown()
         }
     }
 
@@ -227,6 +228,7 @@ class StartupAppearanceCacheRobolectricTest {
             assertEquals(0xFF171717.toInt(), settledBg)
         } finally {
             controller.pause().stop().destroy()
+            app.container.shutdown()
         }
     }
 }

@@ -186,7 +186,8 @@ class NfcPairingTest {
                     pairingUri = signedUri,
                     expiresAtEpochMillis = futureExpiry,
                     isSessionExpired = false,
-                    hardwareStatusOverride = NfcHardwareStatus.ENABLED
+                    hardwareStatusOverride = NfcHardwareStatus.ENABLED,
+                    animatePulse = false
                 )
             }
         }
@@ -203,7 +204,8 @@ class NfcPairingTest {
                     isConnecting = false,
                     compact = false,
                     hardwareStatusOverride = NfcHardwareStatus.DISABLED,
-                    onPairingUriReceived = {}
+                    onPairingUriReceived = {},
+                    animatePulse = false
                 )
             }
         }

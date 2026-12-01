@@ -121,7 +121,7 @@ class AndroidDeviceIdentityManager(
 
         fun computePublicKeyFingerprint(publicKeyBytes: ByteArray): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(publicKeyBytes)
-            return digest.joinToString("") { "%02x".format(it) }
+            return digest.joinToString("") { "%02x".format(java.util.Locale.US, it) }
         }
 
         fun deriveDeviceId(publicKeyBytes: ByteArray): String =
@@ -146,7 +146,7 @@ class AndroidDeviceIdentityManager(
                 ((digest[1].toInt() and 0xFF) shl 16) or
                 ((digest[2].toInt() and 0xFF) shl 8) or
                 (digest[3].toInt() and 0xFF)
-            return "%06d".format(rawInt % 1_000_000)
+            return "%06d".format(java.util.Locale.US, rawInt % 1_000_000)
         }
 
         fun encodeBase64Url(bytes: ByteArray): String =

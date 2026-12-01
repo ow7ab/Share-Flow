@@ -389,6 +389,28 @@ class CloudUpdateManagerTest {
         assertEquals("APK should not be downloaded when signing cert already mismatches", 0, trackingHttp.downloadCount)
     }
 
+    @Test
+    fun `isInstalledSignatureCompatible fails closed when installed package certificates are unavailable`() {
+        val inspector = AndroidApkPackageSecurityInspector(
+            context = context,
+            installedInfoProvider = { _, _ -> null }
+        )
+        assertFalse(
+            "Empty/missing installed certificates must fail closed (false)",
+            inspector.isInstalledSignatureCompatible(
+                expectedPackageName = "com.example.missing.package",
+                expectedCertSha256 = "a".repeat(64)
+            )
+        )
+        assertFalse(
+            "Malformed SHA-256 hex must fail closed (false)",
+            inspector.isInstalledSignatureCompatible(
+                expectedPackageName = context.packageName,
+                expectedCertSha256 = "invalid"
+            )
+        )
+    }
+
     private fun createManager(
         dispatcher: kotlinx.coroutines.CoroutineDispatcher,
         httpClient: CloudUpdateHttpClient,

@@ -390,8 +390,9 @@ fun ReceiveScreen(
                 }
 
                 // Live Signed Smart QR Card — elevated to TOP so sender can scan immediately with zero scrolling
-                if (uiState.isSmartQrReady) {
-                    val payload = uiState.smartQrPayload!!
+                val smartQrPayload = uiState.smartQrPayload
+                if (uiState.isSmartQrReady && smartQrPayload != null) {
+                    val payload = smartQrPayload
                     val remainingSeconds = ((payload.expiresAtEpochMillis - nowMillis) / 1_000L).coerceAtLeast(0L)
                     val isExpired = remainingSeconds <= 0L || uiState.smartPhase == SmartConnectionPhase.EXPIRED
 

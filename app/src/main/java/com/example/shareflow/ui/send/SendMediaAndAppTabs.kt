@@ -1076,5 +1076,5 @@ private fun formatDurationMs(durationMs: Long): String {
     val totalSec = (durationMs / 1_000L).coerceAtLeast(0L)
     val mins = totalSec / 60L
     val secs = totalSec % 60L
-    return "%d:%02d".format(mins, secs)
+    return "%d:%02d".format(java.util.Locale.US, mins, secs)
 }

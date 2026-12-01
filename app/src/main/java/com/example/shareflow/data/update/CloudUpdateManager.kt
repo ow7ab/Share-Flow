@@ -726,8 +726,8 @@ class AndroidApkPackageSecurityInspector(
         expectedPackageName: String,
         expectedCertSha256: String
     ): Boolean {
-        val normalizedExpected = expectedCertSha256.trim().replace(":", "").lowercase()
-        if (normalizedExpected.length != 64) return true
+        val normalizedExpected = expectedCertSha256.trim().replace(":", "").lowercase(java.util.Locale.US)
+        if (normalizedExpected.length != 64) return false
         val pm = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
@@ -736,7 +736,7 @@ class AndroidApkPackageSecurityInspector(
         }
         val installedInfo = queryInstalledPackageInfo(pm, expectedPackageName, flags)
         val installedDigests = resolveInstalledCertSha256Digests(pm, expectedPackageName, installedInfo)
-        if (installedDigests.isEmpty()) return true
+        if (installedDigests.isEmpty()) return false
         return installedDigests.any { CloudUpdateValidator.constantTimeHashEquals(normalizedExpected, it) }
     }
 

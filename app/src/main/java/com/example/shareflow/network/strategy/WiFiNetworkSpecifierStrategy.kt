@@ -15,7 +15,10 @@ import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -66,6 +69,8 @@ class WiFiNetworkSpecifierStrategy(
     private val appContext = context.applicationContext
     private val connectivityManager: ConnectivityManager? =
         appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+    private val stateLock = Any()
 
     @Volatile
     private var activeCallback: ConnectivityManager.NetworkCallback? = null
@@ -137,21 +142,39 @@ class WiFiNetworkSpecifierStrategy(
 
         val result = withTimeoutOrNull(timeoutMillis) {
             suspendCancellableCoroutine<WifiJoinOutcome> { cont ->
+                val resumed = AtomicBoolean(false)
+                val fallbackParentJob = Job(cont.context[Job])
+                val fallbackScope = CoroutineScope(cont.context + fallbackParentJob)
                 var pendingNetwork: Network? = null
-                var fallbackJob: kotlinx.coroutines.Job? = null
+                var fallbackJob: Job? = null
+
+                fun resumeOnce(outcome: WifiJoinOutcome) {
+                    val jobToCancel: Job?
+                    synchronized(stateLock) {
+                        jobToCancel = fallbackJob
+                        fallbackJob = null
+                    }
+                    jobToCancel?.cancel()
+                    fallbackParentJob.cancel()
+                    if (resumed.compareAndSet(false, true) && cont.isActive) {
+                        cont.resume(outcome)
+                    }
+                }
+
                 val callback = object : ConnectivityManager.NetworkCallback() {
                     private fun resumeWithNetwork(network: Network, props: LinkProperties?) {
-                        fallbackJob?.cancel()
-                        fallbackJob = null
                         val handle = buildHandleFromNetwork(network, props, isLocalOnly = true)
-                        if (cont.isActive) {
-                            cont.resume(WifiJoinOutcome.Connected(handle))
-                        }
+                        resumeOnce(WifiJoinOutcome.Connected(handle))
                     }
 
                     override fun onAvailable(network: Network) {
-                        activeNetwork = network
-                        pendingNetwork = network
+                        synchronized(stateLock) {
+                            if (activeCallback !== this || resumed.get()) return
+                            activeNetwork = network
+                            pendingNetwork = network
+                            fallbackJob?.cancel()
+                            fallbackJob = null
+                        }
                         onJoiningNetwork()
                         val props = runCatching { cm.getLinkProperties(network) }.getOrNull()
                         val handle = buildHandleFromNetwork(network, props, isLocalOnly = true)
@@ -160,17 +183,27 @@ class WiFiNetworkSpecifierStrategy(
                         } else {
                             // Android 10-15 often fires onAvailable slightly before DHCP populates LinkProperties.
                             // Wait up to 1.5s for onLinkPropertiesChanged, then resume with best available properties.
-                            fallbackJob?.cancel()
-                            fallbackJob = kotlinx.coroutines.CoroutineScope(cont.context).launch {
+                            val launched = fallbackScope.launch {
                                 kotlinx.coroutines.delay(1_500L)
                                 val latestProps = runCatching { cm.getLinkProperties(network) }.getOrNull()
                                 resumeWithNetwork(network, latestProps)
+                            }
+                            synchronized(stateLock) {
+                                if (resumed.get() || activeCallback !== this || pendingNetwork != network) {
+                                    launched.cancel()
+                                } else {
+                                    fallbackJob?.cancel()
+                                    fallbackJob = launched
+                                }
                             }
                         }
                     }
 
                     override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                        if (pendingNetwork == network && cont.isActive) {
+                        val matchesPending = synchronized(stateLock) {
+                            activeCallback === this && pendingNetwork == network && !resumed.get()
+                        }
+                        if (matchesPending && cont.isActive) {
                             val handle = buildHandleFromNetwork(network, linkProperties, isLocalOnly = true)
                             if (!handle.gatewayIpv4Address.isNullOrBlank() || !handle.localIpv4Address.isNullOrBlank()) {
                                 resumeWithNetwork(network, linkProperties)
@@ -179,59 +212,80 @@ class WiFiNetworkSpecifierStrategy(
                     }
 
                     override fun onUnavailable() {
-                        fallbackJob?.cancel()
-                        fallbackJob = null
-                        if (activeCallback === this) {
-                            activeNetwork = null
+                        synchronized(stateLock) {
+                            if (activeCallback === this) {
+                                activeNetwork = null
+                                pendingNetwork = null
+                            }
                         }
-                        if (cont.isActive) {
-                            cont.resume(
-                                WifiJoinOutcome.Failed(
-                                    SmartConnectionErrorCode.USER_REJECTED_NETWORK,
-                                    "Temporary Wi-Fi connection request was declined or unavailable in Android"
-                                )
+                        resumeOnce(
+                            WifiJoinOutcome.Failed(
+                                SmartConnectionErrorCode.USER_REJECTED_NETWORK,
+                                "Temporary Wi-Fi connection request was declined or unavailable in Android"
                             )
-                        }
+                        )
                     }
 
                     override fun onLost(network: Network) {
-                        if (activeCallback === this && activeNetwork == network) {
-                            fallbackJob?.cancel()
-                            fallbackJob = null
-                            activeNetwork = null
+                        val shouldNotify: Boolean
+                        val jobToCancel: Job?
+                        synchronized(stateLock) {
+                            val isActive = activeCallback === this && activeNetwork == network
+                            if (isActive) {
+                                jobToCancel = fallbackJob
+                                fallbackJob = null
+                                activeNetwork = null
+                                pendingNetwork = null
+                                shouldNotify = true
+                            } else {
+                                jobToCancel = null
+                                shouldNotify = false
+                            }
+                        }
+                        jobToCancel?.cancel()
+                        if (shouldNotify) {
+                            fallbackParentJob.cancel()
                             onNetworkLost()
                         }
                     }
                 }
 
-                activeCallback = callback
+                synchronized(stateLock) {
+                    activeCallback = callback
+                }
                 try {
                     cm.requestNetwork(request, callback)
                 } catch (se: SecurityException) {
-                    activeCallback = null
-                    if (cont.isActive) {
-                        cont.resume(
-                            WifiJoinOutcome.Failed(
-                                SmartConnectionErrorCode.PERMISSION_DENIED,
-                                "Android denied Wi-Fi network specifier request: ${se.message ?: "missing permission"}"
-                            )
-                        )
+                    synchronized(stateLock) {
+                        if (activeCallback === callback) activeCallback = null
                     }
+                    resumeOnce(
+                        WifiJoinOutcome.Failed(
+                            SmartConnectionErrorCode.PERMISSION_DENIED,
+                            "Android denied Wi-Fi network specifier request: ${se.message ?: "missing permission"}"
+                        )
+                    )
                 } catch (t: Throwable) {
-                    activeCallback = null
-                    if (cont.isActive) {
-                        cont.resume(
-                            WifiJoinOutcome.Failed(
-                                SmartConnectionErrorCode.UNKNOWN,
-                                "Failed to request Wi-Fi network: ${t.message ?: "unknown error"}"
-                            )
-                        )
+                    synchronized(stateLock) {
+                        if (activeCallback === callback) activeCallback = null
                     }
+                    resumeOnce(
+                        WifiJoinOutcome.Failed(
+                            SmartConnectionErrorCode.UNKNOWN,
+                            "Failed to request Wi-Fi network: ${t.message ?: "unknown error"}"
+                        )
+                    )
                 }
 
                 cont.invokeOnCancellation {
-                    fallbackJob?.cancel()
-                    fallbackJob = null
+                    val jobToCancel: Job?
+                    synchronized(stateLock) {
+                        jobToCancel = fallbackJob
+                        fallbackJob = null
+                        pendingNetwork = null
+                    }
+                    jobToCancel?.cancel()
+                    fallbackParentJob.cancel()
                     releaseNetwork()
                 }
             }
@@ -266,9 +320,12 @@ class WiFiNetworkSpecifierStrategy(
     }
 
     override fun releaseNetwork() {
-        val cb = activeCallback
-        activeCallback = null
-        activeNetwork = null
+        val cb: ConnectivityManager.NetworkCallback?
+        synchronized(stateLock) {
+            cb = activeCallback
+            activeCallback = null
+            activeNetwork = null
+        }
         if (cb != null) {
             runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
         }

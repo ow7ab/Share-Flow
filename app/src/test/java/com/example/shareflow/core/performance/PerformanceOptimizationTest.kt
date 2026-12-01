@@ -126,14 +126,18 @@ class PerformanceOptimizationTest {
     @Test
     fun `cold start container construction and notification channel setup keep heavy subsystems lazy`() {
         val container = DefaultAppContainer(context)
-        ShareFlowUpdateNotificationManager.ensureNotificationChannel(context)
+        try {
+            ShareFlowUpdateNotificationManager.ensureNotificationChannel(context)
 
-        assertFalse("Room database must remain lazy during cold start", container.isDatabaseInitialized)
-        assertFalse("UpdateManager (OkHttp/DataStore) must remain lazy during cold start", container.isUpdateManagerInitialized)
-        assertFalse("CloudUpdateManager must remain lazy during cold start", container.isCloudUpdateInitialized)
-        assertFalse("VaultManager must remain lazy during cold start", container.isVaultInitialized)
-        assertFalse("SmartConnectionCoordinator must remain lazy during cold start", container.isSmartCoordinatorInitialized)
-        assertNotNull("DevicePerformanceProfile must resolve safely", container.devicePerformanceProfile)
+            assertFalse("Room database must remain lazy during cold start", container.isDatabaseInitialized)
+            assertFalse("UpdateManager (OkHttp/DataStore) must remain lazy during cold start", container.isUpdateManagerInitialized)
+            assertFalse("CloudUpdateManager must remain lazy during cold start", container.isCloudUpdateInitialized)
+            assertFalse("VaultManager must remain lazy during cold start", container.isVaultInitialized)
+            assertFalse("SmartConnectionCoordinator must remain lazy during cold start", container.isSmartCoordinatorInitialized)
+            assertNotNull("DevicePerformanceProfile must resolve safely", container.devicePerformanceProfile)
+        } finally {
+            container.shutdown()
+        }
     }
 
     @Test

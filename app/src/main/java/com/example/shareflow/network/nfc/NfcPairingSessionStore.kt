@@ -64,7 +64,7 @@ object NfcPairingSessionStore {
             }
             return null
         }
-        return session.payloadBytes
+        return session.payloadBytes.copyOf()
     }
 
     /**

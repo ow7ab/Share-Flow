@@ -15,6 +15,7 @@ import com.example.shareflow.core.common.SafDocumentInspector
 import com.example.shareflow.domain.model.FileCapabilities
 import com.example.shareflow.domain.model.FileSource
 import com.example.shareflow.domain.model.LocalFileEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -84,6 +85,8 @@ class MediaStoreScanner(
                     CollectionQueryOutcome.Success(
                         queryCollection(spec.uri, spec.isDownloadCollection)
                     )
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: SecurityException) {
                     CollectionQueryOutcome.SecurityDenied
                 } catch (_: Throwable) {

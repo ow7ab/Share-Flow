@@ -415,4 +415,77 @@ class PrivateVaultSecurityTest {
         assertNotNull(db.vaultConfigDao().getConfig())
         assertTrue(db.vaultItemDao().observeAll().first().isEmpty())
     }
+
+    @Test
+    fun `recovery key remains valid after PIN change even when configured KDF iterations increase`() = runTest {
+        val initialEngine = VaultCryptoEngine(pinKdfIterations = 2_000)
+        val initialManager = VaultManager(
+            context = context,
+            vaultConfigDao = db.vaultConfigDao(),
+            vaultItemDao = db.vaultItemDao(),
+            cryptoEngine = initialEngine,
+            keystoreProvider = keystoreProvider,
+            dispatchers = TestDispatcherProvider(Dispatchers.Unconfined),
+            clock = clock,
+            vaultBlobDirProvider = { blobDir }
+        )
+        val receipt = (initialManager.createVault("1357", enableBiometric = false) as AppResult.Success).data
+        val secretBytes = "Offline recovery across KDF upgrade".toByteArray()
+        val imported = (initialManager.importFile(
+            displayName = "recovery_safe.txt",
+            mimeType = "text/plain",
+            openInputStream = { ByteArrayInputStream(secretBytes) }
+        ) as AppResult.Success).data
+
+        // Upgrade KDF policy for new PIN writes without invalidating stored recoveryIterations
+        val upgradedEngine = VaultCryptoEngine(pinKdfIterations = 3_500)
+        val upgradedManager = VaultManager(
+            context = context,
+            vaultConfigDao = db.vaultConfigDao(),
+            vaultItemDao = db.vaultItemDao(),
+            cryptoEngine = upgradedEngine,
+            keystoreProvider = keystoreProvider,
+            dispatchers = TestDispatcherProvider(Dispatchers.Unconfined),
+            clock = clock,
+            vaultBlobDirProvider = { blobDir }
+        )
+        assertTrue(upgradedManager.unlockWithPin("1357") is AppResult.Success)
+        assertTrue(upgradedManager.changePin("1357", "2468") is AppResult.Success)
+        upgradedManager.lockVault()
+
+        val recovered = upgradedManager.recoverWithRecoveryKey(receipt.recoveryKey, "9911")
+        assertTrue("Recovery key must still unwrap VMK using original recoveryIterations", recovered is AppResult.Success)
+        val decrypted = (upgradedManager.decryptToMemory(imported.id) as AppResult.Success).data
+        assertArrayEquals(secretBytes, decrypted)
+    }
+
+    @Test
+    fun `isValidPin rejects non-ASCII digits and exportFile writes zero bytes on tampered ciphertext`() = runTest {
+        assertFalse(VaultManager.isValidPin("\u0661\u0662\u0663\u0664"))
+        assertTrue(VaultManager.isValidPin("1234"))
+
+        val manager = newVaultManager()
+        assertTrue(manager.createVault("4455", enableBiometric = false) is AppResult.Success)
+        val payload = ByteArray(128 * 1024) { (it % 251).toByte() }
+        val item = (manager.importFile(
+            displayName = "large_verified.bin",
+            mimeType = "application/octet-stream",
+            openInputStream = { ByteArrayInputStream(payload) }
+        ) as AppResult.Success).data
+
+        // Corrupt last byte so multi-chunk ciphertext passes chunk 1 before failing authentication
+        val blobFile = manager.getEncryptedBlobFile(item.blobFileName)
+        val raw = blobFile.readBytes()
+        raw[raw.lastIndex] = (raw[raw.lastIndex].toInt() xor 0xFF).toByte()
+        blobFile.writeBytes(raw)
+
+        val exportedOut = ByteArrayOutputStream()
+        val exportResult = manager.exportFile(item.id) { exportedOut }
+        assertTrue(exportResult is AppResult.Failure)
+        assertEquals(
+            "Unverified plaintext must never be written to destination OutputStream",
+            0,
+            exportedOut.size()
+        )
+    }
 }

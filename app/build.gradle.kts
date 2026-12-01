@@ -554,7 +554,9 @@ val optimizeImageAssets = tasks.register<OptimizeImageAssetsTask>("optimizeImage
   reportFile.set(layout.buildDirectory.file("outputs/image-optimization/report.txt"))
 }
 
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-  dependsOn(optimizeImageAssets)
+if (providers.gradleProperty("optimizeAssets").orNull?.toBoolean() == true) {
+  tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(optimizeImageAssets)
+  }
 }
 

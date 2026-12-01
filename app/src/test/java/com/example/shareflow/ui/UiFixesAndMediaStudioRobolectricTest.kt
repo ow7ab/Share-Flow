@@ -93,7 +93,8 @@ class UiFixesAndMediaStudioRobolectricTest {
     @Test
     fun `APK preview dialog exposes visible inset-safe bottom action dock and install action`() {
         val context: Context = ApplicationProvider.getApplicationContext()
-        val appContainer = DefaultAppContainer(context)
+        val appContainer = (context.applicationContext as? com.example.ShareFlowApplication)?.container
+            ?: DefaultAppContainer(context)
         var installClicked = 0
         var sendClicked = 0
 
@@ -109,28 +110,32 @@ class UiFixesAndMediaStudioRobolectricTest {
             capabilities = FileCapabilities(canRead = true, canWrite = false, canDelete = true, canRename = false)
         )
 
-        composeTestRule.setContent {
-            CompositionLocalProvider(LocalAppContainer provides appContainer) {
-                ShareFlowTheme {
-                    CustomFileViewerDialog(
-                        file = apkEntry,
-                        onSendWithShareFlow = { sendClicked++ },
-                        onInstallApk = { installClicked++ },
-                        onDismiss = {}
-                    )
+        try {
+            composeTestRule.setContent {
+                CompositionLocalProvider(LocalAppContainer provides appContainer) {
+                    ShareFlowTheme {
+                        CustomFileViewerDialog(
+                            file = apkEntry,
+                            onSendWithShareFlow = { sendClicked++ },
+                            onInstallApk = { installClicked++ },
+                            onDismiss = {}
+                        )
+                    }
                 }
             }
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("custom_file_viewer_dialog").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_bottom_action_dock").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_action_install_apk").assertIsDisplayed().performClick()
+            composeTestRule.onNodeWithTag("viewer_action_move_to_vault").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_action_send").assertIsDisplayed().performClick()
+
+            assertEquals(1, installClicked)
+            assertEquals(1, sendClicked)
+        } finally {
+            runCatching { appContainer.shutdown() }
         }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("custom_file_viewer_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("viewer_bottom_action_dock").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("viewer_action_install_apk").assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("viewer_action_move_to_vault").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("viewer_action_send").assertIsDisplayed().performClick()
-
-        assertEquals(1, installClicked)
-        assertEquals(1, sendClicked)
     }
 
     @Test
@@ -583,7 +588,8 @@ class UiFixesAndMediaStudioRobolectricTest {
     @Test
     fun `ImageGalleryScreen cards render full-bleed thumbnails with size only at bottom and top action icon without file name`() {
         val context: Context = ApplicationProvider.getApplicationContext()
-        val appContainer = DefaultAppContainer(context)
+        val appContainer = (context.applicationContext as? com.example.ShareFlowApplication)?.container
+            ?: DefaultAppContainer(context)
         val tempDir = File(context.cacheDir, "gallery_card_spec_${UUID.randomUUID()}").apply { mkdirs() }
         val pngFile = File(tempDir, "secret_gallery_filename_1018.png")
         try {
@@ -617,7 +623,7 @@ class UiFixesAndMediaStudioRobolectricTest {
             composeTestRule.onNodeWithTag("gallery_tile_size_0", useUnmergedTree = true).assertIsDisplayed()
             composeTestRule.onNodeWithTag("gallery_tile_action_0", useUnmergedTree = true).assertIsDisplayed()
         } finally {
-            runCatching { appContainer.database.close() }
+            runCatching { appContainer.shutdown() }
             tempDir.deleteRecursively()
         }
     }
@@ -648,7 +654,8 @@ class UiFixesAndMediaStudioRobolectricTest {
             assertEquals(Color.TRANSPARENT, activity.window.navigationBarColor)
             controller.pause().stop().destroy()
 
-            val appContainer = DefaultAppContainer(context)
+            val appContainer = (context.applicationContext as? com.example.ShareFlowApplication)?.container
+                ?: DefaultAppContainer(context)
             try {
                 composeTestRule.setContent {
                     CompositionLocalProvider(LocalAppContainer provides appContainer) {
@@ -671,7 +678,7 @@ class UiFixesAndMediaStudioRobolectricTest {
                 composeTestRule.onNodeWithTag("apk_intent_system_installer_button").assertIsDisplayed()
                 composeTestRule.onNodeWithTag("apk_intent_close_button").assertIsDisplayed()
             } finally {
-                runCatching { appContainer.database.close() }
+                runCatching { appContainer.shutdown() }
             }
         } finally {
             tempDir.deleteRecursively()

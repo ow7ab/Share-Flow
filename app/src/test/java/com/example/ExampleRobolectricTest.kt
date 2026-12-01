@@ -20,9 +20,13 @@ class ExampleRobolectricTest {
         assertEquals("ShareFlow", context.getString(R.string.app_name))
         assertTrue(context is ShareFlowApplication)
         val app = context as ShareFlowApplication
-        assertNotNull(app.container.settingsRepository)
-        assertNotNull(app.container.transferHistoryRepository)
-        assertNotNull(app.container.trustedDeviceRepository)
-        assertNotNull(app.container.vaultRepository)
+        try {
+            assertNotNull(app.container.settingsRepository)
+            assertNotNull(app.container.transferHistoryRepository)
+            assertNotNull(app.container.trustedDeviceRepository)
+            assertNotNull(app.container.vaultRepository)
+        } finally {
+            app.container.shutdown()
+        }
     }
 }

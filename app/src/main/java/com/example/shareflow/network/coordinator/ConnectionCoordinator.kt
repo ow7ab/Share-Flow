@@ -35,6 +35,7 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -488,8 +489,9 @@ class DefaultConnectionCoordinator(
                     runCatching { strategy.releaseTransport() }
                 }
             }
-            _connectionState.value = if (_isAdvertising.value && _advertisedPort.value != null) {
-                ConnectionState.Advertising(advertisedDeviceName, _advertisedPort.value!!)
+            val port = _advertisedPort.value
+            _connectionState.value = if (_isAdvertising.value && port != null) {
+                ConnectionState.Advertising(advertisedDeviceName, port)
             } else {
                 ConnectionState.Idle
             }
@@ -607,8 +609,10 @@ class DefaultConnectionCoordinator(
         while (scope.isActive && !serverSocket.isClosed) {
             val clientSocket = try {
                 serverSocket.accept()
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {
-                if (serverSocket.isClosed) break else continue
+                if (serverSocket.isClosed || !scope.isActive) break else continue
             }
 
             scope.launch(dispatchers.io) {

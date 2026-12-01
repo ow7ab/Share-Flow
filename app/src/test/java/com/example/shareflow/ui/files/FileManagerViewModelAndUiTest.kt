@@ -60,24 +60,26 @@ class FileManagerViewModelAndUiTest {
 
     private val testDispatcher = StandardTestDispatcher()
 
-    @Before
-    fun setup() {
-        Dispatchers.setMain(testDispatcher)
-    }
-
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
-
     private fun testDispatchers(): DispatcherProvider = object : DispatcherProvider {
         override val main: CoroutineDispatcher = testDispatcher
         override val io: CoroutineDispatcher = testDispatcher
         override val default: CoroutineDispatcher = testDispatcher
     }
 
-    private fun createSessionController(): LocalSessionController =
-        LocalSessionController(RuntimeEnvironment.getApplication(), testDispatchers())
+    private fun runViewModelTest(block: suspend kotlinx.coroutines.test.TestScope.() -> Unit) =
+        runTest(testDispatcher) {
+            Dispatchers.setMain(testDispatcher)
+            try {
+                block()
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+
+    private fun createSessionController(
+        dispatcherProvider: DispatcherProvider = testDispatchers()
+    ): LocalSessionController =
+        LocalSessionController(RuntimeEnvironment.getApplication(), dispatcherProvider)
 
     private fun createStorageRepo(): StorageAnalyzerRepository = object : StorageAnalyzerRepository {
         private val summary = StorageSummary(
@@ -91,7 +93,7 @@ class FileManagerViewModelAndUiTest {
     }
 
     @Test
-    fun `permission denial and revoked folder access surface permission revoked state`() = runTest(testDispatcher) {
+    fun `permission denial and revoked folder access surface permission revoked state`() = runViewModelTest {
         val fakeRepo = InMemoryFileManagerRepository(
             denyMediaScan = true,
             revokedTreeUris = setOf("content://tree/revoked")
@@ -120,7 +122,7 @@ class FileManagerViewModelAndUiTest {
 
     @Test
     fun `file operations rename createFolder copy move delete and multi-selection work end to end`() =
-        runTest(testDispatcher) {
+        runViewModelTest {
             val dirUri = "content://tree/work"
             val destUri = "content://tree/archive"
             val fileA = sampleFile("content://doc/a", "alpha.txt", 1_200L, FileCategory.DOCUMENTS, canWrite = true)
@@ -213,73 +215,74 @@ class FileManagerViewModelAndUiTest {
         }
 
     @Test
-    fun `ui displays multi-select contextual bar confirmation dialog and list grid toggle`() =
-        runTest(testDispatcher) {
-            val file1 = sampleFile("content://doc/img1", "photo.jpg", 2048L, FileCategory.IMAGES, canWrite = true)
-            val file2 = sampleFile("content://doc/arc1", "backup.zip", 4096L, FileCategory.ARCHIVES, canWrite = true)
-            val fakeRepo = InMemoryFileManagerRepository(
-                mediaItems = mutableListOf(file1, file2)
-            )
-            val viewModel = FileManagerViewModel(
-                fileManagerRepository = fakeRepo,
-                storageAnalyzerRepository = createStorageRepo(),
-                sessionController = createSessionController()
-            )
+    fun `ui displays multi-select contextual bar confirmation dialog and list grid toggle`() {
+        val file1 = sampleFile("content://doc/img1", "photo.jpg", 2048L, FileCategory.IMAGES, canWrite = true)
+        val file2 = sampleFile("content://doc/arc1", "backup.zip", 4096L, FileCategory.ARCHIVES, canWrite = true)
+        val fakeRepo = InMemoryFileManagerRepository(
+            mediaItems = mutableListOf(file1, file2)
+        )
+        val uiDispatchers = TestDispatcherProvider(Dispatchers.Unconfined)
+        val viewModel = FileManagerViewModel(
+            fileManagerRepository = fakeRepo,
+            storageAnalyzerRepository = createStorageRepo(),
+            sessionController = createSessionController(uiDispatchers)
+        )
 
-            composeTestRule.setContent {
-                ShareFlowTheme {
-                    FileManagerHost(
-                        viewModel = viewModel,
-                        fixedCategory = null,
-                        onOpenCategoryRoute = {},
-                        onNavigateBack = null,
-                        onNavigateToSend = {},
-                        onNavigateToStorageAnalyzer = {}
-                    )
-                }
+        composeTestRule.setContent {
+            ShareFlowTheme {
+                FileManagerHost(
+                    viewModel = viewModel,
+                    fixedCategory = null,
+                    onOpenCategoryRoute = {},
+                    onNavigateBack = null,
+                    onNavigateToSend = {},
+                    onNavigateToStorageAnalyzer = {}
+                )
             }
-            advanceUntilIdle()
-            composeTestRule.waitForIdle()
-
-            // Verify unified Media Players, storage indicator & all 8 categories exist in one screen
-            composeTestRule.onNodeWithTag("files_unified_media_players").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("media_card_photos").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("media_card_videos").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("media_card_music").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("files_storage_indicator").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("files_screen_list")
-                .performScrollToNode(hasTestTag("files_category_archives"))
-            composeTestRule.onNodeWithTag("files_category_archives").assertIsDisplayed()
-
-            // Toggle to Grid view and back to List view
-            composeTestRule.onNodeWithTag("files_layout_toggle").performClick()
-            composeTestRule.waitForIdle()
-            assertEquals(FileViewLayout.GRID, viewModel.uiState.value.viewLayout)
-            composeTestRule.onNodeWithTag("files_layout_toggle").performClick()
-            composeTestRule.waitForIdle()
-            assertEquals(FileViewLayout.LIST, viewModel.uiState.value.viewLayout)
-
-            // Trigger multi-selection and verify contextual action bar + delete confirmation dialog
-            viewModel.toggleSelection(file1.uriString)
-            viewModel.toggleSelection(file2.uriString)
-            composeTestRule.waitForIdle()
-
-            composeTestRule.onNodeWithTag("files_selection_bar").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("files_selection_delete").performClick()
-            composeTestRule.waitForIdle()
-
-            composeTestRule.onNodeWithTag("files_delete_confirm_button").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("files_delete_confirm_button").performClick()
-            advanceUntilIdle()
-            composeTestRule.waitForIdle()
-
-            assertTrue(fakeRepo.mediaItems.isEmpty())
-            assertTrue(composeTestRule.onAllNodesWithTag("files_selection_bar").fetchSemanticsNodes().isEmpty())
         }
+        composeTestRule.waitForIdle()
+
+        // Verify unified Media Players, storage indicator & all 8 categories exist in one screen
+        composeTestRule.onNodeWithTag("files_unified_media_players").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("media_card_photos").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("media_card_videos").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("media_card_music").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("files_storage_indicator").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("files_screen_list")
+            .performScrollToNode(hasTestTag("files_category_archives"))
+        composeTestRule.onNodeWithTag("files_category_archives").assertIsDisplayed()
+
+        // Toggle to Grid view and back to List view
+        composeTestRule.onNodeWithTag("files_layout_toggle").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(FileViewLayout.GRID, viewModel.uiState.value.viewLayout)
+        composeTestRule.onNodeWithTag("files_layout_toggle").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(FileViewLayout.LIST, viewModel.uiState.value.viewLayout)
+
+        // Trigger multi-selection and verify contextual action bar + delete confirmation dialog
+        viewModel.toggleSelection(file1.uriString)
+        viewModel.toggleSelection(file2.uriString)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("files_selection_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("files_selection_delete").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("files_delete_confirm_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("files_delete_confirm_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            fakeRepo.mediaItems.isEmpty() &&
+                composeTestRule.onAllNodesWithTag("files_selection_bar").fetchSemanticsNodes().isEmpty()
+        }
+
+        assertTrue(fakeRepo.mediaItems.isEmpty())
+        assertTrue(composeTestRule.onAllNodesWithTag("files_selection_bar").fetchSemanticsNodes().isEmpty())
+    }
 
     @Test
     fun `warm cache seeds files immediately before scan and single-pass summaries match categories and downloads`() =
-        runTest(testDispatcher) {
+        runViewModelTest {
             val photo = sampleFile("content://doc/img_warm", "sunset.jpg", 3_000L, FileCategory.IMAGES, canWrite = false)
             val downloadedPdf = sampleFile(
                 uri = "content://doc/dl_pdf",

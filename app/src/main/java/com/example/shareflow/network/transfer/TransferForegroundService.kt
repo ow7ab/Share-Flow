@@ -26,6 +26,7 @@ import com.example.shareflow.domain.model.TransferSession
 import com.example.shareflow.domain.model.TransferState
 import com.example.shareflow.navigation.ShareFlowRoutes
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -368,7 +369,7 @@ class TransferForegroundService : Service() {
     private var lastNotifyEpochMs = 0L
     private var lastSnapshotKey: String? = null
     private var lastNotifiedPercent = -1
-    private val trackedActiveSessionIds = LinkedHashSet<String>()
+    private val trackedActiveSessionIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     override fun onBind(intent: Intent?): IBinder? = null
 

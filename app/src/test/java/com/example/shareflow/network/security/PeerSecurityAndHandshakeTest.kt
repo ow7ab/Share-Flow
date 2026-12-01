@@ -350,4 +350,23 @@ class PeerSecurityAndHandshakeTest {
         )
         assertFalse(serverResult is AppResult.Success)
     }
+
+    @Test
+    fun `deriveSasCode produces identical ASCII digits across Arabic Egypt and US locales`() {
+        val transcript = "shareflow-sas-transcript-locale-check".toByteArray(Charsets.UTF_8)
+        val previousLocale = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.US)
+            val usSas = AndroidDeviceIdentityManager.deriveSasCode(transcript)
+
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG"))
+            val arSas = AndroidDeviceIdentityManager.deriveSasCode(transcript)
+
+            assertEquals(usSas, arSas)
+            assertEquals(6, arSas.length)
+            assertTrue("SAS code must stay strict ASCII digits", arSas.all { it in '0'..'9' })
+        } finally {
+            java.util.Locale.setDefault(previousLocale)
+        }
+    }
 }

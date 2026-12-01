@@ -288,7 +288,7 @@ class VaultCryptoEngine(
                 return AppResult.Failure(AppError.Storage("Failed to atomically commit encrypted vault file"))
             }
 
-            val shaHex = sha256.digest().joinToString("") { "%02x".format(it) }
+            val shaHex = sha256.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }
             AppResult.Success(
                 EncryptedFileResult(
                     encryptedFile = targetFile,
@@ -405,11 +405,11 @@ class VaultCryptoEngine(
             }
 
             outputStream.flush()
-            val actualSha = sha256.digest().joinToString("") { "%02x".format(it) }
+            val actualSha = sha256.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }
             if (expectedSha256Hex.isNotBlank() &&
                 !constantTimeEquals(
-                    expectedSha256Hex.lowercase().toByteArray(Charsets.UTF_8),
-                    actualSha.lowercase().toByteArray(Charsets.UTF_8)
+                    expectedSha256Hex.lowercase(java.util.Locale.US).toByteArray(Charsets.UTF_8),
+                    actualSha.lowercase(java.util.Locale.US).toByteArray(Charsets.UTF_8)
                 )
             ) {
                 return AppResult.Failure(

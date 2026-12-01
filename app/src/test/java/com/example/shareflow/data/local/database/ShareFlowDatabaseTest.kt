@@ -214,14 +214,15 @@ class ShareFlowDatabaseTest {
         v1Helper.writableDatabase.close()
         v1Helper.close()
 
-        // Open with Room v6 + MIGRATION_1_2 .. MIGRATION_5_6 (without destructive migration)
+        // Open with Room v7 + MIGRATION_1_2 .. MIGRATION_6_7 (without destructive migration)
         val migratedDb = Room.databaseBuilder(context, ShareFlowDatabase::class.java, dbName)
             .addMigrations(
                 ShareFlowDatabase.MIGRATION_1_2,
                 ShareFlowDatabase.MIGRATION_2_3,
                 ShareFlowDatabase.MIGRATION_3_4,
                 ShareFlowDatabase.MIGRATION_4_5,
-                ShareFlowDatabase.MIGRATION_5_6
+                ShareFlowDatabase.MIGRATION_5_6,
+                ShareFlowDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()
@@ -245,6 +246,83 @@ class ShareFlowDatabaseTest {
             assertTrue(migratedDb.storageSnapshotDao().getRecent().isEmpty())
         } finally {
             migratedDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `non-destructive MIGRATION_6_7 preserves v6 vault_config row and adds recovery_iterations column`() = runTest(testDispatcher) {
+        val dbName = "shareflow_migration_v6_test_${System.nanoTime()}.db"
+        val v6Helper = object : android.database.sqlite.SQLiteOpenHelper(context, dbName, null, 6) {
+            override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `vault_config` (
+                        `id` INTEGER NOT NULL,
+                        `pin_salt_b64` TEXT NOT NULL,
+                        `pin_verifier_b64` TEXT NOT NULL,
+                        `pin_iterations` INTEGER NOT NULL,
+                        `recovery_salt_b64` TEXT NOT NULL,
+                        `recovery_verifier_hash_b64` TEXT NOT NULL,
+                        `wrapped_vmk_pin_iv_b64` TEXT NOT NULL,
+                        `wrapped_vmk_pin_ct_b64` TEXT NOT NULL,
+                        `wrapped_vmk_recovery_iv_b64` TEXT NOT NULL,
+                        `wrapped_vmk_recovery_ct_b64` TEXT NOT NULL,
+                        `wrapped_vmk_bio_iv_b64` TEXT,
+                        `wrapped_vmk_bio_ct_b64` TEXT,
+                        `biometric_enabled` INTEGER NOT NULL,
+                        `auto_lock_timeout_seconds` INTEGER NOT NULL,
+                        `failed_attempts` INTEGER NOT NULL,
+                        `lockout_until_epoch_millis` INTEGER NOT NULL,
+                        `keystore_key_alias` TEXT NOT NULL,
+                        `created_at_epoch_millis` INTEGER NOT NULL,
+                        `updated_at_epoch_millis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `vault_config` VALUES (
+                        1, 'salt', 'verifier', 210000, 'rec_salt', 'rec_hash',
+                        'piv', 'pct', 'riv', 'rct', NULL, NULL,
+                        0, 60, 0, 0, 'vault_alias', 1700000000000, 1700000000000
+                    )
+                    """.trimIndent()
+                )
+            }
+
+            override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+        v6Helper.writableDatabase.close()
+        v6Helper.close()
+
+        val supportDb = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(
+            androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(7) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(
+                        db: androidx.sqlite.db.SupportSQLiteDatabase,
+                        oldVersion: Int,
+                        newVersion: Int
+                    ) {
+                        if (oldVersion == 6 && newVersion == 7) {
+                            ShareFlowDatabase.MIGRATION_6_7.migrate(db)
+                        }
+                    }
+                })
+                .build()
+        )
+        try {
+            val writable = supportDb.writableDatabase
+            writable.query("SELECT pin_iterations, recovery_iterations FROM vault_config WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(210_000, cursor.getInt(0))
+                assertEquals(0, cursor.getInt(1))
+            }
+        } finally {
+            supportDb.close()
             context.deleteDatabase(dbName)
         }
     }

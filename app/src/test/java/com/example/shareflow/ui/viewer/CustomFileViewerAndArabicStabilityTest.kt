@@ -92,7 +92,8 @@ class CustomFileViewerAndArabicStabilityTest {
     @Test
     fun `CustomFileViewerDialog previews image and triggers Send and Vault setup actions`() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val container = DefaultAppContainer(context)
+        val container = (context.applicationContext as? com.example.ShareFlowApplication)?.container
+            ?: DefaultAppContainer(context)
         val sampleFile = File(context.cacheDir, "viewer_test_photo_${System.nanoTime()}.jpg").apply {
             writeBytes(ByteArray(128) { 7 })
         }
@@ -155,7 +156,7 @@ class CustomFileViewerAndArabicStabilityTest {
             assertNotNull(entry.uriString)
         } finally {
             sampleFile.delete()
-            runCatching { container.database.close() }
+            runCatching { container.shutdown() }
         }
     }
 }

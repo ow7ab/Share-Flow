@@ -10,6 +10,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import com.example.MainActivity
+import com.example.ShareFlowApplication
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +25,13 @@ class ShareFlowNavigationRobolectricTest {
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<MainActivity>()
+
+    @After
+    fun tearDown() {
+        runCatching {
+            (ApplicationProvider.getApplicationContext<ShareFlowApplication>().container).shutdown()
+        }
+    }
 
     private fun waitForTag(tag: String, timeoutMillis: Long = 5_000L) {
         composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {

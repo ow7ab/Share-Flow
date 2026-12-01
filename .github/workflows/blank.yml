@@ -63,6 +63,14 @@ jobs:
       - name: Validate Gradle Wrapper & configure Gradle caching
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache Robolectric Android runtime JARs (~/.m2)
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('**/gradle/libs.versions.toml', '**/app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
       - name: Make Gradle Wrapper executable
         shell: bash
         working-directory: ${{ steps.locate_project.outputs.project_dir }}
@@ -132,6 +140,14 @@ jobs:
           echo "Keystore source: $KEYSTORE_SOURCE"
           echo "Verified debug signing certificate SHA-256: $KEYSTORE_CERT_SHA256"
           echo "expected_debug_cert_sha256=$KEYSTORE_CERT_SHA256" >> "$GITHUB_OUTPUT"
+
+      - name: Run full Android unit and Robolectric test suite
+        timeout-minutes: 20
+        shell: bash
+        working-directory: ${{ steps.locate_project.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          ./gradlew :app:testDebugUnitTest --stacktrace --no-daemon
 
       - name: Build Android Debug APK (permanent project debugConfig signing)
         shell: bash

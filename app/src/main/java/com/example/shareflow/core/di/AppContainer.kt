@@ -178,6 +178,12 @@ interface AppContainer {
     /** True only after [cloudUpdateManager] has been accessed lazily. */
     val isCloudUpdateInitialized: Boolean
         get() = true
+
+    /**
+     * Releases any lazily initialized coordinators, sockets, database handles, executors,
+     * and background scopes owned by this container. Safe to call in tests or teardown.
+     */
+    fun shutdown() = Unit
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -270,12 +276,14 @@ class DefaultAppContainer(context: Context) : AppContainer {
         )
     }
 
-    override val localSessionController: LocalSessionController by lazy {
+    private val localSessionControllerLazy = lazy {
         LocalSessionController(
             context = appContext,
             dispatchers = dispatchers
         )
     }
+
+    override val localSessionController: LocalSessionController by localSessionControllerLazy
 
     override val networkPermissionHelper: NetworkPermissionHelper by lazy {
         NetworkPermissionHelper(context = appContext)
@@ -293,7 +301,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
         )
     }
 
-    private val defaultConnectionCoordinator: DefaultConnectionCoordinator by lazy {
+    private val defaultConnectionCoordinatorLazy = lazy {
         val strategies = mapOf(
             ConnectionType.WIFI_DIRECT to wifiDirectStrategyInstance,
             ConnectionType.LOCAL_LAN_NSD to LocalNetworkStrategy(
@@ -318,6 +326,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
         )
     }
 
+    private val defaultConnectionCoordinator: DefaultConnectionCoordinator by defaultConnectionCoordinatorLazy
+
     override val connectionCoordinator: ConnectionCoordinator
         get() = defaultConnectionCoordinator
 
@@ -336,12 +346,14 @@ class DefaultAppContainer(context: Context) : AppContainer {
         )
     }
 
-    override val wifiNetworkSpecifierStrategy: WiFiNetworkSpecifierStrategy by lazy {
+    private val wifiNetworkSpecifierStrategyLazy = lazy {
         WiFiNetworkSpecifierStrategy(
             context = appContext,
             permissionHelper = networkPermissionHelper
         )
     }
+
+    override val wifiNetworkSpecifierStrategy: WiFiNetworkSpecifierStrategy by wifiNetworkSpecifierStrategyLazy
 
     override val existingLocalWiFiStrategy: ExistingLocalWiFiStrategy by lazy {
         ExistingLocalWiFiStrategy(
@@ -429,7 +441,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
         )
     }
 
-    override val transferManager: TransferManager by lazy {
+    private val transferManagerLazy = lazy {
         TransferManager(
             connectionCoordinator = connectionCoordinator,
             transferRepository = transferRepository,
@@ -473,6 +485,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
         )
     }
 
+    override val transferManager: TransferManager by transferManagerLazy
+
     override val unifiedConnectionManager: UnifiedConnectionManager by lazy {
         UnifiedConnectionManager(
             smartCoordinator = smartConnectionCoordinator,
@@ -494,13 +508,15 @@ class DefaultAppContainer(context: Context) : AppContainer {
         )
     }
 
-    override val musicPlaybackController: MusicPlaybackController by lazy {
+    private val musicPlaybackControllerLazy = lazy {
         MusicPlaybackController(
             context = appContext,
             mediaCenterRepository = mediaCenterRepository,
             dispatchers = dispatchers
         )
     }
+
+    override val musicPlaybackController: MusicPlaybackController by musicPlaybackControllerLazy
 
     override val vaultCryptoEngine: VaultCryptoEngine by lazy {
         VaultCryptoEngine()
@@ -570,7 +586,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     override val appForegroundTracker: AppForegroundTracker = AppForegroundTracker()
 
-    private val sharedBaseOkHttpClient: okhttp3.OkHttpClient by lazy {
+    private val sharedBaseOkHttpClientLazy = lazy {
         okhttp3.OkHttpClient.Builder()
             .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
@@ -580,6 +596,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
             .retryOnConnectionFailure(true)
             .build()
     }
+
+    private val sharedBaseOkHttpClient: okhttp3.OkHttpClient by sharedBaseOkHttpClientLazy
 
     private val installedAppVersion: InstalledAppVersionInfo by lazy {
         InstalledAppVersionResolver.resolve(appContext)
@@ -650,6 +668,34 @@ class DefaultAppContainer(context: Context) : AppContainer {
             currentVersionCode = installed.versionCode,
             currentVersionName = installed.versionName
         )
+    }
+
+    override fun shutdown() {
+        if (musicPlaybackControllerLazy.isInitialized()) {
+            runCatching { musicPlaybackController.shutdown() }
+        }
+        if (transferManagerLazy.isInitialized()) {
+            runCatching { transferManager.shutdown() }
+        }
+        if (smartConnectionCoordinatorLazy.isInitialized()) {
+            runCatching { smartConnectionCoordinator.shutdown() }
+        }
+        if (defaultConnectionCoordinatorLazy.isInitialized()) {
+            runCatching { defaultConnectionCoordinator.shutdown() }
+        }
+        if (localSessionControllerLazy.isInitialized()) {
+            runCatching { localSessionController.stopNetworkMonitoring() }
+        }
+        if (wifiNetworkSpecifierStrategyLazy.isInitialized()) {
+            runCatching { wifiNetworkSpecifierStrategy.releaseNetwork() }
+        }
+        if (sharedBaseOkHttpClientLazy.isInitialized()) {
+            runCatching { sharedBaseOkHttpClient.dispatcher.executorService.shutdown() }
+            runCatching { sharedBaseOkHttpClient.connectionPool.evictAll() }
+        }
+        if (databaseLazy.isInitialized()) {
+            runCatching { database.close() }
+        }
     }
 }
 

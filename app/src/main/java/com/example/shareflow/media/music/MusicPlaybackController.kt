@@ -321,6 +321,16 @@ class MusicPlaybackController(
         _state.update { it.copy(isConnectedToSession = false) }
     }
 
+    /**
+     * Releases Media3 controller connection, cancels internal polling coroutines, and stops the
+     * callback executor so UI components and tests never leak background threads.
+     */
+    fun shutdown() {
+        disconnectController()
+        scope.coroutineContext[Job]?.cancel()
+        callbackExecutor.shutdownNow()
+    }
+
     private fun attachPlayer(player: Player) {
         activePlayer?.removeListener(playerListener)
         activePlayer = player

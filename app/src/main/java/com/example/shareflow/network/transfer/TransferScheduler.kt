@@ -118,7 +118,9 @@ class TransferSpeedTracker(
 
     private fun pruneLocked(nowMs: Long) {
         val cutoff = nowMs - windowMillis
-        while (samples.isNotEmpty() && samples.peekFirst()!!.timestampMs < cutoff) {
+        while (true) {
+            val head = samples.peekFirst() ?: break
+            if (head.timestampMs >= cutoff) break
             val expired = samples.removeFirst()
             windowBytes = (windowBytes - expired.deltaBytes).coerceAtLeast(0L)
         }

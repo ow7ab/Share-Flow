@@ -72,15 +72,24 @@ class MediaCenterAndVaultUiTest {
         tempDir = File(context.cacheDir, "ui_media_vault_${UUID.randomUUID()}").apply { mkdirs() }
     }
 
-    private val createdContainers = mutableListOf<DefaultAppContainer>()
+    private val containersToShutdown = mutableListOf<com.example.shareflow.core.di.AppContainer>()
+    private val controllersToShutdown = mutableListOf<MusicPlaybackController>()
 
-    private fun newTestContainer(): DefaultAppContainer =
-        DefaultAppContainer(context).also { createdContainers += it }
+    private fun sharedTestContainer(): com.example.shareflow.core.di.AppContainer {
+        val app = context.applicationContext as? com.example.ShareFlowApplication
+        val container = app?.container ?: DefaultAppContainer(context)
+        if (container !in containersToShutdown) {
+            containersToShutdown += container
+        }
+        return container
+    }
 
     @After
     fun tearDown() {
-        createdContainers.forEach { runCatching { it.database.close() } }
-        createdContainers.clear()
+        controllersToShutdown.forEach { runCatching { it.shutdown() } }
+        controllersToShutdown.clear()
+        containersToShutdown.forEach { runCatching { it.shutdown() } }
+        containersToShutdown.clear()
         db.close()
         tempDir.deleteRecursively()
     }
@@ -112,7 +121,7 @@ class MediaCenterAndVaultUiTest {
         val viewModel = ImageGalleryViewModel(repo)
         viewModel.addPickedUris(listOf(Uri.fromFile(pngFile).toString()))
 
-        val appContainer = newTestContainer()
+        val appContainer = sharedTestContainer()
         composeRule.setContent {
             CompositionLocalProvider(LocalAppContainer provides appContainer) {
                 ShareFlowTheme {
@@ -146,9 +155,11 @@ class MediaCenterAndVaultUiTest {
             dispatchers = dispatchers,
             clock = testClock
         )
-        val controller = MusicPlaybackController(context, repo, dispatchers)
+        val controller = MusicPlaybackController(context, repo, dispatchers).also {
+            controllersToShutdown += it
+        }
         val viewModel = MusicPlayerViewModel(repo, controller)
-        val appContainer = newTestContainer()
+        val appContainer = sharedTestContainer()
 
         composeRule.setContent {
             CompositionLocalProvider(LocalAppContainer provides appContainer) {
@@ -170,8 +181,11 @@ class MediaCenterAndVaultUiTest {
         composeRule.onNodeWithTag("music_create_playlist_confirm").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithText("Focus Beats", useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty()
+            viewModel.playlists.value.any { it.name == "Focus Beats" } &&
+                composeRule.onAllNodesWithTag("music_create_playlist_dialog", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText("Focus Beats", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
         }
         assertTrue(viewModel.playlists.value.any { it.name == "Focus Beats" })
     }
@@ -200,7 +214,7 @@ class MediaCenterAndVaultUiTest {
             vaultBlobDirProvider = { File(tempDir, "vault_blobs").apply { mkdirs() } }
         )
         val viewModel = VaultViewModel(context, vaultManager)
-        val appContainer = newTestContainer()
+        val appContainer = sharedTestContainer()
 
         composeRule.setContent {
             CompositionLocalProvider(LocalAppContainer provides appContainer) {

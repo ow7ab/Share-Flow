@@ -98,7 +98,8 @@ fun NfcReceiverBroadcastCard(
     expiresAtEpochMillis: Long,
     isSessionExpired: Boolean,
     modifier: Modifier = Modifier,
-    hardwareStatusOverride: NfcHardwareStatus? = null
+    hardwareStatusOverride: NfcHardwareStatus? = null,
+    animatePulse: Boolean = true
 ) {
     val context = LocalContext.current
     val spacing = ShareFlowDesign.spacing
@@ -127,7 +128,7 @@ fun NfcReceiverBroadcastCard(
     when (hardwareStatus) {
         NfcHardwareStatus.ENABLED -> {
             if (isSessionExpired || pairingUri.isBlank()) return
-            val pulseScale = rememberNfcPulseScale(active = true)
+            val pulseScale = rememberNfcPulseScale(active = animatePulse)
             val recentlyTapped = lastTapMillis >= armedAtMillis && lastTapMillis > 0L
 
             Surface(
@@ -306,7 +307,8 @@ fun NfcSenderTapCard(
     onPairingUriReceived: (String) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    hardwareStatusOverride: NfcHardwareStatus? = null
+    hardwareStatusOverride: NfcHardwareStatus? = null,
+    animatePulse: Boolean = true
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -370,7 +372,7 @@ fun NfcSenderTapCard(
 
     when (hardwareStatus) {
         NfcHardwareStatus.ENABLED -> {
-            val pulseScale = rememberNfcPulseScale(active = enabled && !isConnecting)
+            val pulseScale = rememberNfcPulseScale(active = animatePulse && enabled && !isConnecting)
             Surface(
                 modifier = modifier
                     .fillMaxWidth()

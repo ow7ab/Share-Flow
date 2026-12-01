@@ -182,6 +182,24 @@ class UtilitiesEnginesTest {
             maxExtractedBytes = 4 * 1024L
         )
         assertTrue(bombResult is AppResult.Failure && bombResult.error is AppError.Security)
+
+        // 3. Partial extracted files are cleaned up if a later entry triggers failure
+        val mixedEvilZip = File(tempRoot, "mixed_evil.zip")
+        ZipOutputStream(FileOutputStream(mixedEvilZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("legit_first.txt"))
+            zos.write("PARTIAL_DATA".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("../outside.txt"))
+            zos.write("BAD".toByteArray())
+            zos.closeEntry()
+        }
+        val mixedTargetDir = File(tempRoot, "mixed_target")
+        val mixedRes = engine.extractZip(Uri.fromFile(mixedEvilZip), destinationDirectory = mixedTargetDir)
+        assertTrue(mixedRes is AppResult.Failure && mixedRes.error is AppError.Security)
+        assertFalse(
+            "Partial extracted entry must be rolled back on archive failure",
+            File(mixedTargetDir, "legit_first.txt").exists()
+        )
     }
 
     @Test

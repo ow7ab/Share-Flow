@@ -10,8 +10,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.MainActivity
+import com.example.ShareFlowApplication
 import com.example.shareflow.core.permissions.PermissionManager
 import com.example.shareflow.core.permissions.ShareFlowPermissionFeature
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,6 +29,13 @@ class PermissionManagerAndUnifiedSendTest {
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<MainActivity>()
+
+    @After
+    fun tearDown() {
+        runCatching {
+            (ApplicationProvider.getApplicationContext<ShareFlowApplication>().container).shutdown()
+        }
+    }
 
     private fun waitForTag(tag: String, timeoutMillis: Long = 10_000L) {
         composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {
