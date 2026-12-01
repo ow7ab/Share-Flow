@@ -142,7 +142,7 @@ jobs:
           echo "expected_debug_cert_sha256=$KEYSTORE_CERT_SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Run full Android unit and Robolectric test suite
-        timeout-minutes: 20
+        timeout-minutes: 8
         shell: bash
         working-directory: ${{ steps.locate_project.outputs.project_dir }}
         run: |

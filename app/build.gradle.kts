@@ -133,7 +133,8 @@ android {
         test.forkEvery = 25L
         test.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2)
         test.testLogging {
-          events("failed", "skipped")
+          events("started", "passed", "failed", "skipped")
+          exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
           showExceptions = true
           showCauses = true
           showStackTraces = true
