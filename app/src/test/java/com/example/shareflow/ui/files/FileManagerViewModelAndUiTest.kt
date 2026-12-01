@@ -221,7 +221,7 @@ class FileManagerViewModelAndUiTest {
         val fakeRepo = InMemoryFileManagerRepository(
             mediaItems = mutableListOf(file1, file2)
         )
-        val uiDispatchers = TestDispatcherProvider(Dispatchers.Unconfined)
+        val uiDispatchers = com.example.shareflow.testutil.TestDispatcherProvider(Dispatchers.Unconfined)
         val viewModel = FileManagerViewModel(
             fileManagerRepository = fakeRepo,
             storageAnalyzerRepository = createStorageRepo(),

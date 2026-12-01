@@ -451,7 +451,7 @@ class PrivateVaultSecurityTest {
         )
         assertTrue(upgradedManager.unlockWithPin("1357") is AppResult.Success)
         assertTrue(upgradedManager.changePin("1357", "2468") is AppResult.Success)
-        upgradedManager.lockVault()
+        upgradedManager.lock()
 
         val recovered = upgradedManager.recoverWithRecoveryKey(receipt.recoveryKey, "9911")
         assertTrue("Recovery key must still unwrap VMK using original recoveryIterations", recovered is AppResult.Success)

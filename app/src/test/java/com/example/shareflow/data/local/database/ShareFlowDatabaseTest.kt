@@ -252,6 +252,7 @@ class ShareFlowDatabaseTest {
 
     @Test
     fun `non-destructive MIGRATION_6_7 preserves v6 vault_config row and adds recovery_iterations column`() = runTest(testDispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val dbName = "shareflow_migration_v6_test_${System.nanoTime()}.db"
         val v6Helper = object : android.database.sqlite.SQLiteOpenHelper(context, dbName, null, 6) {
             override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
