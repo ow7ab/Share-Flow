@@ -155,14 +155,14 @@ class WiFiNetworkSpecifierStrategy(
                         onJoiningNetwork()
                         val props = runCatching { cm.getLinkProperties(network) }.getOrNull()
                         val handle = buildHandleFromNetwork(network, props, isLocalOnly = true)
-                        if (!handle.gatewayIpv4Address.isNullOrBlank() || !handle.localIpv4Address.isNullOrBlank()) {
+                        if (!handle.localIpv4Address.isNullOrBlank()) {
                             resumeWithNetwork(network, props)
                         } else {
                             // Android 10-15 often fires onAvailable slightly before DHCP populates LinkProperties.
-                            // Wait up to 1.5s for onLinkPropertiesChanged, then resume with best available properties.
+                            // Wait up to 2.0s for onLinkPropertiesChanged, then resume with best available properties.
                             fallbackJob?.cancel()
                             fallbackJob = kotlinx.coroutines.CoroutineScope(cont.context).launch {
-                                kotlinx.coroutines.delay(1_500L)
+                                kotlinx.coroutines.delay(2_000L)
                                 val latestProps = runCatching { cm.getLinkProperties(network) }.getOrNull()
                                 resumeWithNetwork(network, latestProps)
                             }
@@ -172,7 +172,7 @@ class WiFiNetworkSpecifierStrategy(
                     override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                         if (pendingNetwork == network && cont.isActive) {
                             val handle = buildHandleFromNetwork(network, linkProperties, isLocalOnly = true)
-                            if (!handle.gatewayIpv4Address.isNullOrBlank() || !handle.localIpv4Address.isNullOrBlank()) {
+                            if (!handle.localIpv4Address.isNullOrBlank()) {
                                 resumeWithNetwork(network, linkProperties)
                             }
                         }
@@ -283,8 +283,17 @@ class WiFiNetworkSpecifierStrategy(
             val localLinkAddr = linkProperties?.linkAddresses
                 ?.firstOrNull { it.address is Inet4Address && !it.address.isLoopbackAddress }
             val localIp = localLinkAddr?.address?.hostAddress
+            val prefixLength = localLinkAddr?.prefixLength ?: 24
 
-            val gatewayIp = linkProperties?.routes
+            val dhcpServerIp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                linkProperties?.dhcpServerAddress
+                    ?.takeIf { !it.isAnyLocalAddress && !it.isLoopbackAddress }
+                    ?.hostAddress
+            } else {
+                null
+            }
+
+            val routeGatewayIp = linkProperties?.routes
                 ?.firstOrNull { route ->
                     val gw = route.gateway
                     gw is Inet4Address && !gw.isAnyLocalAddress && !gw.isLoopbackAddress
@@ -292,14 +301,40 @@ class WiFiNetworkSpecifierStrategy(
                 ?.gateway
                 ?.hostAddress
 
+            val sameSubnetDnsIps = linkProperties?.dnsServers
+                .orEmpty()
+                .filterIsInstance<Inet4Address>()
+                .mapNotNull { it.hostAddress }
+                .filter { dnsIp ->
+                    dnsIp != localIp &&
+                        (localIp == null || LocalNetworkAddressResolver.isSameIpv4Subnet(localIp, dnsIp, prefixLength))
+                }
+
+            val derivedHotspotGateway = if (isLocalOnly) {
+                LocalNetworkAddressResolver.deriveHotspotGatewayFallback(localIp, prefixLength)
+            } else {
+                null
+            }
+
+            // On Android Local-Only Hotspots (which have no default internet route), dhcpServerAddress
+            // or the local SoftAP dnsmasq server IS the receiver phone even when route.gateway is 0.0.0.0.
+            val gatewayIp = when {
+                isLocalOnly -> dhcpServerIp
+                    ?: routeGatewayIp
+                    ?: sameSubnetDnsIps.firstOrNull()
+                    ?: derivedHotspotGateway
+                else -> routeGatewayIp ?: dhcpServerIp
+            }
+
             val broadcasts = LinkedHashSet<String>()
             if (localLinkAddr != null && localLinkAddr.address is Inet4Address) {
-                computeSubnetBroadcast(localLinkAddr.address as Inet4Address, localLinkAddr.prefixLength)
+                computeSubnetBroadcast(localLinkAddr.address as Inet4Address, prefixLength)
                     ?.let { broadcasts.add(it) }
             }
-            if (!gatewayIp.isNullOrBlank()) {
-                broadcasts.add(gatewayIp)
-            }
+            if (!dhcpServerIp.isNullOrBlank()) broadcasts.add(dhcpServerIp)
+            if (!gatewayIp.isNullOrBlank()) broadcasts.add(gatewayIp)
+            sameSubnetDnsIps.forEach { broadcasts.add(it) }
+            if (!derivedHotspotGateway.isNullOrBlank()) broadcasts.add(derivedHotspotGateway)
             broadcasts.add("255.255.255.255")
 
             return BoundWifiNetworkHandle(

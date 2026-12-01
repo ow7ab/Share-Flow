@@ -920,7 +920,7 @@
     <string name="smart_err_hotspot_stopped">أوقف نظام Android نقطة الاتصال المحلية المؤقتة. اضغط بدء الاستقبال لإنشاء جلسة QR جديدة.</string>
     <string name="smart_err_user_rejected_network">تم رفض طلب الاتصال بشبكة Wi-Fi في نافذة النظام. اضغط إعادة المحاولة عندما تكون مستعداً للموافقة.</string>
     <string name="smart_err_wifi_join_timeout">انتهت مهلة الانضمام إلى شبكة المستقبِل. قرّب الجهازين وتأكد من أن نقطة الاتصال لا تزال نشطة.</string>
-    <string name="smart_err_wrong_network">تعذّر العثور على جهاز ShareFlow المستقبِل على هذه الشبكة. تأكد من الموافقة على شبكة المستقبِل أو الاتصال بنفس شبكة Wi-Fi.</string>
+    <string name="smart_err_wrong_network">تعذّر الوصول إلى الجهاز المستقبِل لأن الجهازين على شبكتين مختلفتين. وافق على نافذة اتصال Wi-Fi التلقائي، أو وصّل الجهازين بنفس شبكة Wi-Fi، وأوقف أي VPN مؤقتاً ثم أعد المحاولة.</string>
     <string name="smart_err_server_unavailable">خادم الاستقبال غير متاح أو توقف عن الاستماع. اطلب من المستقبِل تحديث رمز QR.</string>
     <string name="smart_err_port_conflict">المنفذ المفضل كان مشغولاً؛ اختار ShareFlow منفذاً محلياً متاحاً تلقائياً.</string>
     <string name="smart_err_expired_qr">انتهت صلاحية رمز QR هذا. أنشئ رمز QR جديداً على الجهاز المستقبِل.</string>

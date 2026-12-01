@@ -190,6 +190,12 @@ fun ReceiveScreen(
         }
     }
 
+    LaunchedEffect(uiState.smartError?.timestampEpochMillis) {
+        val err = uiState.smartError ?: return@LaunchedEffect
+        val localized = context.getString(com.example.shareflow.ui.discovery.smartErrorMessageRes(err.code))
+        snackbarHostState.showSnackbar(localized)
+    }
+
     val effectivePort = uiState.smartQrPayload?.servicePort
         ?: uiState.discoverySnapshot.advertisedPort
         ?: uiState.settings.transferPort
@@ -250,7 +256,11 @@ fun ReceiveScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                com.example.shareflow.core.designsystem.components.SFSnackbar(snackbarData = data)
+            }
+        }
     ) { innerPadding ->
         Box(
             modifier = Modifier

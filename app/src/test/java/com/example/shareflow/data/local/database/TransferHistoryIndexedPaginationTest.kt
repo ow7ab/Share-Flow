@@ -1,6 +1,7 @@
 package com.example.shareflow.data.local.database
 
 import android.content.Context
+import android.os.Looper
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -16,7 +17,14 @@ import com.example.shareflow.domain.model.TransferStatus
 import com.example.shareflow.domain.repository.TransferHistoryPageCursor
 import com.example.shareflow.ui.history.HistoryFilter
 import com.example.shareflow.ui.history.HistoryViewModel
+import com.example.shareflow.ui.history.TransferHistoryUiState
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,6 +34,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -173,7 +182,7 @@ class TransferHistoryIndexedPaginationTest {
     }
 
     @Test
-    fun `HistoryViewModel paginates large Room history smoothly and resets page limit on filter or search change`() = runBlocking {
+    fun `HistoryViewModel paginates large Room history smoothly and resets page limit on filter or search change`() {
         seedRecords(65)
 
         val vm = HistoryViewModel(
@@ -181,30 +190,58 @@ class TransferHistoryIndexedPaginationTest {
             localDeviceNameProvider = { "My Phone" },
             pageSize = 20
         )
+        val collectorScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val latest = AtomicReference(vm.uiState.value)
+        val collectJob = collectorScope.launch {
+            vm.uiState.collect { latest.set(it) }
+        }
 
-        val page1 = vm.uiState.first { !it.isLoading }
-        assertEquals(20, page1.records.size)
-        assertEquals(65, page1.totalRecordCount)
-        assertTrue(page1.hasMore)
+        fun awaitState(timeoutMs: Long = 5_000L, predicate: (TransferHistoryUiState) -> Boolean): TransferHistoryUiState {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                val cur = latest.get()
+                if (predicate(cur)) return cur
+                Thread.sleep(15L)
+            }
+            return latest.get()
+        }
 
-        vm.loadNextPage()
-        val page2 = vm.uiState.first { it.records.size == 40 }
-        assertTrue(page2.hasMore)
+        try {
+            val page1 = awaitState { !it.isLoading && it.records.size == 20 }
+            assertEquals(20, page1.records.size)
+            assertEquals(65, page1.totalRecordCount)
+            assertTrue(page1.hasMore)
 
-        vm.loadNextPage()
-        val page3 = vm.uiState.first { it.records.size == 60 }
-        assertTrue(page3.hasMore)
+            vm.loadNextPage()
+            val page2 = awaitState { it.records.size == 40 }
+            assertEquals(40, page2.records.size)
+            assertTrue(page2.hasMore)
 
-        vm.loadNextPage()
-        val page4 = vm.uiState.first { it.records.size == 65 }
-        assertFalse(page4.hasMore)
+            vm.loadNextPage()
+            val page3 = awaitState { it.records.size == 60 }
+            assertEquals(60, page3.records.size)
+            assertTrue(page3.hasMore)
 
-        // Switching filter resets page size cleanly to 20 and queries via direction index
-        vm.selectFilter(HistoryFilter.RECEIVED)
-        val filtered = vm.uiState.first { it.selectedFilter == HistoryFilter.RECEIVED }
-        assertEquals(20, filtered.records.size)
-        assertTrue(filtered.records.all { it.direction == TransferDirection.RECEIVED })
-        assertTrue(filtered.hasMore)
+            vm.loadNextPage()
+            val page4 = awaitState { it.records.size == 65 }
+            assertEquals(65, page4.records.size)
+            assertFalse(page4.hasMore)
+
+            // Switching filter resets page size cleanly to 20 and queries via direction index
+            vm.selectFilter(HistoryFilter.RECEIVED)
+            val filtered = awaitState {
+                it.selectedFilter == HistoryFilter.RECEIVED &&
+                    it.records.size == 20 &&
+                    it.records.all { r -> r.direction == TransferDirection.RECEIVED }
+            }
+            assertEquals(20, filtered.records.size)
+            assertTrue(filtered.records.all { it.direction == TransferDirection.RECEIVED })
+            assertTrue(filtered.hasMore)
+        } finally {
+            collectJob.cancel()
+            collectorScope.cancel()
+        }
     }
 
     @Test

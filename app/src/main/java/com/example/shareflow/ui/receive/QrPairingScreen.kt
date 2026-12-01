@@ -179,6 +179,12 @@ fun QrPairingScreen(
         }
     }
 
+    LaunchedEffect(uiState.smartError?.timestampEpochMillis) {
+        val err = uiState.smartError ?: return@LaunchedEffect
+        val localized = context.getString(com.example.shareflow.ui.discovery.smartErrorMessageRes(err.code))
+        snackbarHostState.showSnackbar(localized)
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Color.Transparent,
@@ -201,7 +207,11 @@ fun QrPairingScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                com.example.shareflow.core.designsystem.components.SFSnackbar(snackbarData = data)
+            }
+        }
     ) { innerPadding ->
         Box(
             modifier = Modifier

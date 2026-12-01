@@ -264,11 +264,21 @@ class LocalNetworkStrategy(
             ?: return AppResult.Failure(AppError.Validation("Peer IP address is not available yet"))
         val port = peer.port?.takeIf { it in 1024..65535 }
             ?: return AppResult.Failure(AppError.Validation("Peer listening port is invalid"))
+        val boundWifiNetwork = if (host == "127.0.0.1" || host.equals("localhost", ignoreCase = true)) {
+            null
+        } else {
+            runCatching {
+                ExistingLocalWiFiStrategy(appContext, permissionHelper)
+                    .getActiveWifiNetworkHandle()
+                    ?.network
+            }.getOrNull()
+        }
         return AppResult.Success(
             ResolvedEndpoint(
                 hostAddress = host,
                 port = port,
-                connectionType = ConnectionType.LOCAL_LAN_NSD
+                connectionType = ConnectionType.LOCAL_LAN_NSD,
+                boundNetwork = boundWifiNetwork
             )
         )
     }
@@ -367,8 +377,11 @@ class LocalNetworkStrategy(
     private fun resolveIpv4Address(info: NsdServiceInfo): String? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val addresses = info.hostAddresses
-            val ipv4 = addresses.filterIsInstance<Inet4Address>().firstOrNull { !it.isLoopbackAddress }
-            if (ipv4 != null) return ipv4.hostAddress
+            val ipv4List = addresses.filterIsInstance<Inet4Address>()
+                .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+            val privateIpv4 = ipv4List.firstOrNull { LocalNetworkAddressResolver.isPrivateRfc1918Ipv4(it.hostAddress) }
+            if (privateIpv4 != null) return privateIpv4.hostAddress
+            ipv4List.firstOrNull()?.hostAddress?.let { return it }
             addresses.firstOrNull { !it.isLoopbackAddress }?.hostAddress?.let { return it }
         }
         @Suppress("DEPRECATION")

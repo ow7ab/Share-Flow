@@ -311,26 +311,17 @@ class LocalHotspotStrategy(
         return legacy?.SSID to legacy?.preSharedKey
     }
 
-    private fun resolveHotspotHostIpv4(): String? = runCatching {
-        val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-        val apIface = interfaces.firstOrNull { iface ->
-            iface.isUp && !iface.isLoopback &&
-                (iface.name.startsWith("ap") || iface.name.startsWith("swlan") || iface.name.startsWith("wlan"))
-        }
-        apIface?.inetAddresses?.toList()
-            ?.filterIsInstance<Inet4Address>()
-            ?.firstOrNull { !it.isLoopbackAddress }
-            ?.hostAddress
-    }.getOrNull()
+    private fun resolveHotspotHostIpv4(): String? =
+        LocalNetworkAddressResolver.selectApInterface(
+            candidates = LocalNetworkAddressResolver.enumerateActiveIpv4Interfaces(),
+            allowExistingStaFallback = true
+        ).second
 
     private fun resolveGatewayFromNetwork(cm: ConnectivityManager, network: Network): String? =
         runCatching {
             val props = cm.getLinkProperties(network) ?: return@runCatching null
-            props.routes
-                .mapNotNull { it.gateway }
-                .filterIsInstance<Inet4Address>()
-                .firstOrNull { !it.isAnyLocalAddress && !it.isLoopbackAddress }
-                ?.hostAddress
+            WiFiNetworkSpecifierStrategy.buildHandleFromNetwork(network, props, isLocalOnly = true)
+                .gatewayIpv4Address
         }.getOrNull()
 
     private fun availabilityToFailure(availability: StrategyAvailability): AppResult.Failure =

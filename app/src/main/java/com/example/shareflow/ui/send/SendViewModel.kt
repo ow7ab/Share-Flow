@@ -794,7 +794,8 @@ class SendViewModel(
                     scannerUiState.value = QrScannerUiState.SUCCESS
                 }
                 is AppResult.Failure -> {
-                    val code = unifiedConnectionManager?.smartError?.value?.code
+                    val smartErr = unifiedConnectionManager?.smartError?.value
+                    val code = smartErr?.code
                     val msg = result.error.message
                     scannerUiState.value = when {
                         code == SmartConnectionErrorCode.STALE_OR_EXPIRED_QR ||
@@ -810,7 +811,11 @@ class SendViewModel(
                             msg.contains("qr", ignoreCase = true) -> QrScannerUiState.INVALID_QR
                         else -> QrScannerUiState.FAILURE
                     }
-                    feedbackState.value = msg
+                    // When a structured SmartConnectionError is set, SendConfirmScreen renders
+                    // localized guidance via SmartConnectionErrorCard + SFSnackbar instead of raw socket text.
+                    if (smartErr == null) {
+                        feedbackState.value = msg
+                    }
                 }
             }
         }

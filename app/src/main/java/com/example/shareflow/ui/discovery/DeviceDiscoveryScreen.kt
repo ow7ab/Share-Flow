@@ -175,7 +175,11 @@ fun DeviceDiscoveryContent(
                 onNavigateBack = onNavigateBack
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                com.example.shareflow.core.designsystem.components.SFSnackbar(snackbarData = data)
+            }
+        }
     ) { innerPadding ->
         Box(
             modifier = Modifier

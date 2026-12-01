@@ -522,4 +522,216 @@ class SmartConnectionCoordinatorTest {
             recBase.shutdown()
         }
     }
+
+    @Test
+    fun `stale cross-subnet QR host hint still connects via hotspot gateway IP`() = runBlocking {
+        val clock = FakeClock()
+        val staleHintHotspot = object : ReceiverHotspotController {
+            private val _active = MutableStateFlow<ActiveLocalHotspotSession?>(null)
+            override val activeSession: StateFlow<ActiveLocalHotspotSession?> = _active.asStateFlow()
+            private val _label = MutableStateFlow("INACTIVE")
+            override val hotspotStateLabel: StateFlow<String> = _label.asStateFlow()
+            override fun checkAvailability(): StrategyAvailability = StrategyAvailability.Available
+            override suspend fun startHotspot(onStoppedUnexpectedly: () -> Unit): AppResult<ActiveLocalHotspotSession> {
+                val session = ActiveLocalHotspotSession(
+                    ssid = "AndroidShare_StaleHint",
+                    passphrase = "StaleHintSecret!2026",
+                    securityType = HotspotSecurityType.WPA2_PSK,
+                    interfaceName = "wlan0",
+                    localIpv4Address = "172.21.93.13", // Simulated stale router IP on receiver
+                    startedAtEpochMillis = clock.nowEpochMillis()
+                )
+                _active.value = session
+                _label.value = "ACTIVE"
+                return AppResult.Success(session)
+            }
+            override suspend fun stopHotspot() {
+                _active.value = null
+                _label.value = "INACTIVE"
+            }
+            override fun inspectActiveApInterface(): Pair<String?, String?> = "wlan0" to "172.21.93.13"
+        }
+        val (recBase, recSmart) = buildNode(clock = clock)
+        // Build receiver with staleHintHotspot manually via helper pattern
+        val recContext = RuntimeEnvironment.getApplication()
+        val recIdentity = AndroidDeviceIdentityManager(preferAndroidKeystore = false)
+        val recBaseCustom = DefaultConnectionCoordinator(
+            strategies = emptyMap(),
+            identityManager = recIdentity,
+            pairingTokenManager = PairingTokenManager(clock = clock),
+            replayProtectionCache = ReplayProtectionCache(clock = clock),
+            trustedDeviceRepository = InMemoryTrustedRepo(),
+            settingsRepository = FakeSettingsRepository(AppSettings(deviceName = "Receiver Stale")),
+            dispatchers = ioDispatchers,
+            clock = clock
+        )
+        val recSmartCustom = SmartConnectionCoordinator(
+            baseCoordinator = recBaseCustom,
+            receiverHotspotController = staleHintHotspot,
+            senderWifiConnector = FakeSenderWifiConnector(),
+            existingWifiProvider = FakeExistingWifiProvider(),
+            wifiDirectStrategy = null,
+            sessionDiscovery = FakeSessionDiscovery(),
+            qrProtocol = SmartQrPairingProtocol(recIdentity, clock),
+            permissionHelper = NetworkPermissionHelper(recContext),
+            dispatchers = ioDispatchers,
+            clock = clock
+        )
+
+        val blockedDiscovery = object : SessionServiceDiscovery {
+            private val _status = MutableStateFlow("BLOCKED")
+            override val statusLabel: StateFlow<String> = _status.asStateFlow()
+            override suspend fun startSessionAdvertising(payload: SmartQrPairingPayload, ephemeralKeyHash: String) = Unit
+            override suspend fun stopSessionAdvertising() = Unit
+            override suspend fun discoverReceiverForSession(
+                payload: SmartQrPairingPayload,
+                boundNetwork: BoundWifiNetworkHandle?,
+                timeoutMillis: Long
+            ): AppResult<DiscoveredReceiverEndpoint> = AppResult.Failure(AppError.Network("Multicast blocked"))
+        }
+        val (sendBase, sendSmart) = buildNode(clock = clock, sessionDiscovery = blockedDiscovery)
+
+        try {
+            val startRes = recSmartCustom.startSmartReceiving("Receiver Stale", preferredPort = 0, preferHotspot = true)
+            assertTrue("Expected receiver start success, got $startRes", startRes is AppResult.Success)
+            val qrUri = recSmartCustom.activeQrUri.value
+
+            val connectRes = sendSmart.connectViaSmartQr(qrUri, "Sender Hotspot")
+            assertTrue("Expected hotspot gateway recovery to succeed even with stale QR IP, got $connectRes", connectRes is AppResult.Success)
+            assertEquals(SmartConnectionPhase.CONNECTED, sendSmart.phase.value)
+        } finally {
+            sendSmart.cancelOrDisconnect(markCancelled = false)
+            recSmartCustom.cancelOrDisconnect(markCancelled = false)
+            sendSmart.shutdown()
+            recSmartCustom.shutdown()
+            sendBase.shutdown()
+            recBaseCustom.shutdown()
+            recSmart.shutdown()
+            recBase.shutdown()
+        }
+    }
+
+    @Test
+    fun `cross-subnet unreachable receiver reports WRONG_NETWORK instead of SERVER_UNAVAILABLE`() = runBlocking {
+        val clock = FakeClock()
+        val recContext = RuntimeEnvironment.getApplication()
+        val recIdentity = AndroidDeviceIdentityManager(preferAndroidKeystore = false)
+        val recBase = DefaultConnectionCoordinator(
+            strategies = emptyMap(),
+            identityManager = recIdentity,
+            pairingTokenManager = PairingTokenManager(clock = clock),
+            replayProtectionCache = ReplayProtectionCache(clock = clock),
+            trustedDeviceRepository = InMemoryTrustedRepo(),
+            settingsRepository = FakeSettingsRepository(AppSettings(deviceName = "Receiver NetA")),
+            dispatchers = ioDispatchers,
+            clock = clock
+        )
+        val recWifiA = FakeExistingWifiProvider(
+            handle = BoundWifiNetworkHandle(
+                network = null,
+                networkId = "wifi-A",
+                interfaceName = "wlan0",
+                localIpv4Address = "172.21.93.13",
+                gatewayIpv4Address = "172.21.93.1",
+                isLocalOnlyHotspot = false
+            )
+        )
+        val recSmart = SmartConnectionCoordinator(
+            baseCoordinator = recBase,
+            receiverHotspotController = FakeReceiverHotspotController(
+                availability = StrategyAvailability.Unsupported("No AP")
+            ),
+            senderWifiConnector = FakeSenderWifiConnector(supported = false),
+            existingWifiProvider = recWifiA,
+            wifiDirectStrategy = null,
+            sessionDiscovery = FakeSessionDiscovery(),
+            qrProtocol = SmartQrPairingProtocol(recIdentity, clock),
+            permissionHelper = NetworkPermissionHelper(recContext),
+            dispatchers = ioDispatchers,
+            clock = clock
+        )
+
+        // Sender is on a completely different subnet (10.139.134.46) and socket connect immediately fails
+        val senderWifiB = FakeExistingWifiProvider(
+            handle = BoundWifiNetworkHandle(
+                network = null,
+                networkId = "wifi-B",
+                interfaceName = "wlan0",
+                localIpv4Address = "10.139.134.46",
+                gatewayIpv4Address = "10.139.134.1",
+                isLocalOnlyHotspot = false
+            )
+        )
+        val failingConnectSocketConnector = object : SenderWifiConnector {
+            override fun isSupportedOnDevice(): Boolean = false
+            override suspend fun requestLocalHotspotConnection(
+                ssid: String,
+                passphrase: String?,
+                securityType: HotspotSecurityType,
+                timeoutMillis: Long,
+                onWaitingForApproval: () -> Unit,
+                onJoiningNetwork: () -> Unit,
+                onNetworkLost: () -> Unit
+            ): WifiJoinOutcome = WifiJoinOutcome.Failed(SmartConnectionErrorCode.UNSUPPORTED_HARDWARE, "Unsupported")
+            override fun createBoundTcpSocket(handle: BoundWifiNetworkHandle): Socket = object : Socket() {
+                override fun connect(endpoint: java.net.SocketAddress?, timeout: Int) {
+                    throw java.net.SocketTimeoutException("failed to connect to /172.21.93.13 from /10.139.134.46")
+                }
+            }
+            override fun createBoundUdpSocket(handle: BoundWifiNetworkHandle): DatagramSocket = DatagramSocket()
+            override fun releaseNetwork() = Unit
+        }
+        val failingDiscovery = object : SessionServiceDiscovery {
+            private val _status = MutableStateFlow("NOT_FOUND")
+            override val statusLabel: StateFlow<String> = _status.asStateFlow()
+            override suspend fun startSessionAdvertising(payload: SmartQrPairingPayload, ephemeralKeyHash: String) = Unit
+            override suspend fun stopSessionAdvertising() = Unit
+            override suspend fun discoverReceiverForSession(
+                payload: SmartQrPairingPayload,
+                boundNetwork: BoundWifiNetworkHandle?,
+                timeoutMillis: Long
+            ): AppResult<DiscoveredReceiverEndpoint> = AppResult.Failure(AppError.Network("Not found on subnet"))
+        }
+        val sendContext = RuntimeEnvironment.getApplication()
+        val sendIdentity = AndroidDeviceIdentityManager(preferAndroidKeystore = false)
+        val sendBase = DefaultConnectionCoordinator(
+            strategies = emptyMap(),
+            identityManager = sendIdentity,
+            pairingTokenManager = PairingTokenManager(clock = clock),
+            replayProtectionCache = ReplayProtectionCache(clock = clock),
+            trustedDeviceRepository = InMemoryTrustedRepo(),
+            settingsRepository = FakeSettingsRepository(AppSettings(deviceName = "Sender NetB")),
+            dispatchers = ioDispatchers,
+            clock = clock
+        )
+        val sendSmart = SmartConnectionCoordinator(
+            baseCoordinator = sendBase,
+            receiverHotspotController = FakeReceiverHotspotController(),
+            senderWifiConnector = failingConnectSocketConnector,
+            existingWifiProvider = senderWifiB,
+            wifiDirectStrategy = null,
+            sessionDiscovery = failingDiscovery,
+            qrProtocol = SmartQrPairingProtocol(sendIdentity, clock),
+            permissionHelper = NetworkPermissionHelper(sendContext),
+            dispatchers = ioDispatchers,
+            clock = clock
+        )
+
+        try {
+            val startRes = recSmart.startSmartReceiving("Receiver NetA", preferredPort = 0, preferHotspot = false)
+            assertTrue(startRes is AppResult.Success)
+            val qrUri = recSmart.activeQrUri.value
+
+            val connectRes = sendSmart.connectViaSmartQr(qrUri, "Sender NetB")
+            assertTrue(connectRes is AppResult.Failure)
+            assertEquals(SmartConnectionErrorCode.WRONG_NETWORK, sendSmart.lastError.value?.code)
+        } finally {
+            sendSmart.cancelOrDisconnect(markCancelled = false)
+            recSmart.cancelOrDisconnect(markCancelled = false)
+            sendSmart.shutdown()
+            recSmart.shutdown()
+            sendBase.shutdown()
+            recBase.shutdown()
+        }
+    }
 }

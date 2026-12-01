@@ -305,15 +305,9 @@ class LocalSessionController(
             wifiManager?.isWifiEnabled == true
         }.getOrDefault(isWifiConnected) || isWifiConnected
 
-        val ipv4 = runCatching {
-            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
-            interfaces.toList()
-                .filter { it.isUp && !it.isLoopback }
-                .flatMap { it.inetAddresses.toList() }
-                .filterIsInstance<Inet4Address>()
-                .firstOrNull { !it.isLoopbackAddress }
-                ?.hostAddress
-        }.getOrNull()
+        val ipv4 = com.example.shareflow.network.strategy.LocalNetworkAddressResolver.selectWifiLanInterface(
+            com.example.shareflow.network.strategy.LocalNetworkAddressResolver.enumerateActiveIpv4Interfaces()
+        ).second
 
         return DeviceNetworkStatus(
             isWifiConnected = isWifiConnected,

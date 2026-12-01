@@ -260,7 +260,11 @@ fun SendScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                com.example.shareflow.core.designsystem.components.SFSnackbar(snackbarData = data)
+            }
+        },
         bottomBar = {
             Surface(
                 tonalElevation = ShareFlowDesign.elevation.raised,

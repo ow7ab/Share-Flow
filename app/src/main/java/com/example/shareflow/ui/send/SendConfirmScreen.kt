@@ -96,6 +96,7 @@ import com.example.shareflow.ui.discovery.QuickPairingGuideCard
 import com.example.shareflow.ui.discovery.SmartConnectionErrorCard
 import com.example.shareflow.ui.discovery.SmartSenderProgressCard
 import com.example.shareflow.ui.discovery.decodeQrCodeFromGalleryUri
+import com.example.shareflow.ui.discovery.smartErrorMessageRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -192,6 +193,12 @@ fun SendConfirmScreen(
         }
     }
 
+    LaunchedEffect(uiState.smartError?.timestampEpochMillis) {
+        val err = uiState.smartError ?: return@LaunchedEffect
+        val localized = context.getString(smartErrorMessageRes(err.code))
+        snackbarHostState.showSnackbar(localized)
+    }
+
     var autoStartedPeerSession by rememberSaveable { mutableStateOf<String?>(null) }
     val autoSendStartingMsg = stringResource(R.string.shareit_auto_send_starting)
     val nfcPairedMsg = stringResource(R.string.nfc_sender_paired_toast)
@@ -259,7 +266,11 @@ fun SendConfirmScreen(
                 onNavigateBack = onNavigateBack
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                com.example.shareflow.core.designsystem.components.SFSnackbar(snackbarData = data)
+            }
+        }
     ) { innerPadding ->
         Box(
             modifier = Modifier

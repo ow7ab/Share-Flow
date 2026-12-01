@@ -308,8 +308,10 @@ class DefaultConnectionCoordinator(
         advertisedDeviceName = cleanName
 
         val serverSocket = try {
-            ServerSocket(port).apply {
+            ServerSocket().apply {
                 reuseAddress = true
+                runCatching { receiveBufferSize = SOCKET_TCP_WINDOW_BYTES }
+                bind(InetSocketAddress(port))
             }
         } catch (t: Throwable) {
             val msg = "Unable to bind ShareFlow receiver port $port: ${t.message ?: "port busy"}"
@@ -524,6 +526,11 @@ class DefaultConnectionCoordinator(
 
             val socket = try {
                 val created = endpoint.boundNetwork?.socketFactory?.createSocket() ?: Socket()
+                runCatching {
+                    created.tcpNoDelay = true
+                    created.sendBufferSize = SOCKET_TCP_WINDOW_BYTES
+                    created.receiveBufferSize = SOCKET_TCP_WINDOW_BYTES
+                }
                 created.connect(
                     InetSocketAddress(endpoint.hostAddress, endpoint.port),
                     TransferProtocol.SOCKET_CONNECT_TIMEOUT_MS
@@ -718,6 +725,7 @@ class DefaultConnectionCoordinator(
             val serverSocket = try {
                 ServerSocket().apply {
                     reuseAddress = true
+                    runCatching { receiveBufferSize = SOCKET_TCP_WINDOW_BYTES }
                     bind(InetSocketAddress(preferredPort))
                 }
             } catch (_: Throwable) {
@@ -725,6 +733,7 @@ class DefaultConnectionCoordinator(
                 try {
                     ServerSocket().apply {
                         reuseAddress = true
+                        runCatching { receiveBufferSize = SOCKET_TCP_WINDOW_BYTES }
                         bind(InetSocketAddress(0))
                     }
                 } catch (t: Throwable) {
@@ -937,19 +946,18 @@ class DefaultConnectionCoordinator(
         refreshCapabilities()
     }
 
-    private fun resolveLocalIpv4Address(): String? = runCatching {
-        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
-        interfaces.toList()
-            .filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<Inet4Address>()
-            .firstOrNull { !it.isLoopbackAddress }
-            ?.hostAddress
-    }.getOrNull()
+    private fun resolveLocalIpv4Address(): String? =
+        com.example.shareflow.network.strategy.LocalNetworkAddressResolver.selectWifiLanInterface(
+            com.example.shareflow.network.strategy.LocalNetworkAddressResolver.enumerateActiveIpv4Interfaces()
+        ).second
 
     fun shutdown() {
         runCatching { activeServerSocket?.close() }
         runCatching { activeChannel?.close() }
         scope.cancel()
+    }
+
+    companion object {
+        private const val SOCKET_TCP_WINDOW_BYTES = 512 * 1024
     }
 }

@@ -192,7 +192,7 @@ class ReceiveViewModel(
                     preferredPort = current.settings.transferPort,
                     preferHotspot = current.enableLocalHotspot
                 )
-                if (res is AppResult.Failure) {
+                if (res is AppResult.Failure && smartCoordinator.lastError.value == null) {
                     feedbackState.value = res.error.message
                 }
             }
@@ -212,7 +212,7 @@ class ReceiveViewModel(
                         preferredPort = current.settings.transferPort,
                         preferHotspot = current.enableLocalHotspot
                     )
-                    if (restartRes is AppResult.Failure) {
+                    if (restartRes is AppResult.Failure && smartCoordinator.lastError.value == null) {
                         feedbackState.value = restartRes.error.message
                     }
                 }
@@ -251,7 +251,8 @@ class ReceiveViewModel(
                         scannerUiState.value = QrScannerUiState.SUCCESS
                     }
                     is AppResult.Failure -> {
-                        val code = smartCoordinator.lastError.value?.code
+                        val smartErr = smartCoordinator.lastError.value
+                        val code = smartErr?.code
                         scannerUiState.value = when (code) {
                             SmartConnectionErrorCode.STALE_OR_EXPIRED_QR,
                             SmartConnectionErrorCode.SESSION_EXPIRED -> QrScannerUiState.EXPIRED_QR
@@ -261,7 +262,9 @@ class ReceiveViewModel(
                             SmartConnectionErrorCode.SELF_PAIRING -> QrScannerUiState.INVALID_QR
                             else -> QrScannerUiState.FAILURE
                         }
-                        feedbackState.value = res.error.message
+                        if (smartErr == null) {
+                            feedbackState.value = res.error.message
+                        }
                     }
                 }
             } else {

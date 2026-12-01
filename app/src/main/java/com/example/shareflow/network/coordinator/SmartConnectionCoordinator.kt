@@ -26,6 +26,7 @@ import com.example.shareflow.network.qr.SmartQrPairingProtocol
 import com.example.shareflow.network.qr.SmartQrParseResult
 import com.example.shareflow.network.strategy.ExistingLocalWiFiStrategy
 import com.example.shareflow.network.strategy.ExistingWifiNetworkProvider
+import com.example.shareflow.network.strategy.LocalNetworkAddressResolver
 import com.example.shareflow.network.strategy.NetworkPermissionHelper
 import com.example.shareflow.network.strategy.ReceiverHotspotController
 import com.example.shareflow.network.strategy.SenderWifiConnector
@@ -504,7 +505,7 @@ class SmartConnectionCoordinator(
                             }
                             // Fallback to an active shared local Wi-Fi network if the temporary hotspot join timed out
                             val fallbackWifiHandle = existingWifiProvider.getActiveWifiNetworkHandle()
-                            if (fallbackWifiHandle != null && !payload.hostAddressHint.isNullOrBlank()) {
+                            if (fallbackWifiHandle != null) {
                                 recordNonFatalNotice(joinOutcome.errorCode, joinOutcome.message)
                                 effectiveStrategy = SmartStrategyType.EXISTING_LOCAL_WIFI
                                 boundHandle = fallbackWifiHandle
@@ -571,6 +572,12 @@ class SmartConnectionCoordinator(
                     it.copy(nsdDiscoveryStatus = sessionDiscovery.statusLabel.value)
                 }
 
+                val derivedHotspotGateway = if (boundHandle?.isLocalOnlyHotspot == true) {
+                    LocalNetworkAddressResolver.deriveHotspotGatewayFallback(boundHandle.localIpv4Address)
+                } else {
+                    null
+                }
+
                 val endpoint: DiscoveredReceiverEndpoint = when (discoveryResult) {
                     is AppResult.Success -> discoveryResult.data
                     is AppResult.Failure -> {
@@ -579,6 +586,7 @@ class SmartConnectionCoordinator(
                             ?.gatewayIpv4Address
                             ?.trim()
                             ?.takeIf { it.isNotBlank() }
+                            ?: derivedHotspotGateway
                         val directHost = directHotspotGateway ?: payload.hostAddressHint?.trim()?.takeIf { it.isNotBlank() }
                         if (directHost != null && payload.servicePort in 1024..65535) {
                             updateDiagnostics {
@@ -616,18 +624,31 @@ class SmartConnectionCoordinator(
                 updatePhase(SmartConnectionPhase.AUTHENTICATING, effectiveStrategy)
                 updateDiagnostics { it.copy(authenticationStatus = "AUTHENTICATING_MUTUAL_ECDSA") }
 
-                val candidateHosts = buildList {
-                    add(endpoint.hostAddress)
-                    payload.hostAddressHint?.trim()
-                        ?.takeIf { it.isNotBlank() && it != endpoint.hostAddress }
-                        ?.let { add(it) }
-                }
-                var connectedHost = endpoint.hostAddress
+                val candidateHosts = LocalNetworkAddressResolver.orderCandidateHosts(
+                    primaryHost = endpoint.hostAddress,
+                    gatewayHost = boundHandle?.takeIf { it.isLocalOnlyHotspot }?.gatewayIpv4Address,
+                    derivedHotspotGateway = derivedHotspotGateway,
+                    qrHintHost = payload.hostAddressHint,
+                    localIpv4 = boundHandle?.localIpv4Address,
+                    isLocalOnlyHotspot = boundHandle?.isLocalOnlyHotspot == true
+                )
+                var connectedHost = candidateHosts.firstOrNull() ?: endpoint.hostAddress
                 var lastConnectError: Throwable? = null
                 var connectedSocket: Socket? = null
 
                 outer@ for (attempt in 0 until 2) {
                     for (host in candidateHosts) {
+                        val isCrossSubnetTarget = LocalNetworkAddressResolver.isCrossSubnetMismatch(
+                            localIpv4 = boundHandle?.localIpv4Address,
+                            remoteIpv4 = host
+                        )
+                        // Skip retrying a clearly cross-subnet target a second time if it already timed out
+                        if (attempt > 0 && isCrossSubnetTarget) continue
+                        val connectTimeoutMs = when {
+                            isCrossSubnetTarget -> CROSS_SUBNET_CONNECT_TIMEOUT_MS
+                            candidateHosts.size > 1 -> MULTI_CANDIDATE_CONNECT_TIMEOUT_MS
+                            else -> TransferProtocol.SOCKET_CONNECT_TIMEOUT_MS
+                        }
                         var created: Socket? = null
                         val candidateSocket = runCatching {
                             val socketToConnect = if (boundHandle != null) {
@@ -636,9 +657,14 @@ class SmartConnectionCoordinator(
                                 Socket()
                             }
                             created = socketToConnect
+                            runCatching {
+                                socketToConnect.tcpNoDelay = true
+                                socketToConnect.sendBufferSize = 512 * 1024
+                                socketToConnect.receiveBufferSize = 512 * 1024
+                            }
                             socketToConnect.connect(
                                 InetSocketAddress(host, endpoint.port),
-                                TransferProtocol.SOCKET_CONNECT_TIMEOUT_MS
+                                connectTimeoutMs
                             )
                             socketToConnect
                         }.onFailure {
@@ -653,15 +679,27 @@ class SmartConnectionCoordinator(
                         }
                     }
                     if (attempt == 0) {
-                        delay(400L)
+                        delay(350L)
                     }
                 }
 
                 val socket: Socket = connectedSocket ?: run {
                     senderWifiConnector.releaseNetwork()
                     activeBoundNetwork = null
+                    val crossSubnetOrUnbound = boundHandle == null ||
+                        candidateHosts.all { host ->
+                            LocalNetworkAddressResolver.isCrossSubnetMismatch(
+                                localIpv4 = boundHandle.localIpv4Address,
+                                remoteIpv4 = host
+                            )
+                        }
+                    val errorCode = if (crossSubnetOrUnbound) {
+                        SmartConnectionErrorCode.WRONG_NETWORK
+                    } else {
+                        SmartConnectionErrorCode.SERVER_UNAVAILABLE
+                    }
                     return@withLock failLocked(
-                        code = SmartConnectionErrorCode.SERVER_UNAVAILABLE,
+                        code = errorCode,
                         detail = "Could not connect to receiver at ${endpoint.hostAddress}:${endpoint.port}: ${lastConnectError?.message ?: "unreachable"}"
                     )
                 }
@@ -1063,12 +1101,15 @@ class SmartConnectionCoordinator(
     }
 
     private fun selectReceiverFallbackStrategy(): SmartStrategyType? {
+        if (existingWifiProvider.getActiveWifiNetworkHandle() != null) {
+            return SmartStrategyType.EXISTING_LOCAL_WIFI
+        }
         if (wifiDirectStrategy != null &&
             permissionHelper.evaluateAvailability(ConnectionType.WIFI_DIRECT) is StrategyAvailability.Available
         ) {
             return SmartStrategyType.WIFI_DIRECT
         }
-        if (existingWifiProvider.getActiveWifiNetworkHandle() != null || permissionHelper.isWifiEnabled()) {
+        if (permissionHelper.isWifiEnabled()) {
             return SmartStrategyType.EXISTING_LOCAL_WIFI
         }
         return null
@@ -1133,5 +1174,7 @@ class SmartConnectionCoordinator(
 
     companion object {
         private const val DUPLICATE_SCAN_COOLDOWN_MS = 4_000L
+        private const val MULTI_CANDIDATE_CONNECT_TIMEOUT_MS = 4_500
+        private const val CROSS_SUBNET_CONNECT_TIMEOUT_MS = 3_000
     }
 }

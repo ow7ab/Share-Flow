@@ -920,7 +920,7 @@
     <string name="smart_err_hotspot_stopped">Android stopped the temporary local hotspot. Tap Start Receiving to create a fresh QR session.</string>
     <string name="smart_err_user_rejected_network">Wi-Fi connection request was declined in the Android system dialog. Tap Retry when you are ready to approve joining.</string>
     <string name="smart_err_wifi_join_timeout">Timed out joining the receiver network. Keep devices close together and confirm the receiver hotspot is still active.</string>
-    <string name="smart_err_wrong_network">Could not locate the ShareFlow receiver on this network. Make sure you approved the receiver Wi-Fi network or joined the same local Wi-Fi.</string>
+    <string name="smart_err_wrong_network">Could not reach the ShareFlow receiver because the devices are on different networks. Approve the automatic Wi-Fi prompt, connect both phones to the same Wi-Fi, or temporarily pause any active VPN.</string>
     <string name="smart_err_server_unavailable">The receiver transfer server is unreachable or stopped listening. Ask the receiver to refresh its QR code.</string>
     <string name="smart_err_port_conflict">Preferred port was busy; ShareFlow automatically selected an available local port.</string>
     <string name="smart_err_expired_qr">This QR pairing code has expired. Generate a fresh QR code on the receiving device.</string>

@@ -14,6 +14,7 @@ import com.example.shareflow.domain.model.ReceiverDiscoveryMethod
 import com.example.shareflow.domain.model.SmartQrPairingPayload
 import com.example.shareflow.network.TransferProtocol
 import com.example.shareflow.network.security.AndroidDeviceIdentityManager
+import com.example.shareflow.network.strategy.LocalNetworkAddressResolver
 import com.example.shareflow.network.strategy.SenderWifiConnector
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -158,19 +159,24 @@ class AndroidSessionServiceDiscovery(
         _statusLabel.value = "DISCOVERING_NSD_AND_UDP"
 
         // Direct LocalOnlyHotspot fast-path: on a temporary AP hosted by the receiver phone,
-        // the sender's hotspot gateway IP (from Android LinkProperties) IS the receiver phone.
+        // the sender's hotspot gateway IP (DHCP server / route gateway / DNS / .1 fallback) IS the receiver phone.
         if (boundNetwork?.isLocalOnlyHotspot == true) {
-            val hotspotGateway = boundNetwork.gatewayIpv4Address?.takeIf { it.isNotBlank() }
-            if (hotspotGateway != null && verifyTcpReachability(hotspotGateway, payload.servicePort, boundNetwork)) {
-                _statusLabel.value = "RESOLVED_DIRECT_HOTSPOT_GATEWAY"
-                return@withContext AppResult.Success(
-                    DiscoveredReceiverEndpoint(
-                        hostAddress = hotspotGateway,
-                        port = payload.servicePort,
-                        serviceName = payload.serviceName,
-                        method = ReceiverDiscoveryMethod.QR_HOST_HINT_VERIFIED
+            val hotspotGateways = listOfNotNull(
+                boundNetwork.gatewayIpv4Address?.trim()?.takeIf { it.isNotBlank() },
+                LocalNetworkAddressResolver.deriveHotspotGatewayFallback(boundNetwork.localIpv4Address)
+            ).distinct()
+            for (hotspotGateway in hotspotGateways) {
+                if (verifyTcpReachability(hotspotGateway, payload.servicePort, boundNetwork)) {
+                    _statusLabel.value = "RESOLVED_DIRECT_HOTSPOT_GATEWAY"
+                    return@withContext AppResult.Success(
+                        DiscoveredReceiverEndpoint(
+                            hostAddress = hotspotGateway,
+                            port = payload.servicePort,
+                            serviceName = payload.serviceName,
+                            method = ReceiverDiscoveryMethod.QR_HOST_HINT_VERIFIED
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -195,7 +201,11 @@ class AndroidSessionServiceDiscovery(
                 }
                 jobs += launch {
                     val hintHost = payload.hostAddressHint?.trim()?.takeIf { it.isNotBlank() }
+                    val hintOnDifferentSubnet = hintHost != null &&
+                        boundNetwork?.localIpv4Address != null &&
+                        LocalNetworkAddressResolver.isCrossSubnetMismatch(boundNetwork.localIpv4Address, hintHost)
                     val res = if (hintHost != null &&
+                        !hintOnDifferentSubnet &&
                         payload.servicePort in 1024..65535 &&
                         verifyTcpReachability(hintHost, payload.servicePort, boundNetwork)
                     ) {
@@ -223,10 +233,19 @@ class AndroidSessionServiceDiscovery(
         }
 
         // Dynamic fallback: verify hotspot gateway or signed QR hostAddressHint via direct TCP connect on bound network
-        val fallbackHosts = listOfNotNull(
-            boundNetwork?.gatewayIpv4Address?.takeIf { it.isNotBlank() && boundNetwork.isLocalOnlyHotspot },
-            payload.hostAddressHint?.takeIf { it.isNotBlank() }
-        ).distinct()
+        val derivedHotspotGw = if (boundNetwork?.isLocalOnlyHotspot == true) {
+            LocalNetworkAddressResolver.deriveHotspotGatewayFallback(boundNetwork.localIpv4Address)
+        } else {
+            null
+        }
+        val fallbackHosts = LocalNetworkAddressResolver.orderCandidateHosts(
+            primaryHost = null,
+            gatewayHost = boundNetwork?.gatewayIpv4Address?.takeIf { boundNetwork.isLocalOnlyHotspot },
+            derivedHotspotGateway = derivedHotspotGw,
+            qrHintHost = payload.hostAddressHint,
+            localIpv4 = boundNetwork?.localIpv4Address,
+            isLocalOnlyHotspot = boundNetwork?.isLocalOnlyHotspot == true
+        )
         for (candidateHost in fallbackHosts) {
             val reachable = verifyTcpReachability(candidateHost, payload.servicePort, boundNetwork)
             if (reachable) {
@@ -325,8 +344,12 @@ class AndroidSessionServiceDiscovery(
         timeoutMillis: Long
     ): DiscoveredReceiverEndpoint? = withContext(dispatchers.io) {
         val targets = LinkedHashSet<String>()
-        boundNetwork?.broadcastIpv4Addresses?.forEach { if (it.isNotBlank()) targets.add(it) }
         boundNetwork?.gatewayIpv4Address?.takeIf { it.isNotBlank() }?.let { targets.add(it) }
+        if (boundNetwork?.isLocalOnlyHotspot == true) {
+            LocalNetworkAddressResolver.deriveHotspotGatewayFallback(boundNetwork.localIpv4Address)
+                ?.let { targets.add(it) }
+        }
+        boundNetwork?.broadcastIpv4Addresses?.forEach { if (it.isNotBlank()) targets.add(it) }
         payload.hostAddressHint?.takeIf { it.isNotBlank() }?.let { targets.add(it) }
         targets.add("255.255.255.255")
 

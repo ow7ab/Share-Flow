@@ -15,8 +15,6 @@ import com.example.shareflow.domain.model.ActiveLocalHotspotSession
 import com.example.shareflow.domain.model.ConnectionType
 import com.example.shareflow.domain.model.HotspotSecurityType
 import com.example.shareflow.domain.model.StrategyAvailability
-import java.net.Inet4Address
-import java.net.NetworkInterface
 import kotlin.coroutines.resume
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,6 +105,13 @@ class LocalOnlyHotspotStrategy(
         stopHotspot()
         stoppingIntentionally = false
         _hotspotStateLabel.value = "STARTING"
+
+        // Snapshot pre-existing Wi-Fi STA IPs (e.g. wlan0 router IP) so dual-STA/AP devices
+        // never prematurely report the router IP as the temporary Local-Only Hotspot AP IP.
+        val preExistingStaIps = LocalNetworkAddressResolver.enumerateActiveIpv4Interfaces()
+            .filter { (name, _) -> !LocalNetworkAddressResolver.isHotspotApInterface(name) }
+            .map { (_, ip) -> ip }
+            .toSet()
 
         val startOutcome = withTimeoutOrNull(HOTSPOT_START_TIMEOUT_MS) {
             suspendCancellableCoroutine<AppResult<WifiManager.LocalOnlyHotspotReservation>> { cont ->
@@ -206,12 +211,13 @@ class LocalOnlyHotspotStrategy(
             return AppResult.Failure(AppError.Network("Android started hotspot without providing a valid SSID"))
         }
 
-        // Poll briefly for the OS AP network interface (ap0 / wlan1 / swlan0) to receive its dynamic IPv4
-        var ifaceInfo = inspectActiveApInterface()
+        // Poll briefly for the OS AP network interface (ap0 / wlan1 / wlan2 / swlan0 / ap_br_*)
+        // to receive its dynamic IPv4, ignoring pre-existing wlan0 STA IPs and cellular/VPN interfaces.
+        var ifaceInfo = inspectActiveApInterfaceExcluding(preExistingStaIps)
         if (ifaceInfo.second == null) {
-            repeat(6) {
+            repeat(10) {
                 delay(250L)
-                ifaceInfo = inspectActiveApInterface()
+                ifaceInfo = inspectActiveApInterfaceExcluding(preExistingStaIps)
                 if (ifaceInfo.second != null) return@repeat
             }
         }
@@ -238,34 +244,23 @@ class LocalOnlyHotspotStrategy(
     }
 
     /**
-     * Dynamically inspects active UP non-loopback network interfaces, preferring AP-named interfaces
-     * (ap0, swlan0, wlan1, softap, p2p) and falling back to any active private IPv4 interface.
+     * Dynamically inspects active UP non-loopback network interfaces, strictly preferring AP-named
+     * interfaces (ap0, swlan0, wlan1, wlan2, softap, ap_br_*) and excluding cellular/VPN interfaces.
      * Never hardcodes any IP address such as 192.168.43.1.
      */
-    override fun inspectActiveApInterface(): Pair<String?, String?> = runCatching {
-        val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-            .filter { it.isUp && !it.isLoopback }
+    override fun inspectActiveApInterface(): Pair<String?, String?> =
+        inspectActiveApInterfaceExcluding(emptySet())
 
-        val candidates = interfaces.mapNotNull { nif ->
-            val ipv4 = nif.inetAddresses.toList()
-                .filterIsInstance<Inet4Address>()
-                .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
-                ?.hostAddress ?: return@mapNotNull null
-            nif.name to ipv4
-        }
-
-        val apPreferred = candidates.firstOrNull { (name, _) ->
-            val lower = name.lowercase()
-            lower.startsWith("ap") ||
-                lower.startsWith("swlan") ||
-                lower.contains("softap") ||
-                lower == "wlan1" ||
-                lower == "wlan2"
-        }
-        apPreferred ?: candidates.firstOrNull { (name, _) ->
-            name.lowercase().startsWith("wlan")
-        } ?: candidates.firstOrNull() ?: (null to null)
-    }.getOrDefault(null to null)
+    private fun inspectActiveApInterfaceExcluding(
+        excludeStaIps: Set<String>
+    ): Pair<String?, String?> {
+        val activeInterfaces = LocalNetworkAddressResolver.enumerateActiveIpv4Interfaces()
+        return LocalNetworkAddressResolver.selectApInterface(
+            candidates = activeInterfaces,
+            excludeStaIps = excludeStaIps,
+            allowExistingStaFallback = false
+        )
+    }
 
     @Suppress("DEPRECATION")
     private fun extractCredentials(
