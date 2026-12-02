@@ -21,7 +21,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class ShareFlowFirebaseMessagingService : FirebaseMessagingService() {
 
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun onNewToken(token: String) {
+        @Suppress("DEPRECATION")
         super.onNewToken(token)
         // Never log raw FCM registration token
         Log.d(TAG, "FCM registration token rotated; ensuring topic subscription.")

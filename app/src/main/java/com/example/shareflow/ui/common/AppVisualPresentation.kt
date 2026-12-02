@@ -204,7 +204,7 @@ object AppIconBitmapCache {
                 val appInfo = pkgInfo.applicationInfo ?: return@runCatching null
                 appInfo.sourceDir = resolvedFile.absolutePath
                 appInfo.publicSourceDir = resolvedFile.absolutePath
-                val label = pm.getApplicationLabel(appInfo)?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                val label = pm.getApplicationLabel(appInfo).toString().trim().takeIf { it.isNotBlank() }
                     ?: return@runCatching null
                 synchronized(labelCache) { labelCache.put(key, label) }
                 label
@@ -228,7 +228,7 @@ object AppIconBitmapCache {
                 } else {
                     pm.getPackageArchiveInfo(resolvedFile.absolutePath, 0)
                 } ?: return@runCatching null
-                val pkg = pkgInfo.packageName?.takeIf { it.isNotBlank() } ?: return@runCatching null
+                val pkg = pkgInfo.packageName.takeIf { it.isNotBlank() } ?: return@runCatching null
                 synchronized(packageNameCache) { packageNameCache.put(key, pkg) }
                 pkg
             }.getOrNull()

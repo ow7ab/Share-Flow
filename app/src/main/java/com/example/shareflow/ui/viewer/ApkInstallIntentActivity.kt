@@ -453,7 +453,9 @@ class ApkInstallIntentActivity : FragmentActivity() {
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            @Suppress("DEPRECATION")
             window.isStatusBarContrastEnforced = false
+            @Suppress("DEPRECATION")
             window.isNavigationBarContrastEnforced = false
         }
         window.decorView.setBackgroundColor(targetWindowBg)

@@ -1095,7 +1095,6 @@ private fun TransferDisplayItemRow(
 
             // Receiver completed action row for APKs: Install App + Quick Open side-by-side
             if (isReceived && item.state == TransferState.COMPLETED && item.isApp && onInstallApp != null) {
-                val quickOpenEnabled = onQuickOpenApp != null && canQuickOpen
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1121,9 +1120,9 @@ private fun TransferDisplayItemRow(
                             modifier = Modifier.padding(start = 6.dp)
                         )
                     }
-                    if (quickOpenEnabled) {
+                    if (canQuickOpen && onQuickOpenApp != null) {
                         FilledTonalButton(
-                            onClick = { onQuickOpenApp?.invoke(item) },
+                            onClick = { onQuickOpenApp(item) },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .weight(1f)

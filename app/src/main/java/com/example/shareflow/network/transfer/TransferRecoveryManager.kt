@@ -112,7 +112,7 @@ class TransferRecoveryManager(
                 TransferDirection.SENT -> {
                     val uri = item.sourceUri
                     val readable = !uri.isNullOrBlank() && dataSource.isReadable(uri)
-                    val sizeResult = if (readable) dataSource.getFileSizeBytes(uri!!) else null
+                    val sizeResult = if (readable) dataSource.getFileSizeBytes(uri) else null
                     val sizeMatches = sizeResult is AppResult.Success && sizeResult.data == item.fileSizeBytes
                     if (readable && sizeMatches) {
                         verifiedResumable++

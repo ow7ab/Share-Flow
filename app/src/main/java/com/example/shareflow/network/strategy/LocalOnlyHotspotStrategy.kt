@@ -268,23 +268,21 @@ class LocalOnlyHotspotStrategy(
     ): Triple<String, String?, HotspotSecurityType>? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val softAp = reservation.softApConfiguration
-            if (softAp != null) {
-                val ssid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    softAp.wifiSsid?.toString()?.trim('"') ?: softAp.ssid?.trim('"')
-                } else {
-                    softAp.ssid?.trim('"')
-                }
-                val passphrase = softAp.passphrase
-                val secType = when (softAp.securityType) {
-                    SoftApConfiguration.SECURITY_TYPE_WPA2_PSK -> HotspotSecurityType.WPA2_PSK
-                    SoftApConfiguration.SECURITY_TYPE_WPA3_SAE,
-                    SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION -> HotspotSecurityType.WPA3_SAE
-                    SoftApConfiguration.SECURITY_TYPE_OPEN -> HotspotSecurityType.OPEN
-                    else -> HotspotSecurityType.UNKNOWN
-                }
-                if (!ssid.isNullOrBlank()) {
-                    return Triple(ssid, passphrase, secType)
-                }
+            val ssid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                softAp.wifiSsid?.toString()?.trim('"') ?: softAp.ssid?.trim('"')
+            } else {
+                softAp.ssid?.trim('"')
+            }
+            val passphrase = softAp.passphrase
+            val secType = when (softAp.securityType) {
+                SoftApConfiguration.SECURITY_TYPE_WPA2_PSK -> HotspotSecurityType.WPA2_PSK
+                SoftApConfiguration.SECURITY_TYPE_WPA3_SAE,
+                SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION -> HotspotSecurityType.WPA3_SAE
+                SoftApConfiguration.SECURITY_TYPE_OPEN -> HotspotSecurityType.OPEN
+                else -> HotspotSecurityType.UNKNOWN
+            }
+            if (!ssid.isNullOrBlank()) {
+                return Triple(ssid, passphrase, secType)
             }
         }
 

@@ -274,7 +274,9 @@ fun ShareFlowTheme(
                 }
             }
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                @Suppress("DEPRECATION")
                 window.isStatusBarContrastEnforced = false
+                @Suppress("DEPRECATION")
                 window.isNavigationBarContrastEnforced = false
             }
             val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, view)

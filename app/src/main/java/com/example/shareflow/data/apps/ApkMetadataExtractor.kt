@@ -189,7 +189,7 @@ class ApkMetadataExtractor(
             appInfo.sourceDir = apkFile.absolutePath
             appInfo.publicSourceDir = apkFile.absolutePath
         }
-        val pkgName = pkgInfo.packageName?.takeIf { it.isNotBlank() }
+        val pkgName = pkgInfo.packageName.takeIf { it.isNotBlank() }
         val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             pkgInfo.longVersionCode
         } else {
@@ -197,10 +197,10 @@ class ApkMetadataExtractor(
         }
         val versionName = pkgInfo.versionName.orEmpty()
         val label = appInfo?.let { info ->
-            runCatching { pm.getApplicationLabel(info)?.toString()?.trim() }.getOrNull()
+            runCatching { pm.getApplicationLabel(info).toString().trim() }.getOrNull()
         }?.takeIf { it.isNotBlank() }
 
-        val splitFromManifest = pkgInfo.splitNames?.firstOrNull()?.takeIf { it.isNotBlank() }
+        val splitFromManifest = pkgInfo.splitNames.firstOrNull()?.takeIf { it.isNotBlank() }
         val resolvedSplitName = splitFromManifest ?: inferredSplitName
         val isBase = resolvedSplitName == null
 

@@ -455,9 +455,9 @@ fun TransferHistoryContent(
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     TransferCard(
                                         record = record,
-                                        onClick = if (canPreview) ({ onPreviewRecord?.invoke(record) }) else null,
+                                        onClick = if (canPreview) ({ onPreviewRecord(record) }) else null,
                                         onDelete = { onDeleteRecord(record.id) },
-                                        onInstallApp = if (canInstallApp) ({ onInstallAppRecord?.invoke(record) }) else null,
+                                        onInstallApp = if (canInstallApp) ({ onInstallAppRecord(record) }) else null,
                                         modifier = Modifier.testTag("history_record_${record.id}")
                                     )
                                     Surface(

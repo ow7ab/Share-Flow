@@ -76,7 +76,7 @@ class AndroidApkArchiveInspector(
             val label = if (appInfo != null) {
                 appInfo.sourceDir = apkFile.absolutePath
                 appInfo.publicSourceDir = apkFile.absolutePath
-                runCatching { pm.getApplicationLabel(appInfo)?.toString()?.takeIf { it.isNotBlank() } }
+                runCatching { pm.getApplicationLabel(appInfo).toString().takeIf { it.isNotBlank() } }
                     .getOrNull()
             } else {
                 null
@@ -616,7 +616,7 @@ class AndroidAppSharingRepository(
         if (isSystemApp && !includeSystemApps) return null
 
         val label = runCatching {
-            pm.getApplicationLabel(appInfo)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            pm.getApplicationLabel(appInfo).toString().trim().takeIf { it.isNotEmpty() }
         }.getOrNull() ?: packageName
 
         val versionName = pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: "1.0"

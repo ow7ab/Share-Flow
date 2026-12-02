@@ -96,15 +96,14 @@ class TransferSender(
                 error == currentSession.errorMessage &&
                 isResumable == currentSession.isResumable &&
                 completedAt == currentSession.completedAtEpochMillis
-            val remainingBytes = mutableItems.sumOf { item ->
-                (item.fileSizeBytes - item.bytesTransferred).coerceAtLeast(0L)
-            }
             if (isSteadyProgressTick &&
-                remainingBytes > 0L &&
                 lastProgressEmitEpochMs > 0L &&
                 (now - lastProgressEmitEpochMs) < PROGRESS_EMIT_INTERVAL_MS
             ) {
                 return
+            }
+            val remainingBytes = mutableItems.sumOf { item ->
+                (item.fileSizeBytes - item.bytesTransferred).coerceAtLeast(0L)
             }
             lastProgressEmitEpochMs = now
 

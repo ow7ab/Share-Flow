@@ -550,7 +550,7 @@ class ApplicationInstallationManager(
                 packageName = archive.packageName,
                 appName = archive.appLabel ?: archive.packageName,
                 versionName = archive.versionName ?: "1.0",
-                versionCode = archive.versionCode ?: 0L,
+                versionCode = archive.versionCode,
                 apkFiles = listOf(canonicalApk),
                 totalSizeBytes = totalSize,
                 isSplitBundle = false,

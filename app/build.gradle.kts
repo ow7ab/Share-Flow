@@ -57,7 +57,10 @@ android {
       excludes += setOf(
         "/META-INF/{AL2.0,LGPL2.1}",
         "META-INF/LICENSE*",
+        "META-INF/**/LICENSE*",
         "META-INF/NOTICE*",
+        "META-INF/**/NOTICE*",
+        "META-INF/**/*.txt",
         "META-INF/*.version",
         "META-INF/*.kotlin_module",
         "META-INF/INDEX.LIST",
@@ -69,7 +72,8 @@ android {
         "kotlin-tooling-metadata.json",
         "kotlin/**",
         "**/*.kotlin_builtins",
-        "**/*.kotlin_metadata"
+        "**/*.kotlin_metadata",
+        "**/*.proto"
       )
     }
   }
@@ -357,7 +361,9 @@ abstract class OptimizeImageAssetsTask : DefaultTask() {
     if (original.size < pngSig.size || !original.copyOfRange(0, 8).contentEquals(pngSig)) {
       return null
     }
-    val strippableAncillary = setOf("tEXt", "zTXt", "iTXt", "tIME", "pHYs", "eXIf")
+    val strippableAncillary = setOf(
+      "tEXt", "zTXt", "iTXt", "tIME", "pHYs", "eXIf", "bKGD", "oFFs", "sCAL", "sPLT"
+    )
 
     return runCatching {
       val input = DataInputStream(ByteArrayInputStream(original, 8, original.size - 8))

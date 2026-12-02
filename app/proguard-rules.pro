@@ -5,18 +5,17 @@
 # Coroutines, Lifecycle, CameraX, Media3, Biometric, Coil, Lottie, and OkHttp.
 # ==============================================================================
 
-# Aggressive R8 Full Mode optimization passes & DEX size compaction
--optimizationpasses 5
 -allowaccessmodification
 -mergeinterfacesaggressively
 -repackageclasses 'sf'
 
-# Preserve stack-trace line numbers & generic/annotation metadata required by R8 Full Mode
--keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,*Annotation*,Exceptions
+# Preserve compact stack-trace locations + generic/annotation metadata for Compose & Room
+-keepattributes SourceFile,LineNumberTable,*Annotation*,Exceptions
 -renamesourcefileattribute SourceFile
 
 # ------------------------------------------------------------------------------
-# 1. Essential Android Framework & Manifest-Referenced Components (R8 Full Mode Safe)
+# 1. Essential Android Framework & Manifest-Referenced Entrypoints
+# Keep only instantiation constructors so R8 Full Mode can inline/shrink helpers.
 # ------------------------------------------------------------------------------
 -keep public class * extends android.app.Application {
     public <init>();
@@ -34,23 +33,26 @@
     public <init>();
 }
 
-# Preserve XML-inflated View constructors (Media3 PlayerView, CameraX PreviewView, Splash)
 -keepclasseswithmembers class * extends android.view.View {
     public <init>(android.content.Context);
     public <init>(android.content.Context, android.util.AttributeSet);
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
 
-# Explicit ShareFlow Manifest Entry Points
--keep public class com.example.ShareFlowApplication { *; }
--keep public class com.example.MainActivity { *; }
--keep public class com.example.shareflow.ui.viewer.ApkInstallIntentActivity { *; }
--keep public class com.example.shareflow.data.update.fcm.ShareFlowFirebaseMessagingService { *; }
--keep public class com.example.shareflow.network.transfer.TransferForegroundService { *; }
--keep public class com.example.shareflow.media.music.ShareFlowMediaSessionService { *; }
--keep public class com.example.shareflow.network.nfc.ShareFlowNfcHceService { *; }
--keep public class com.example.shareflow.data.apps.PackageInstallStatusReceiver { *; }
--keep public class androidx.core.content.FileProvider { *; }
+# Explicit ShareFlow Manifest Entry Points (constructors + required service hooks only)
+-keep class com.example.ShareFlowApplication { public <init>(); }
+-keep class com.example.MainActivity { public <init>(); }
+-keep class com.example.shareflow.ui.viewer.ApkInstallIntentActivity { public <init>(); }
+-keep class com.example.shareflow.data.update.fcm.ShareFlowFirebaseMessagingService {
+    public <init>();
+    public void onNewToken(java.lang.String);
+    public void onMessageReceived(com.google.firebase.messaging.RemoteMessage);
+}
+-keep class com.example.shareflow.network.transfer.TransferForegroundService { public <init>(); }
+-keep class com.example.shareflow.media.music.ShareFlowMediaSessionService { public <init>(); }
+-keep class com.example.shareflow.network.nfc.ShareFlowNfcHceService { public <init>(); }
+-keep class com.example.shareflow.data.apps.PackageInstallStatusReceiver { public <init>(); }
+-keep class androidx.core.content.FileProvider { public <init>(); }
 -keep class androidx.core.splashscreen.** { *; }
 
 # Keep @Keep annotated symbols, Parcelable CREATORs, and Enum reflection methods
@@ -68,50 +70,35 @@
 }
 
 # ------------------------------------------------------------------------------
-# 2. Room Database Integrity (Database, Generated *_Impl, DAOs, Entities, Converters)
+# 2. Room Database Integrity (let R8 strip unused DAO methods & inline queries)
 # ------------------------------------------------------------------------------
 -keep class * extends androidx.room.RoomDatabase {
-    <init>();
+    void <init>();
 }
--keep class * extends androidx.room.RoomDatabase$Callback { *; }
--keep class * extends androidx.room.migration.Migration { *; }
--keep class **.*_Impl extends androidx.room.RoomDatabase { *; }
--keep class com.example.shareflow.data.local.database.**_Impl { *; }
--keep @androidx.room.Database class * { *; }
--keep @androidx.room.Dao interface * { *; }
--keep @androidx.room.Dao abstract class * { *; }
--keep @androidx.room.Entity class * {
-    <fields>;
-    <init>(...);
+-keep class com.example.shareflow.data.local.database.*_Impl {
+    void <init>();
 }
--keepclassmembers class * {
-    @androidx.room.TypeConverter <methods>;
-    @androidx.room.Embedded <fields>;
-    @androidx.room.Relation <fields>;
-    @androidx.room.ColumnInfo <fields>;
-    @androidx.room.PrimaryKey <fields>;
+-keep class * extends androidx.room.migration.Migration {
+    void migrate(androidx.sqlite.db.SupportSQLiteDatabase);
 }
--keep class androidx.room.RoomMasterTable { *; }
--keep interface androidx.sqlite.db.SupportSQLiteOpenHelper$Factory { *; }
 -dontwarn androidx.room.paging.**
 
 # ------------------------------------------------------------------------------
-# 3. Firebase Cloud Messaging & Play Services Integrity
-# Precision rules preserve registrars & messaging without blocking R8 tree-shaking.
+# 3. Firebase Cloud Messaging & Play Services (uses AAR consumer rules + precision)
 # ------------------------------------------------------------------------------
--keep class com.google.firebase.provider.FirebaseInitProvider { *; }
+-keep class com.google.firebase.provider.FirebaseInitProvider {
+    public <init>();
+}
 -keep class * implements com.google.firebase.components.ComponentRegistrar {
-    <init>();
+    public <init>();
     java.util.List getComponents();
 }
--keep class com.google.firebase.messaging.FirebaseMessaging { *; }
--keep class com.google.firebase.messaging.FirebaseMessagingService { *; }
--keep class * extends com.google.firebase.messaging.FirebaseMessagingService { *; }
--keep class com.google.firebase.messaging.RemoteMessage { *; }
--keep class com.google.firebase.messaging.RemoteMessage$* { *; }
--keep class com.google.firebase.messaging.FirebaseMessagingRegistrar { *; }
--keep class com.google.firebase.installations.FirebaseInstallationsRegistrar { *; }
--keep class com.google.firebase.datatransport.TransportRegistrar { *; }
+-keep class com.google.firebase.messaging.FirebaseMessagingService {
+    public <init>();
+}
+-keep class * extends com.google.firebase.messaging.FirebaseMessagingService {
+    public <init>();
+}
 -keep class com.google.android.gms.common.annotation.KeepName
 -keep @com.google.android.gms.common.annotation.KeepName class * { *; }
 -keepclassmembers class * {
@@ -126,9 +113,11 @@
 
 # ------------------------------------------------------------------------------
 # 4. AndroidX Startup, Lifecycle, ViewModel, SavedState & DataStore Protobuf
+# Keep only DataStore GeneratedMessageLite <fields> (matches official AAR rule)
+# so R8 can strip unused Protobuf builders, getters, and reflection stubs.
 # ------------------------------------------------------------------------------
 -keep class * implements androidx.startup.Initializer {
-    <init>();
+    public <init>();
 }
 -keepclassmembers class * extends androidx.lifecycle.ViewModel {
     <init>();
@@ -138,44 +127,35 @@
 -keep class * implements androidx.lifecycle.DefaultLifecycleObserver { *; }
 -keep class * implements androidx.lifecycle.LifecycleEventObserver { *; }
 -keep class * implements androidx.savedstate.SavedStateRegistry$AutoRecreated {
-    <init>();
+    public <init>();
 }
--keep class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite { *; }
 -keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
     <fields>;
 }
 
 # ------------------------------------------------------------------------------
-# 5. Kotlin Coroutines & ServiceLoader Reflection Metadata (R8 Full Mode Safe)
+# 5. Kotlin Coroutines & ServiceLoader Reflection Metadata
 # ------------------------------------------------------------------------------
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 -keep class kotlinx.coroutines.android.AndroidDispatcherFactory {
-    <init>();
-}
--keepclassmembers class kotlinx.coroutines.** {
-    volatile <fields>;
+    public <init>();
 }
 
 # ------------------------------------------------------------------------------
-# 6. Precision Keep Rules for Media3, CameraX, Biometric, Coil, Lottie & OkHttp
+# 6. Media3, CameraX, Biometric, Coil, Lottie & OkHttp
+# Library AARs supply their own exact consumer ProGuard rules; keep only runtime
+# providers/components without wildcard { *; } rules that block R8 shrinking.
 # ------------------------------------------------------------------------------
--keep class androidx.media3.session.MediaSessionService { *; }
--keep class * extends androidx.media3.session.MediaSessionService { *; }
--keep class androidx.media3.exoplayer.DefaultRenderersFactory { *; }
--keep class androidx.media3.ui.PlayerView { *; }
--keep class androidx.camera.camera2.Camera2Config$DefaultProvider { *; }
--keep class * implements androidx.camera.core.CameraXConfig$Provider {
-    <init>();
+-keep class * extends androidx.media3.session.MediaSessionService {
+    public <init>();
 }
--keep class androidx.camera.view.PreviewView { *; }
--keep class androidx.biometric.BiometricPrompt { *; }
--keep class androidx.biometric.BiometricPrompt$* { *; }
--keep class coil.fetch.Fetcher$Factory { *; }
--keep class coil.decode.Decoder$Factory { *; }
--keep class com.airbnb.lottie.value.** { *; }
--keep class com.airbnb.lottie.model.** { *; }
--keep class okhttp3.internal.publicsuffix.PublicSuffixDatabase { *; }
+-keep class androidx.camera.camera2.Camera2Config$DefaultProvider {
+    public <init>();
+}
+-keep class * implements androidx.camera.core.CameraXConfig$Provider {
+    public <init>();
+}
 -dontwarn com.airbnb.lottie.**
 -dontwarn androidx.media3.**
 -dontwarn okhttp3.**
