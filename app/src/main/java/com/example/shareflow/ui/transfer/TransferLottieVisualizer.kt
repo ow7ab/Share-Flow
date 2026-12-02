@@ -4,18 +4,21 @@ import android.content.Context
 import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,17 +40,27 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -58,21 +71,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.airbnb.lottie.LottieProperty
-import com.airbnb.lottie.RenderMode
-import com.airbnb.lottie.compose.LottieAnimation
-import com.airbnb.lottie.compose.LottieCompositionSpec
-import com.airbnb.lottie.compose.LottieConstants
-import com.airbnb.lottie.compose.animateLottieCompositionAsState
-import com.airbnb.lottie.compose.rememberLottieComposition
-import com.airbnb.lottie.compose.rememberLottieDynamicProperties
-import com.airbnb.lottie.compose.rememberLottieDynamicProperty
 import com.example.R
 import com.example.shareflow.core.common.ShareFlowFormatters
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.domain.model.TransferDirection
 import com.example.shareflow.domain.model.TransferState
+import kotlin.math.PI
 import kotlin.math.ln
+import kotlin.math.sin
 
 /**
  * Qualitative throughput classification derived strictly from real transfer state and speed.
@@ -90,7 +96,7 @@ enum class TransferSpeedTier(@param:StringRes val labelRes: Int) {
 
 /**
  * Pure, deterministic mapping from real transfer telemetry (state, throughput, direction, layout)
- * to Lottie playback speed, active playback state, speed tier, and directional mirroring.
+ * to packet-stream speed, active playback state, speed tier, and directional mirroring.
  */
 object TransferAnimationPhysics {
     const val MIN_STREAM_SPEED: Float = 0.55f
@@ -181,7 +187,7 @@ object TransferAnimationPhysics {
 }
 
 /**
- * Compact, single-row device-to-device Lottie visualizer displaying packet movement speed,
+ * Compact, single-row device-to-device packet visualizer displaying movement speed,
  * direction, and transfer progress between This Device and the connected peer while preserving
  * generous above-the-fold visibility for controls and metrics.
  */
@@ -209,7 +215,7 @@ fun TransferFlowLottieStage(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
-        label = "lottie_stage_progress_$sessionId"
+        label = "stream_stage_progress_$sessionId"
     )
 
     val speedTier = remember(state, bytesPerSecond) {
@@ -224,7 +230,7 @@ fun TransferFlowLottieStage(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessLow
         ),
-        label = "lottie_playback_speed_$sessionId"
+        label = "stream_playback_speed_$sessionId"
     )
     val reducedMotion = remember(context) {
         TransferAnimationPhysics.isReducedMotionEnabled(context)
@@ -288,7 +294,7 @@ fun TransferFlowLottieStage(
                 AnimatedContent(
                     targetState = state == TransferState.COMPLETED,
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "transfer_lottie_mode_$sessionId"
+                    label = "transfer_stage_mode_$sessionId"
                 ) { isCompleted ->
                     if (isCompleted) {
                         CompletedLottieBridge(
@@ -349,7 +355,7 @@ fun TransferFlowLottieStage(
 }
 
 /**
- * Compact inline Lottie data-stream indicator for lightweight transfer cards such as
+ * Compact inline data-stream indicator for lightweight transfer cards such as
  * [com.example.shareflow.core.designsystem.components.TransferProgressCard].
  */
 @Composable
@@ -396,7 +402,7 @@ fun CompactTransferLottieStrip(
 }
 
 /**
- * Compact inline Lottie completion checkmark badge for multi-item completed cards so
+ * Compact inline completion checkmark badge for multi-item completed cards so
  * per-file Install/View actions remain immediately visible above the fold.
  */
 @Composable
@@ -409,32 +415,6 @@ fun CompletedLottieInlineIcon(
     val reducedMotion = remember(context) {
         TransferAnimationPhysics.isReducedMotionEnabled(context)
     }
-    val composition by rememberLottieComposition(
-        LottieCompositionSpec.RawRes(R.raw.lottie_transfer_complete)
-    )
-    val lottieProgress by animateLottieCompositionAsState(
-        composition = composition,
-        isPlaying = !reducedMotion,
-        iterations = 1,
-        speed = 1.0f
-    )
-    val dynamicProperties = rememberLottieDynamicProperties(
-        rememberLottieDynamicProperty(
-            property = LottieProperty.COLOR,
-            value = semantic.verifiedBadge.toArgb(),
-            keyPath = arrayOf("BadgeCircle", "CircleGroup", "BadgeFill")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.STROKE_COLOR,
-            value = semantic.verifiedBadge.toArgb(),
-            keyPath = arrayOf("HaloRing", "HaloGroup", "HaloStroke")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.STROKE_COLOR,
-            value = semantic.onSuccess.toArgb(),
-            keyPath = arrayOf("Checkmark", "CheckGroup", "CheckStroke")
-        )
-    )
 
     Box(
         modifier = modifier
@@ -442,26 +422,19 @@ fun CompletedLottieInlineIcon(
             .testTag("transfer_lottie_completed_badge_$sessionId"),
         contentAlignment = Alignment.Center
     ) {
-        if (composition != null) {
-            LottieAnimation(
-                composition = composition,
-                progress = { if (!reducedMotion) lottieProgress else 1f },
-                dynamicProperties = dynamicProperties,
-                contentScale = ContentScale.Fit,
-                renderMode = RenderMode.AUTOMATIC,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Filled.CheckCircle,
-                contentDescription = null,
-                tint = semantic.verifiedBadge,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        AnimatedCompletedCheckBadge(
+            badgeColor = semantic.verifiedBadge,
+            checkColor = semantic.onSuccess,
+            playAnimation = !reducedMotion,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
+/**
+ * Hardware-accelerated native Compose Canvas data-stream renderer.
+ * Reads [streamPhase] strictly inside the Draw phase so frame ticks bypass composition & layout.
+ */
 @Composable
 private fun DataStreamLottieBridge(
     progressFraction: Float,
@@ -473,109 +446,142 @@ private fun DataStreamLottieBridge(
     tertiaryColor: Color,
     isPausedOrStopped: Boolean
 ) {
-    val composition by rememberLottieComposition(
-        LottieCompositionSpec.RawRes(R.raw.lottie_transfer_data_stream)
-    )
-    val lottieProgress by animateLottieCompositionAsState(
-        composition = composition,
-        isPlaying = isPlaying,
-        iterations = LottieConstants.IterateForever,
-        speed = playbackSpeed,
-        restartOnPlay = false
-    )
+    val trackBgColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val isDarkRail = ShareFlowDesign.glass.isDark
+    val currentSpeed by rememberUpdatedState(playbackSpeed)
+    val streamPhase = remember { mutableFloatStateOf(0.35f) }
 
-    val dynamicProperties = rememberLottieDynamicProperties(
-        rememberLottieDynamicProperty(
-            property = LottieProperty.COLOR,
-            value = primaryColor.toArgb(),
-            keyPath = arrayOf("PacketPrimary", "PacketBody", "PrimaryFill")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.COLOR,
-            value = secondaryColor.toArgb(),
-            keyPath = arrayOf("PacketSecondary", "PacketBody", "SecondaryFill")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.COLOR,
-            value = tertiaryColor.toArgb(),
-            keyPath = arrayOf("PacketWrapOut", "PacketBody", "TertiaryFill")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.COLOR,
-            value = tertiaryColor.toArgb(),
-            keyPath = arrayOf("PacketWrapIn", "PacketBody", "TertiaryFill")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.STROKE_COLOR,
-            value = primaryColor.toArgb(),
-            keyPath = arrayOf("SourceRipple", "Ripple", "RippleStroke")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.STROKE_COLOR,
-            value = secondaryColor.toArgb(),
-            keyPath = arrayOf("TargetRipple", "Ripple", "RippleStroke")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.COLOR,
-            value = primaryColor.toArgb(),
-            keyPath = arrayOf("ConduitTrack", "SourceNode", "SourceFill")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.COLOR,
-            value = secondaryColor.toArgb(),
-            keyPath = arrayOf("ConduitTrack", "TargetNode", "TargetFill")
-        )
-    )
-
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        // Real-time progress glow rail anchored directly along the device bridge
-        val isDarkRail = ShareFlowDesign.glass.isDark
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp)
-                .height(5.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-        ) {
-            if (progressFraction > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
-                        .clip(CircleShape)
-                        .then(
-                            if (isDarkRail) {
-                                Modifier.background(primaryColor)
-                            } else {
-                                Modifier.background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(primaryColor, secondaryColor, tertiaryColor)
-                                    )
-                                )
-                            }
-                        )
-                )
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        var lastFrameNanos = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { frameNanos ->
+                val dtSeconds = ((frameNanos - lastFrameNanos).coerceIn(0L, 100_000_000L)) / 1_000_000_000f
+                lastFrameNanos = frameNanos
+                // Advance phase smoothly at ~0.72 cycles/sec scaled by live transfer speed
+                streamPhase.floatValue = (streamPhase.floatValue + dtSeconds * currentSpeed * 0.72f) % 1f
             }
         }
+    }
 
-        if (composition != null) {
-            LottieAnimation(
-                composition = composition,
-                progress = { if (isPausedOrStopped) 0.35f else lottieProgress },
-                dynamicProperties = dynamicProperties,
-                contentScale = ContentScale.Fit,
-                renderMode = RenderMode.AUTOMATIC,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = mirrorScaleX
-                        alpha = if (isPausedOrStopped) 0.45f else 1f
-                    }
+    val gradientColors = remember(primaryColor, secondaryColor, tertiaryColor) {
+        listOf(primaryColor, secondaryColor, tertiaryColor)
+    }
+    val packetColors = remember(primaryColor, secondaryColor, tertiaryColor) {
+        listOf(primaryColor, secondaryColor, tertiaryColor, primaryColor)
+    }
+    val packetOffsets = remember { floatArrayOf(0f, 0.25f, 0.50f, 0.75f) }
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val activePhase = if (isPausedOrStopped) 0.35f else streamPhase.floatValue
+        val streamAlpha = if (isPausedOrStopped) 0.45f else 1f
+
+        val hPad = 6.dp.toPx()
+        val trackStart = hPad
+        val trackEnd = (size.width - hPad).coerceAtLeast(trackStart + 1f)
+        val trackWidth = trackEnd - trackStart
+        val centerY = size.height / 2f
+
+        val railHeight = 5.dp.toPx()
+        val railTop = centerY - railHeight / 2f
+        val railCorner = CornerRadius(railHeight / 2f, railHeight / 2f)
+
+        scale(scaleX = mirrorScaleX, scaleY = 1f, pivot = Offset(size.width / 2f, centerY)) {
+            // 1. Base conduit rail
+            drawRoundRect(
+                color = trackBgColor,
+                topLeft = Offset(trackStart, railTop),
+                size = Size(trackWidth, railHeight),
+                cornerRadius = railCorner
             )
+
+            // 2. Real-time progress fill anchored from sender toward receiver
+            val clampedProgress = progressFraction.coerceIn(0f, 1f)
+            if (clampedProgress > 0f) {
+                val fillWidth = (trackWidth * clampedProgress).coerceAtLeast(railHeight)
+                if (isDarkRail) {
+                    drawRoundRect(
+                        color = primaryColor,
+                        topLeft = Offset(trackStart, railTop),
+                        size = Size(fillWidth, railHeight),
+                        cornerRadius = railCorner
+                    )
+                } else {
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = gradientColors,
+                            startX = trackStart,
+                            endX = trackStart + trackWidth
+                        ),
+                        topLeft = Offset(trackStart, railTop),
+                        size = Size(fillWidth, railHeight),
+                        cornerRadius = railCorner
+                    )
+                }
+            }
+
+            // 3. Expanding source & target conduit ripples
+            if (!isPausedOrStopped) {
+                val maxRippleRadius = 9.dp.toPx()
+                val sourceRippleProgress = activePhase
+                val targetRippleProgress = (activePhase + 0.5f) % 1f
+
+                drawCircle(
+                    color = primaryColor.copy(alpha = (1f - sourceRippleProgress) * 0.42f * streamAlpha),
+                    radius = 3.dp.toPx() + maxRippleRadius * sourceRippleProgress,
+                    center = Offset(trackStart, centerY),
+                    style = Stroke(width = 1.25.dp.toPx())
+                )
+                drawCircle(
+                    color = secondaryColor.copy(alpha = (1f - targetRippleProgress) * 0.36f * streamAlpha),
+                    radius = 3.dp.toPx() + maxRippleRadius * targetRippleProgress,
+                    center = Offset(trackEnd, centerY),
+                    style = Stroke(width = 1.25.dp.toPx())
+                )
+            }
+
+            // 4. Crisp conduit endpoint nodes
+            val nodeRadius = 3.2.dp.toPx()
+            drawCircle(
+                color = primaryColor.copy(alpha = streamAlpha),
+                radius = nodeRadius,
+                center = Offset(trackStart, centerY)
+            )
+            drawCircle(
+                color = secondaryColor.copy(alpha = streamAlpha),
+                radius = nodeRadius,
+                center = Offset(trackEnd, centerY)
+            )
+
+            // 5. Multi-packet directional capsule stream
+            val packetLength = 14.dp.toPx().coerceAtMost(trackWidth * 0.22f)
+            val packetHeight = 7.dp.toPx()
+            val packetGlowPad = 3.dp.toPx()
+            val packetCorner = CornerRadius(packetHeight / 2f, packetHeight / 2f)
+            val glowCorner = CornerRadius((packetHeight + packetGlowPad) / 2f, (packetHeight + packetGlowPad) / 2f)
+
+            for (i in packetOffsets.indices) {
+                val t = (activePhase + packetOffsets[i]) % 1f
+                val envelope = sin(t * PI).toFloat().coerceIn(0f, 1f)
+                val alpha = (0.18f + 0.82f * envelope) * streamAlpha
+                val x = trackStart + t * (trackWidth - packetLength).coerceAtLeast(1f)
+                val packetColor = packetColors[i]
+
+                // Soft outer packet glow
+                drawRoundRect(
+                    color = packetColor.copy(alpha = alpha * 0.28f),
+                    topLeft = Offset(x - packetGlowPad * 0.5f, centerY - (packetHeight + packetGlowPad) / 2f),
+                    size = Size(packetLength + packetGlowPad, packetHeight + packetGlowPad),
+                    cornerRadius = glowCorner
+                )
+                // Crisp packet core
+                drawRoundRect(
+                    color = packetColor.copy(alpha = alpha),
+                    topLeft = Offset(x, centerY - packetHeight / 2f),
+                    size = Size(packetLength, packetHeight),
+                    cornerRadius = packetCorner
+                )
+            }
         }
     }
 }
@@ -586,33 +592,6 @@ private fun CompletedLottieBridge(
     onSuccessColor: Color,
     playAnimation: Boolean
 ) {
-    val composition by rememberLottieComposition(
-        LottieCompositionSpec.RawRes(R.raw.lottie_transfer_complete)
-    )
-    val lottieProgress by animateLottieCompositionAsState(
-        composition = composition,
-        isPlaying = playAnimation,
-        iterations = 1,
-        speed = 1.0f
-    )
-    val dynamicProperties = rememberLottieDynamicProperties(
-        rememberLottieDynamicProperty(
-            property = LottieProperty.COLOR,
-            value = successColor.toArgb(),
-            keyPath = arrayOf("BadgeCircle", "CircleGroup", "BadgeFill")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.STROKE_COLOR,
-            value = successColor.toArgb(),
-            keyPath = arrayOf("HaloRing", "HaloGroup", "HaloStroke")
-        ),
-        rememberLottieDynamicProperty(
-            property = LottieProperty.STROKE_COLOR,
-            value = onSuccessColor.toArgb(),
-            keyPath = arrayOf("Checkmark", "CheckGroup", "CheckStroke")
-        )
-    )
-
     Row(
         modifier = Modifier.fillMaxSize(),
         verticalAlignment = Alignment.CenterVertically,
@@ -629,23 +608,12 @@ private fun CompletedLottieBridge(
             modifier = Modifier.size(28.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (composition != null) {
-                LottieAnimation(
-                    composition = composition,
-                    progress = { if (playAnimation) lottieProgress else 1f },
-                    dynamicProperties = dynamicProperties,
-                    contentScale = ContentScale.Fit,
-                    renderMode = RenderMode.AUTOMATIC,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = successColor,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            AnimatedCompletedCheckBadge(
+                badgeColor = successColor,
+                checkColor = onSuccessColor,
+                playAnimation = playAnimation,
+                modifier = Modifier.fillMaxSize()
+            )
         }
         Box(
             modifier = Modifier
@@ -654,6 +622,83 @@ private fun CompletedLottieBridge(
                 .clip(CircleShape)
                 .background(successColor.copy(alpha = 0.55f))
         )
+    }
+}
+
+@Composable
+private fun AnimatedCompletedCheckBadge(
+    badgeColor: Color,
+    checkColor: Color,
+    playAnimation: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val progress = remember(playAnimation) { Animatable(if (playAnimation) 0f else 1f) }
+    LaunchedEffect(playAnimation) {
+        if (playAnimation) {
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+            )
+        } else {
+            progress.snapTo(1f)
+        }
+    }
+
+    val fullCheckPath = remember { Path() }
+    val trimmedCheckPath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
+
+    Canvas(modifier = modifier) {
+        val t = progress.value.coerceIn(0f, 1f)
+        val minDim = size.minDimension
+        val center = Offset(size.width / 2f, size.height / 2f)
+
+        // Subtle expanding completion halo
+        if (t in 0.05f..0.95f) {
+            val haloT = (t / 0.95f).coerceIn(0f, 1f)
+            drawCircle(
+                color = badgeColor.copy(alpha = (1f - haloT) * 0.45f),
+                radius = minDim * (0.36f + 0.14f * haloT),
+                center = center,
+                style = Stroke(width = (minDim * 0.08f).coerceAtLeast(1.2f))
+            )
+        }
+
+        // Badge disc with gentle pop curve
+        val circleScale = when {
+            !playAnimation -> 1f
+            t < 0.55f -> 0.45f + (t / 0.55f) * 0.62f
+            else -> 1.07f - ((t - 0.55f) / 0.45f) * 0.07f
+        }.coerceIn(0f, 1.1f)
+        drawCircle(
+            color = badgeColor,
+            radius = minDim * 0.40f * circleScale,
+            center = center
+        )
+
+        // Progressive crisp checkmark stroke
+        val checkT = if (playAnimation) ((t - 0.25f) / 0.75f).coerceIn(0f, 1f) else 1f
+        if (checkT > 0f) {
+            fullCheckPath.reset()
+            fullCheckPath.moveTo(size.width * 0.30f, size.height * 0.52f)
+            fullCheckPath.lineTo(size.width * 0.44f, size.height * 0.65f)
+            fullCheckPath.lineTo(size.width * 0.71f, size.height * 0.37f)
+
+            trimmedCheckPath.reset()
+            pathMeasure.setPath(fullCheckPath, forceClosed = false)
+            pathMeasure.getSegment(0f, pathMeasure.length * checkT, trimmedCheckPath, startWithMoveTo = true)
+
+            drawPath(
+                path = trimmedCheckPath,
+                color = checkColor,
+                style = Stroke(
+                    width = (minDim * 0.11f).coerceAtLeast(1.8f),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
     }
 }
 

@@ -1,21 +1,15 @@
 package com.example.shareflow.ui.transfer
 
-import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.test.core.app.ApplicationProvider
-import com.airbnb.lottie.LottieCompositionFactory
-import com.example.R
 import com.example.shareflow.core.designsystem.theme.ShareFlowTheme
 import com.example.shareflow.domain.model.AppLanguage
 import com.example.shareflow.domain.model.TransferDirection
 import com.example.shareflow.domain.model.TransferState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -29,31 +23,6 @@ class TransferLottieVisualizerTest {
 
     @get:Rule
     val composeRule = createComposeRule()
-
-    @Test
-    fun `bundled Lottie JSON raw resources parse cleanly with zero errors`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-
-        val streamResult = LottieCompositionFactory.fromRawResSync(
-            context,
-            R.raw.lottie_transfer_data_stream
-        )
-        assertNull("Stream Lottie JSON must parse without exceptions", streamResult.exception)
-        val streamComp = streamResult.value
-        assertNotNull("Stream Lottie composition must be non-null", streamComp)
-        assertTrue("Stream Lottie should contain vector layers", streamComp!!.layers.size >= 8)
-        assertTrue("Stream Lottie duration must be positive", streamComp.duration > 0f)
-
-        val completeResult = LottieCompositionFactory.fromRawResSync(
-            context,
-            R.raw.lottie_transfer_complete
-        )
-        assertNull("Completion Lottie JSON must parse without exceptions", completeResult.exception)
-        val completeComp = completeResult.value
-        assertNotNull("Completion Lottie composition must be non-null", completeComp)
-        assertTrue("Completion Lottie should contain vector layers", completeComp!!.layers.size >= 3)
-        assertTrue("Completion Lottie duration must be positive", completeComp.duration > 0f)
-    }
 
     @Test
     fun `playback speed scales monotonically with throughput and pauses on stopped states`() {
@@ -102,6 +71,7 @@ class TransferLottieVisualizerTest {
 
     @Test
     fun `TransferFlowLottieStage renders turbo speed tier and telemetry in English`() {
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             ShareFlowTheme(appLanguage = AppLanguage.ENGLISH) {
                 TransferFlowLottieStage(
@@ -114,7 +84,7 @@ class TransferLottieVisualizerTest {
                 )
             }
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(120)
 
         composeRule.onNodeWithTag("transfer_lottie_stage_s_turbo")
             .assertIsDisplayed()
@@ -125,7 +95,8 @@ class TransferLottieVisualizerTest {
     }
 
     @Test
-    fun `TransferFlowLottieStage renders fast tier in Arabic RTL and verified state on completion`() {
+    fun `TransferFlowLottieStage renders fast tier in Arabic RTL`() {
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             ShareFlowTheme(appLanguage = AppLanguage.ARABIC) {
                 TransferFlowLottieStage(
@@ -138,9 +109,10 @@ class TransferLottieVisualizerTest {
                 )
             }
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(120)
 
         composeRule.onNodeWithTag("transfer_lottie_stage_s_ar").assertIsDisplayed()
+        composeRule.onNodeWithTag("transfer_lottie_animation_s_ar").assertIsDisplayed()
         composeRule.onNodeWithTag("transfer_speed_tier_s_ar")
             .assertIsDisplayed()
             .assertTextContains("تدفق سريع")
@@ -167,5 +139,24 @@ class TransferLottieVisualizerTest {
         composeRule.onNodeWithTag("transfer_speed_tier_s_done")
             .assertIsDisplayed()
             .assertTextContains("Verified")
+    }
+
+    @Test
+    fun `CompactTransferLottieStrip and CompletedLottieInlineIcon render cleanly without errors`() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            ShareFlowTheme(appLanguage = AppLanguage.ENGLISH) {
+                CompactTransferLottieStrip(
+                    direction = TransferDirection.SENT,
+                    progressFraction = 0.55f,
+                    bytesPerSecond = 18L * 1024L * 1024L,
+                    isActive = true
+                )
+                CompletedLottieInlineIcon(sessionId = "s_inline")
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(600)
+
+        composeRule.onNodeWithTag("transfer_lottie_completed_badge_s_inline").assertIsDisplayed()
     }
 }

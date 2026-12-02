@@ -2,15 +2,15 @@
 # ShareFlow Production R8 Full Mode / ProGuard Configuration
 # Aggressive code shrinking, DEX compaction, and resource optimization while
 # strictly preserving all essential Android components, Room, DataStore, FCM,
-# Coroutines, Lifecycle, CameraX, Media3, Biometric, Coil, Lottie, and OkHttp.
+# Coroutines, Lifecycle, CameraX, Media3, Biometric, Coil, and OkHttp.
 # ==============================================================================
 
 -allowaccessmodification
 -mergeinterfacesaggressively
 -repackageclasses 'sf'
 
-# Preserve compact stack-trace locations + generic/annotation metadata for Compose & Room
--keepattributes SourceFile,LineNumberTable,*Annotation*,Exceptions
+# Preserve compact stack-trace locations + runtime annotations required by Compose & Room
+-keepattributes SourceFile,LineNumberTable,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations,AnnotationDefault,Exceptions
 -renamesourcefileattribute SourceFile
 
 # ------------------------------------------------------------------------------
@@ -143,7 +143,7 @@
 }
 
 # ------------------------------------------------------------------------------
-# 6. Media3, CameraX, Biometric, Coil, Lottie & OkHttp
+# 6. Media3, CameraX, Biometric, Coil & OkHttp
 # Library AARs supply their own exact consumer ProGuard rules; keep only runtime
 # providers/components without wildcard { *; } rules that block R8 shrinking.
 # ------------------------------------------------------------------------------
@@ -156,7 +156,6 @@
 -keep class * implements androidx.camera.core.CameraXConfig$Provider {
     public <init>();
 }
--dontwarn com.airbnb.lottie.**
 -dontwarn androidx.media3.**
 -dontwarn okhttp3.**
 -dontwarn okio.**

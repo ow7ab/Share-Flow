@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
     tools:shrinkMode="strict"
-    tools:keep="@drawable/ic_notification_transfer,@drawable/ic_notification_update,@drawable/ic_shareflow_foreground_art,@drawable/ic_splash_logo,@raw/lottie_transfer_complete,@raw/lottie_transfer_data_stream,@xml/shareflow_file_paths,@xml/shareflow_nfc_aid_list,@xml/network_security_config,@xml/backup_rules,@xml/data_extraction_rules,@mipmap/ic_launcher,@mipmap/ic_launcher_round" />
+    tools:keep="@drawable/ic_notification_transfer,@drawable/ic_notification_update,@drawable/ic_shareflow_foreground_art,@drawable/ic_splash_logo,@xml/shareflow_file_paths,@xml/shareflow_nfc_aid_list,@xml/network_security_config,@xml/backup_rules,@xml/data_extraction_rules,@mipmap/ic_launcher,@mipmap/ic_launcher_round" />

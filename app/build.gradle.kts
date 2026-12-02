@@ -73,7 +73,8 @@ android {
         "kotlin/**",
         "**/*.kotlin_builtins",
         "**/*.kotlin_metadata",
-        "**/*.proto"
+        "**/*.proto",
+        "okhttp3/internal/publicsuffix/**"
       )
     }
   }
@@ -104,6 +105,10 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       isPseudoLocalesEnabled = false
+      ndk {
+        // Keep Debug universal for x86_64 streaming emulator; ship only mobile ARM ABIs in Release.
+        abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+      }
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro"
@@ -171,6 +176,16 @@ secrets {
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
+androidComponents {
+  onVariants(selector().withBuildType("release")) { variant ->
+    // Keep Debug universal for the x86_64 streaming emulator; exclude x86/x86_64 .so libs from Release APK.
+    variant.packaging.jniLibs.excludes.addAll(
+      "lib/x86/**",
+      "lib/x86_64/**"
+    )
+  }
+}
+
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
@@ -207,7 +222,8 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
-  implementation(libs.lottie.compose)
+  // Replaced by pure hardware-accelerated Compose Canvas transfer visualizers:
+  // implementation(libs.lottie.compose)
   implementation(libs.zxing.core)
   // Removed bundled ~21 MB native libbarhopper_v3.so + TFLite models; QR scanning uses offline ZXing Core:
   // implementation(libs.mlkit.barcode.scanning)
@@ -480,25 +496,33 @@ abstract class OptimizeImageAssetsTask : DefaultTask() {
     // 1. Pure-JVM RIFF metadata chunk stripper (strips non-visual EXIF & XMP chunks safely)
     var bestBytes: ByteArray = stripWebpMetadataChunks(original) ?: original
 
-    // 2. If host has `cwebp`, attempt lossless max-effort (-m 6) compaction into a temp file
-    val cwebpTemp = File(file.parentFile, "${file.name}.cwebp.tmp")
-    try {
-      val proc = ProcessBuilder("cwebp", "-quiet", "-lossless", "-m", "6", file.absolutePath, "-o", cwebpTemp.absolutePath)
-        .redirectErrorStream(true)
-        .start()
-      val exit = proc.waitFor()
-      if (exit == 0 && cwebpTemp.isFile && cwebpTemp.length() in 12L until bestBytes.size.toLong()) {
-        val cwebpBytes = cwebpTemp.readBytes()
-        if (String(cwebpBytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-          String(cwebpBytes, 8, 4, Charsets.US_ASCII) == "WEBP"
-        ) {
-          bestBytes = cwebpBytes
+    // 2. Try `cwebp -lossless -m 6`, or fall back to `ffmpeg -c:v libwebp -lossless 1 -compression_level 6`
+    val toolTemp = File(file.parentFile, "${file.name}.webp.tmp")
+    val candidates = listOf(
+      listOf("cwebp", "-quiet", "-lossless", "-m", "6", file.absolutePath, "-o", toolTemp.absolutePath),
+      listOf("ffmpeg", "-y", "-v", "error", "-i", file.absolutePath, "-c:v", "libwebp", "-lossless", "1", "-compression_level", "6", toolTemp.absolutePath)
+    )
+    for (cmd in candidates) {
+      try {
+        if (toolTemp.exists()) toolTemp.delete()
+        val proc = ProcessBuilder(cmd)
+          .redirectErrorStream(true)
+          .start()
+        val exit = proc.waitFor()
+        if (exit == 0 && toolTemp.isFile && toolTemp.length() in 12L until bestBytes.size.toLong()) {
+          val candidateBytes = toolTemp.readBytes()
+          if (String(candidateBytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(candidateBytes, 8, 4, Charsets.US_ASCII) == "WEBP"
+          ) {
+            bestBytes = candidateBytes
+            break
+          }
         }
+      } catch (_: Throwable) {
+        // Optional CLI tool not present on host; continue cleanly.
+      } finally {
+        if (toolTemp.exists()) toolTemp.delete()
       }
-    } catch (_: Throwable) {
-      // `cwebp` is optional; pure-JVM path already executed safely.
-    } finally {
-      if (cwebpTemp.exists()) cwebpTemp.delete()
     }
 
     return if (bestBytes.size < original.size) bestBytes else null
