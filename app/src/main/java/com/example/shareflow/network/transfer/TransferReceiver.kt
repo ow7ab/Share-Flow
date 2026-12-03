@@ -225,22 +225,23 @@ class TransferReceiver(
             state: TransferState = currentSession.state,
             error: String? = currentSession.errorMessage,
             isResumable: Boolean = currentSession.isResumable,
-            completedAt: Long? = currentSession.completedAtEpochMillis
+            completedAt: Long? = currentSession.completedAtEpochMillis,
+            forceEmit: Boolean = false
         ) {
             val emitNow = clock.nowEpochMillis()
-            val isSteadyProgressTick = state == TransferState.TRANSFERRING &&
+            val isSteadyProgressTick = !forceEmit &&
+                state == TransferState.TRANSFERRING &&
                 currentSession.state == TransferState.TRANSFERRING &&
                 error == currentSession.errorMessage &&
                 isResumable == currentSession.isResumable &&
                 completedAt == currentSession.completedAtEpochMillis
-            val remaining = mutableItems.sumOf { (it.fileSizeBytes - it.bytesTransferred).coerceAtLeast(0L) }
             if (isSteadyProgressTick &&
-                remaining > 0L &&
                 lastProgressEmitEpochMs > 0L &&
                 (emitNow - lastProgressEmitEpochMs) < PROGRESS_EMIT_INTERVAL_MS
             ) {
                 return
             }
+            val remaining = mutableItems.sumOf { (it.fileSizeBytes - it.bytesTransferred).coerceAtLeast(0L) }
             lastProgressEmitEpochMs = emitNow
 
             val speed = if (state == TransferState.TRANSFERRING) {
@@ -444,7 +445,8 @@ class TransferReceiver(
                                     state = TransferState.TRANSFERRING,
                                     error = null,
                                     isResumable = true,
-                                    completedAt = null
+                                    completedAt = null,
+                                    forceEmit = writtenBytes >= item.fileSizeBytes
                                 )
                                 val ackRes = sendChunkAck(channel, pkt.itemId, pkt.chunkIndex, writtenBytes, true, "", windowCredits)
                                 if (ackRes is AppResult.Failure) {

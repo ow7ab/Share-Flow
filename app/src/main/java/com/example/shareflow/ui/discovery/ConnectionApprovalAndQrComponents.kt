@@ -412,9 +412,11 @@ fun QrCameraScannerView(
     val lifecycleOwner = LocalLifecycleOwner.current
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val decodedOnce = remember { AtomicBoolean(false) }
+    var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
+            runCatching { cameraProviderRef?.unbindAll() }
             runCatching { analysisExecutor.shutdownNow() }
         }
     }
@@ -438,6 +440,7 @@ fun QrCameraScannerView(
                     {
                         runCatching {
                             val cameraProvider = providerFuture.get()
+                            cameraProviderRef = cameraProvider
                             val preview = Preview.Builder().build().also {
                                 it.setSurfaceProvider(previewView.surfaceProvider)
                             }
@@ -447,14 +450,17 @@ fun QrCameraScannerView(
                                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                 .build()
 
+                            var reusableYBuffer: ByteArray? = null
                             analysis.setAnalyzer(analysisExecutor) { imageProxy ->
                                 try {
                                     if (!decodedOnce.get()) {
                                         val plane = imageProxy.planes.firstOrNull()
                                         if (plane != null) {
                                             val buffer = plane.buffer
-                                            val data = ByteArray(buffer.remaining())
-                                            buffer.get(data)
+                                            val needed = buffer.remaining()
+                                            val data = reusableYBuffer?.takeIf { it.size == needed }
+                                                ?: ByteArray(needed).also { reusableYBuffer = it }
+                                            buffer.get(data, 0, needed)
                                             val text = QrCodeCodec.decodeFromYuvLuminance(
                                                 yPlaneData = data,
                                                 width = imageProxy.width,

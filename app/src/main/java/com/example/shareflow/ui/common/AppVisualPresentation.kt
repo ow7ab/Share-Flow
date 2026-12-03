@@ -109,15 +109,29 @@ object AppIconBitmapCache {
         }
     }
 
-    suspend fun loadForIconCachePath(iconCachePath: String): ImageBitmap? {
+    suspend fun loadForIconCachePath(iconCachePath: String, maxSizePx: Int = 128): ImageBitmap? {
         if (iconCachePath.isBlank()) return null
-        val key = "cache:$iconCachePath"
+        val key = "cache:$iconCachePath:$maxSizePx"
         get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
             runCatching {
                 val file = File(iconCachePath)
                 if (!file.exists() || !file.isFile || file.length() <= 0L) return@runCatching null
-                val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return@runCatching null
+                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
+                var sampleSize = 1
+                val target = maxSizePx.coerceIn(48, 256)
+                if (boundsOpts.outWidth > target || boundsOpts.outHeight > target) {
+                    val halfW = boundsOpts.outWidth / 2
+                    val halfH = boundsOpts.outHeight / 2
+                    while ((halfW / sampleSize) >= target && (halfH / sampleSize) >= target) {
+                        sampleSize *= 2
+                    }
+                }
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                }
+                val bitmap = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return@runCatching null
                 val imageBitmap = bitmap.asImageBitmap()
                 put(key, imageBitmap)
                 imageBitmap
