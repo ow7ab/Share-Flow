@@ -2,7 +2,6 @@ package com.example.shareflow.core.designsystem.components
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -34,9 +33,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -198,7 +196,7 @@ fun SFGlassNavigationBar(
                 )
                 .testTag("shareflow_navigation_bar")
         ) {
-            // Layer 1: Solid dark surface in Dark Mode; frosted blur backdrop + bloom in Light Mode
+            // Layer 1: Solid dark surface in Dark Mode; frosted translucent backdrop + soft radial bloom in Light Mode
             if (isDark) {
                 Box(
                     modifier = Modifier
@@ -209,17 +207,6 @@ fun SFGlassNavigationBar(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .then(
-                            if (supportsRealBlur) {
-                                Modifier.blur(
-                                    radiusX = ShareFlowDesign.elevation.blurRadiusNav,
-                                    radiusY = ShareFlowDesign.elevation.blurRadiusNav,
-                                    edgeTreatment = BlurredEdgeTreatment.Rectangle
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
                         .drawWithCache {
                             val backdropTint = glass.navBase.copy(alpha = frostedTintAlpha)
                             val bloomRadius = (size.height * 1.25f).coerceAtLeast(1f)
@@ -275,7 +262,7 @@ fun SFGlassNavigationBar(
                         animationSpec = tween(durationMillis = if (reducedMotion) 0 else motion.durationQuickMs),
                         label = "sf_nav_label_tint_${item.route}"
                     )
-                    val pillBg by animateColorAsState(
+                    val pillBgState = animateColorAsState(
                         targetValue = if (isSelected) glass.navActivePill else Color.Transparent,
                         animationSpec = tween(durationMillis = if (reducedMotion) 0 else motion.durationStandardMs),
                         label = "sf_nav_pill_${item.route}"
@@ -298,9 +285,9 @@ fun SFGlassNavigationBar(
                     } else {
                         null
                     }
-                    val indicatorWidth by animateDpAsState(
-                        targetValue = if (isSelected) 18.dp else 0.dp,
-                        animationSpec = motion.dpSpec(reducedMotion),
+                    val indicatorProgressState = animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0f,
+                        animationSpec = tween(durationMillis = if (reducedMotion) 0 else motion.durationQuickMs),
                         label = "sf_nav_indicator_${item.route}"
                     )
 
@@ -309,7 +296,7 @@ fun SFGlassNavigationBar(
                         modifier = Modifier
                             .weight(1f)
                             .clip(shapes.navPill)
-                            .background(pillBg)
+                            .drawBehind { drawRect(pillBgState.value) }
                             .minimumInteractiveComponentSize()
                             .semantics { selected = isSelected }
                             .clickable(
@@ -348,21 +335,24 @@ fun SFGlassNavigationBar(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (indicatorWidth > 1.dp) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(indicatorWidth)
-                                        .height(2.5.dp)
-                                        .clip(CircleShape)
-                                        .then(
-                                            if (isDark) {
-                                                Modifier.background(activeContentColor)
-                                            } else {
-                                                Modifier.background(ShareFlowBrandGradients.primaryButtonGradient())
-                                            }
-                                        )
-                                )
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(18.dp)
+                                    .height(2.5.dp)
+                                    .graphicsLayer {
+                                        val progress = indicatorProgressState.value
+                                        scaleX = progress
+                                        alpha = progress
+                                    }
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (isDark) {
+                                            Modifier.background(activeContentColor)
+                                        } else {
+                                            Modifier.background(ShareFlowBrandGradients.primaryButtonGradient())
+                                        }
+                                    )
+                            )
                         }
                     }
                 }

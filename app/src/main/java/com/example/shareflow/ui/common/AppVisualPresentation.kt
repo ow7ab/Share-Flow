@@ -40,7 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -109,7 +109,12 @@ object AppIconBitmapCache {
         }
     }
 
-    suspend fun loadForIconCachePath(iconCachePath: String, maxSizePx: Int = 128): ImageBitmap? {
+    const val DEFAULT_CACHE_ICON_SIZE_PX = 128
+
+    suspend fun loadForIconCachePath(
+        iconCachePath: String,
+        maxSizePx: Int = DEFAULT_CACHE_ICON_SIZE_PX
+    ): ImageBitmap? {
         if (iconCachePath.isBlank()) return null
         val key = "cache:$iconCachePath:$maxSizePx"
         get(key)?.let { return it }
@@ -277,7 +282,9 @@ fun rememberAppIconBitmap(
     val context = LocalContext.current
     // Pure in-memory O(1) LRU lookup during composition — ZERO File.exists()/lastModified() on Main Thread!
     val initial = remember(iconCachePath, packageName, apkPathOrUri) {
-        iconCachePath?.takeIf { it.isNotBlank() }?.let { AppIconBitmapCache.get("cache:$it") }
+        iconCachePath?.takeIf { it.isNotBlank() }?.let {
+            AppIconBitmapCache.get("cache:$it:${AppIconBitmapCache.DEFAULT_CACHE_ICON_SIZE_PX}")
+        }
             ?: packageName?.takeIf { it.isNotBlank() }?.let { AppIconBitmapCache.get("pkg:$it") }
             ?: apkPathOrUri?.takeIf { it.isNotBlank() }?.let { AppIconBitmapCache.get("apk_uri:$it") }
     }
@@ -571,11 +578,13 @@ fun TransferItemVisualAvatar(
             item.mimeType.startsWith("image/", ignoreCase = true) ||
             item.mimeType.startsWith("video/", ignoreCase = true)
         )
-    val mediaModel = if (isVisualMedia && !item.localUri.isNullOrBlank()) {
+    val mediaModel = remember(isVisualMedia, item.localUri) {
         val raw = item.localUri
-        if (raw.startsWith("content://") || raw.startsWith("file://")) Uri.parse(raw) else File(raw)
-    } else {
-        null
+        if (isVisualMedia && !raw.isNullOrBlank()) {
+            if (raw.startsWith("content://") || raw.startsWith("file://")) Uri.parse(raw) else File(raw)
+        } else {
+            null
+        }
     }
 
     val shouldRenderOverlay = showCircularProgressOverlay &&
@@ -584,14 +593,19 @@ fun TransferItemVisualAvatar(
         item.state != TransferState.CANCELLED &&
         item.state != TransferState.FAILED
 
-    val animatedProgress by animateFloatAsState(
-        targetValue = item.progressFraction.coerceIn(0f, 1f),
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "app_icon_circular_progress_${item.key}"
-    )
+    val animatedProgress = if (shouldRenderOverlay) {
+        val animated by animateFloatAsState(
+            targetValue = item.progressFraction.coerceIn(0f, 1f),
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "app_icon_circular_progress_${item.key}"
+        )
+        animated
+    } else {
+        0f
+    }
 
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -617,12 +631,15 @@ fun TransferItemVisualAvatar(
                 }
 
                 mediaModel != null -> {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
+                    val imageRequest = remember(context, mediaModel) {
+                        ImageRequest.Builder(context)
                             .data(mediaModel)
                             .crossfade(true)
                             .size(160)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = imageRequest,
                         contentDescription = item.displayTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -667,7 +684,7 @@ fun TransferItemVisualAvatar(
                 val progressCd = stringResource(R.string.transfer_app_progress_cd, item.displayTitle, pctInt)
                 val isDark = com.example.shareflow.core.designsystem.theme.ShareFlowDesign.glass.isDark
                 val darkSolidPrimary = MaterialTheme.colorScheme.primary
-                val signatureSweep = Brush.sweepGradient(ShareFlowBrandGradients.SignatureStops)
+                val signatureSweep = remember { Brush.sweepGradient(ShareFlowBrandGradients.SignatureStops) }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -793,27 +810,35 @@ fun ReceivedHistoryAppIcon(
     }
 
     val isDark = com.example.shareflow.core.designsystem.theme.ShareFlowDesign.glass.isDark
+    val glowColors = remember(glowPrimary, glowSecondary) {
+        listOf(
+            glowPrimary,
+            glowSecondary.copy(alpha = 0.42f),
+            Color.Transparent
+        )
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(iconSize + 10.dp)
-            .drawBehind {
-                val glowAlpha = glowAlphaAnim.value
-                if (!isDark && glowAlpha > 0.01f) {
-                    val radius = (size.minDimension / 2f) * 1.12f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                glowPrimary.copy(alpha = glowAlpha),
-                                glowSecondary.copy(alpha = glowAlpha * 0.42f),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = radius
-                        ),
-                        radius = radius,
-                        center = center
-                    )
+            .drawWithCache {
+                val radius = (size.minDimension / 2f) * 1.12f
+                val centerOffset = Offset(size.width / 2f, size.height / 2f)
+                val radialGlow = Brush.radialGradient(
+                    colors = glowColors,
+                    center = centerOffset,
+                    radius = radius
+                )
+                onDrawBehind {
+                    val glowAlpha = glowAlphaAnim.value
+                    if (!isDark && glowAlpha > 0.01f) {
+                        drawCircle(
+                            brush = radialGlow,
+                            radius = radius,
+                            center = centerOffset,
+                            alpha = glowAlpha
+                        )
+                    }
                 }
             }
     ) {

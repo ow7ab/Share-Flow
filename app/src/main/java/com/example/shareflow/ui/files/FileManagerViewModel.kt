@@ -22,6 +22,8 @@ import com.example.shareflow.domain.model.StorageSummary
 import com.example.shareflow.domain.repository.FileManagerRepository
 import com.example.shareflow.domain.repository.StorageAnalyzerRepository
 import com.example.shareflow.network.LocalSessionController
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class FileBrowseMode {
     OVERVIEW,
@@ -106,7 +109,8 @@ class FileManagerViewModel(
     private val sessionController: LocalSessionController,
     initialCategory: FileCategory? = null,
     private val pageSize: Int = PAGE_SIZE,
-    private val prefetchDistance: Int = PREFETCH_DISTANCE
+    private val prefetchDistance: Int = PREFETCH_DISTANCE,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -335,22 +339,39 @@ class FileManagerViewModel(
             }
         }
 
-        val combinedList: List<LocalFileEntry> = if (recent.isEmpty()) {
-            mediaList
-        } else {
-            val merged = LinkedHashMap<String, LocalFileEntry>(recent.size + mediaList.size)
-            for (item in recent) merged[item.uriString] = item
-            for (item in mediaList) merged[item.uriString] = item
-            ArrayList(merged.values)
+        val (combinedList, summaries) = withContext(defaultDispatcher) {
+            val combined: List<LocalFileEntry> = if (recent.isEmpty()) {
+                mediaList
+            } else {
+                val merged = LinkedHashMap<String, LocalFileEntry>(recent.size + mediaList.size)
+                for (item in recent) merged[item.uriString] = item
+                for (item in mediaList) merged[item.uriString] = item
+                ArrayList(merged.values)
+            }
+            combined to computeCategorySummaries(combined)
         }
 
         allAccessibleEntries.value = combinedList
-        updateCategoryAndVisibleCounts(combinedList)
+        val currentState = _uiState.value
+        val activeCategory = when (currentState.browseMode) {
+            FileBrowseMode.CATEGORY -> currentState.activeCategory
+            FileBrowseMode.OVERVIEW -> currentState.overviewCategoryFilter
+            FileBrowseMode.DIRECTORY -> null
+        }
+        val visibleCount = withContext(defaultDispatcher) {
+            FileSortAndFilter.countMatches(
+                entries = currentPoolEntries(),
+                query = currentState.searchQuery,
+                categoryFilter = activeCategory
+            )
+        }
 
         val resolvedError = mediaError
         _uiState.update { state ->
             val shouldShowError = combinedList.isEmpty() && resolvedError != null
             state.copy(
+                categorySummaries = summaries,
+                visibleEntriesCount = visibleCount,
                 isLoading = false,
                 errorMessage = if (shouldShowError) resolvedError.message else null,
                 isPermissionRevoked = shouldShowError && resolvedError is AppError.PermissionDenied
@@ -870,7 +891,7 @@ class FileManagerViewModel(
         _uiState.update { it.copy(visibleEntriesCount = count) }
     }
 
-    private fun updateCategoryAndVisibleCounts(entries: List<LocalFileEntry>) {
+    private fun computeCategorySummaries(entries: List<LocalFileEntry>): Map<FileCategory, CategoryCountSummary> {
         val categories = FileCategory.entries
         val counts = IntArray(categories.size)
         val bytes = LongArray(categories.size)
@@ -896,6 +917,11 @@ class FileManagerViewModel(
                 totalBytes = bytes[ord]
             )
         }
+        return summaries
+    }
+
+    private fun updateCategoryAndVisibleCounts(entries: List<LocalFileEntry>) {
+        val summaries = computeCategorySummaries(entries)
 
         val state = _uiState.value
         val activeCategory = when (state.browseMode) {

@@ -1,5 +1,6 @@
 package com.example.shareflow.ui.send
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shareflow.core.common.AppResult
@@ -30,11 +31,14 @@ import com.example.shareflow.media.MediaCenterRepository
 import com.example.shareflow.network.LocalSessionController
 import com.example.shareflow.network.coordinator.UnifiedConnectionManager
 import com.example.shareflow.network.transfer.TransferManager
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -58,6 +62,7 @@ enum class SendAppSortOption {
     RECENT
 }
 
+@Immutable
 data class SendUiState(
     val activeTab: SendContentTab = SendContentTab.PHOTOS,
     val activeCategory: FileCategory? = null,
@@ -98,14 +103,16 @@ data class SendUiState(
     val isStartingTransfer: Boolean = false,
     val feedbackMessage: String? = null
 ) {
-    val selectedUriSet: Set<String>
-        get() = allSelectedFiles.mapTo(HashSet()) { it.uriString }
+    val selectedUriSet: Set<String> by lazy {
+        allSelectedFiles.mapTo(HashSet()) { it.uriString }
+    }
 
-    val availableAlbums: List<String>
-        get() = photos.map { it.albumName }.distinct().sorted()
+    val availableAlbums: List<String> by lazy {
+        photos.map { it.albumName }.distinct().sorted()
+    }
 
-    val visiblePhotos: List<MediaImageItem>
-        get() = when (photoFilter) {
+    val visiblePhotos: List<MediaImageItem> by lazy {
+        when (photoFilter) {
             SendPhotoFilter.ALL -> photos
             SendPhotoFilter.RECENT -> photos.sortedByDescending { it.dateModifiedEpochMillis }.take(30)
             SendPhotoFilter.ALBUMS -> if (selectedAlbum.isNullOrBlank()) {
@@ -114,32 +121,53 @@ data class SendUiState(
                 photos.filter { it.albumName == selectedAlbum }
             }
         }
+    }
 
-    val visibleApps: List<ShareableAppInfo>
-        get() {
-            val q = appSearchQuery.trim().lowercase()
-            val matched = if (q.isEmpty()) {
-                installedApps
-            } else {
-                installedApps.filter {
-                    it.appName.lowercase().contains(q) ||
-                        it.packageName.lowercase().contains(q) ||
-                        it.categoryLabel.lowercase().contains(q)
-                }
-            }
-            return when (appSortOption) {
-                SendAppSortOption.NAME -> matched.sortedBy { it.appName.lowercase() }
-                SendAppSortOption.SIZE -> matched.sortedByDescending { it.totalApkSizeBytes ?: 0L }
-                SendAppSortOption.RECENT -> matched.sortedByDescending { it.installedAtEpochMillis }
+    val visiblePhotoRows: List<List<MediaImageItem>> by lazy {
+        visiblePhotos.chunked(3)
+    }
+
+    val videoRows: List<List<MediaVideoItem>> by lazy {
+        videos.chunked(2)
+    }
+
+    val visibleApps: List<ShareableAppInfo> by lazy {
+        val q = appSearchQuery.trim().lowercase()
+        val matched = if (q.isEmpty()) {
+            installedApps
+        } else {
+            installedApps.filter {
+                it.appName.lowercase().contains(q) ||
+                    it.packageName.lowercase().contains(q) ||
+                    it.categoryLabel.lowercase().contains(q)
             }
         }
+        when (appSortOption) {
+            SendAppSortOption.NAME -> matched.sortedBy { it.appName.lowercase() }
+            SendAppSortOption.SIZE -> matched.sortedByDescending { it.totalApkSizeBytes ?: 0L }
+            SendAppSortOption.RECENT -> matched.sortedByDescending { it.installedAtEpochMillis }
+        }
+    }
 
-    val visibleBrowsedFiles: List<LocalFileEntry>
-        get() = if (activeCategory == null) {
+    val selectedApps: List<ShareableAppInfo> by lazy {
+        if (selectedAppPackages.isEmpty()) {
+            emptyList()
+        } else {
+            installedApps.filter { it.packageName in selectedAppPackages }
+        }
+    }
+
+    val recentSelectedFilesPreview: List<LocalFileEntry> by lazy {
+        allSelectedFiles.take(12)
+    }
+
+    val visibleBrowsedFiles: List<LocalFileEntry> by lazy {
+        if (activeCategory == null) {
             browsedFiles
         } else {
             browsedFiles.filter { it.category == activeCategory }
         }
+    }
 }
 
 class SendViewModel(
@@ -152,7 +180,8 @@ class SendViewModel(
     private val mediaCenterRepository: MediaCenterRepository? = null,
     private val appSharingRepository: AppSharingRepository? = null,
     private val fileManagerRepository: FileManagerRepository? = null,
-    private val unifiedConnectionManager: UnifiedConnectionManager? = null
+    private val unifiedConnectionManager: UnifiedConnectionManager? = null,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private data class BrowserState(
@@ -297,8 +326,19 @@ class SendViewModel(
             activeTransferCount = activeTransfers,
             isStartingTransfer = starting,
             feedbackMessage = net.feedback
-        )
-    }.stateIn(
+        ).also { built ->
+            // Pre-compute lazy derived collections on defaultDispatcher before UI collection
+            built.selectedUriSet
+            built.availableAlbums
+            built.visiblePhotos
+            built.visiblePhotoRows
+            built.videoRows
+            built.visibleApps
+            built.selectedApps
+            built.recentSelectedFilesPreview
+            built.visibleBrowsedFiles
+        }
+    }.flowOn(defaultDispatcher).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = SendUiState()

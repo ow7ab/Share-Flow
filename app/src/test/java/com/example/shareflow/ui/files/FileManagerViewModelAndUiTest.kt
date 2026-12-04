@@ -99,7 +99,8 @@ class FileManagerViewModelAndUiTest {
         val viewModel = FileManagerViewModel(
             fileManagerRepository = fakeRepo,
             storageAnalyzerRepository = createStorageRepo(),
-            sessionController = createSessionController()
+            sessionController = createSessionController(),
+            defaultDispatcher = testDispatcher
         )
         advanceUntilIdle()
 
@@ -149,7 +150,8 @@ class FileManagerViewModelAndUiTest {
             val viewModel = FileManagerViewModel(
                 fileManagerRepository = fakeRepo,
                 storageAnalyzerRepository = createStorageRepo(),
-                sessionController = createSessionController()
+                sessionController = createSessionController(),
+                defaultDispatcher = testDispatcher
             )
             advanceUntilIdle()
 
@@ -223,7 +225,8 @@ class FileManagerViewModelAndUiTest {
             val viewModel = FileManagerViewModel(
                 fileManagerRepository = fakeRepo,
                 storageAnalyzerRepository = createStorageRepo(),
-                sessionController = createSessionController()
+                sessionController = createSessionController(),
+                defaultDispatcher = testDispatcher
             )
 
             composeTestRule.setContent {
@@ -297,7 +300,8 @@ class FileManagerViewModelAndUiTest {
             val viewModel = FileManagerViewModel(
                 fileManagerRepository = fakeRepo,
                 storageAnalyzerRepository = createStorageRepo(),
-                sessionController = createSessionController()
+                sessionController = createSessionController(),
+                defaultDispatcher = testDispatcher
             )
 
             // Immediately populated from warm cache before any coroutine advances (zero blank spinner!)

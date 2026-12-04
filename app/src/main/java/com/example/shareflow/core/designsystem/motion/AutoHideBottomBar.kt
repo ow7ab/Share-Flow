@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,7 +23,8 @@ import kotlinx.coroutines.delay
  * - Applies hysteresis thresholds ([hideThresholdPx] downward, [showThresholdPx] upward) so
  *   minor finger tremors never cause flickering.
  * - Immediately reveals the bar when reaching the top of a scrollable container.
- * - Automatically reveals the bar after a brief idle pause ([idleRevealDelayMs]) when hidden.
+ * - Automatically reveals the bar after a brief idle pause ([idleRevealDelayMs]) when hidden
+ *   without causing per-scroll-frame Compose state invalidations or coroutine restarts.
  * - Immediately reveals on tab switches, route transitions, or returning from sub-screens.
  */
 @Stable
@@ -36,8 +36,8 @@ class AutoHideBottomBarState(
     var isVisible: Boolean by mutableStateOf(true)
         private set
 
-    internal var lastScrollSignal: Long by mutableLongStateOf(0L)
-        private set
+    @Volatile
+    private var lastScrollMonotonicMs: Long = currentMonotonicMs()
 
     private var accumulatedDeltaY: Float = 0f
 
@@ -75,7 +75,7 @@ class AutoHideBottomBarState(
             accumulatedDeltaY = 0f
         }
         accumulatedDeltaY += deltaY
-        lastScrollSignal += 1L
+        lastScrollMonotonicMs = currentMonotonicMs()
 
         if (accumulatedDeltaY <= -hideThresholdPx) {
             if (isVisible) {
@@ -111,12 +111,20 @@ class AutoHideBottomBarState(
         }
     }
 
+    internal fun remainingIdleRevealDelayMs(): Long {
+        if (idleRevealDelayMs <= 0L) return 0L
+        val elapsedMs = (currentMonotonicMs() - lastScrollMonotonicMs).coerceAtLeast(0L)
+        return (idleRevealDelayMs - elapsedMs).coerceAtLeast(0L)
+    }
+
     companion object {
         val DEFAULT_HIDE_THRESHOLD: Dp = 24.dp
         val DEFAULT_SHOW_THRESHOLD: Dp = 18.dp
         const val DEFAULT_IDLE_REVEAL_DELAY_MS: Long = 2_400L
         private const val MIN_NOISE_DELTA_PX: Float = 0.75f
         private const val TOP_OVERSCROLL_REVEAL_EPSILON_PX: Float = 2.0f
+
+        private fun currentMonotonicMs(): Long = System.nanoTime() / 1_000_000L
     }
 }
 
@@ -145,11 +153,17 @@ fun rememberAutoHideBottomBarState(
         state.showImmediately()
     }
 
-    // Gently auto-reveal after a calm idle period if user stopped scrolling mid-page
-    LaunchedEffect(enabled, state.isVisible, state.lastScrollSignal) {
+    // Gently auto-reveal after a calm idle period without restarting coroutines on every scroll frame
+    LaunchedEffect(enabled, state.isVisible) {
         if (enabled && !state.isVisible && state.idleRevealDelayMs > 0L) {
-            delay(state.idleRevealDelayMs)
-            state.onIdleRevealTriggered()
+            while (!state.isVisible) {
+                val remainingMs = state.remainingIdleRevealDelayMs()
+                if (remainingMs <= 0L) {
+                    state.onIdleRevealTriggered()
+                    break
+                }
+                delay(remainingMs)
+            }
         }
     }
 

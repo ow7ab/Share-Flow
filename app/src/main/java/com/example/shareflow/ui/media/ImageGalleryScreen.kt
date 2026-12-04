@@ -110,6 +110,13 @@ import com.example.shareflow.ui.viewer.CustomFileViewerDialog
 import com.example.shareflow.ui.viewer.toViewerFileEntry
 import kotlinx.coroutines.launch
 
+private val GALLERY_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(
+    colors = listOf(
+        Color.Transparent,
+        Color.Black.copy(alpha = 0.66f)
+    )
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImageGalleryScreen(
@@ -439,14 +446,7 @@ private fun GalleryGridTile(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.66f)
-                            )
-                        )
-                    )
+                    .background(GALLERY_BOTTOM_SCRIM_BRUSH)
                     .padding(horizontal = 8.dp, vertical = 7.dp)
             ) {
                 Text(

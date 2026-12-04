@@ -83,6 +83,13 @@ import com.example.shareflow.domain.model.MediaVideoItem
 import com.example.shareflow.domain.model.ShareableAppInfo
 import com.example.shareflow.domain.repository.AppSharingRepository
 
+private val MEDIA_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(
+    colors = listOf(
+        Color.Transparent,
+        Color.Black.copy(alpha = 0.66f)
+    )
+)
+
 internal fun LazyListScope.sendPhotosTabItems(
     uiState: SendUiState,
     onPickPhotos: () -> Unit,
@@ -227,7 +234,7 @@ internal fun LazyListScope.sendPhotosTabItems(
             )
         }
     } else {
-        val rows = uiState.visiblePhotos.chunked(3)
+        val rows = uiState.visiblePhotoRows
         items(
             items = rows,
             key = { row -> "photo_row_${row.first().uriString}" },
@@ -335,14 +342,7 @@ private fun PhotoGridTile(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.66f)
-                            )
-                        )
-                    )
+                    .background(MEDIA_BOTTOM_SCRIM_BRUSH)
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 Text(
@@ -423,7 +423,7 @@ internal fun LazyListScope.sendVideosTabItems(
             )
         }
     } else {
-        val rows = uiState.videos.chunked(2)
+        val rows = uiState.videoRows
         items(
             items = rows,
             key = { row -> "vid_row_${row.first().uriString}" },
@@ -554,14 +554,7 @@ private fun VideoSelectionCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.68f)
-                            )
-                        )
-                    )
+                    .background(MEDIA_BOTTOM_SCRIM_BRUSH)
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 Text(

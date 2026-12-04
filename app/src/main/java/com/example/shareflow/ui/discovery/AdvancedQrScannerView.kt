@@ -50,6 +50,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -160,16 +161,21 @@ fun AdvancedQrScannerView(
         QrScannerUiState.FAILURE -> R.string.smart_scanner_state_failure
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "qr_scan_beam_transition")
-    val scanLineFraction by infiniteTransition.animateFloat(
-        initialValue = 0.08f,
-        targetValue = 0.92f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "qr_scan_beam_fraction"
-    )
+    val shouldAnimateBeam = scannerState == QrScannerUiState.SCANNING && !ShareFlowDesign.reducedMotion
+    val scanLineFractionState: State<Float>? = if (shouldAnimateBeam) {
+        val infiniteTransition = rememberInfiniteTransition(label = "qr_scan_beam_transition")
+        infiniteTransition.animateFloat(
+            initialValue = 0.08f,
+            targetValue = 0.92f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1_800, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "qr_scan_beam_fraction"
+        )
+    } else {
+        null
+    }
 
     Box(
         modifier = modifier
@@ -341,7 +347,7 @@ fun AdvancedQrScannerView(
             drawLine(frameAccentColor, Offset(right, bottom), Offset(right, bottom - corner), stroke, StrokeCap.Round)
 
             if (scannerState == QrScannerUiState.SCANNING) {
-                val beamY = top + frameSize * scanLineFraction
+                val beamY = top + frameSize * (scanLineFractionState?.value ?: 0.5f)
                 drawLine(
                     color = frameAccentColor.copy(alpha = 0.85f),
                     start = Offset(left + 12.dp.toPx(), beamY),

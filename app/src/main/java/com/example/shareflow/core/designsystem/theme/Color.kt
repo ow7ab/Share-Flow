@@ -211,9 +211,13 @@ object ShareFlowBrandGradients {
         Color(0xFFE64E54)
     )
 
-    fun signatureHorizontal(): Brush = Brush.horizontalGradient(colors = SignatureStops)
+    private val SignatureHorizontalBrush: Brush = Brush.horizontalGradient(colors = SignatureStops)
+    private val SignatureLinearBrush: Brush = Brush.linearGradient(colors = SignatureStops)
+    private val PrimaryButtonBrush: Brush = Brush.horizontalGradient(colors = PrimaryButtonStops)
 
-    fun signatureLinear(): Brush = Brush.linearGradient(colors = SignatureStops)
+    fun signatureHorizontal(): Brush = SignatureHorizontalBrush
+
+    fun signatureLinear(): Brush = SignatureLinearBrush
 
     fun signatureBorder(alpha: Float = 0.85f): Brush = Brush.horizontalGradient(
         colors = SignatureStops.map { it.copy(alpha = alpha) }
@@ -223,13 +227,9 @@ object ShareFlowBrandGradients {
         colors = SignatureStops.map { it.copy(alpha = alpha) }
     )
 
-    fun primaryActionSheen(): Brush = Brush.horizontalGradient(
-        colors = PrimaryButtonStops
-    )
+    fun primaryActionSheen(): Brush = PrimaryButtonBrush
 
-    fun primaryButtonGradient(): Brush = Brush.horizontalGradient(
-        colors = PrimaryButtonStops
-    )
+    fun primaryButtonGradient(): Brush = PrimaryButtonBrush
 }
 
 /**

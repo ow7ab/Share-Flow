@@ -201,5 +201,31 @@ class PerformanceOptimizationTest {
             decoded.height <= 720
         )
     }
+
+    @Test
+    fun `AppIconBitmapCache loadForIconCachePath populates DEFAULT_CACHE_ICON_SIZE_PX key for O(1) composition lookup`() =
+        kotlinx.coroutines.runBlocking {
+            val cache = com.example.shareflow.ui.common.AppIconBitmapCache
+            cache.clear()
+            val tmpFile = java.io.File.createTempFile("sf_icon_cache_test", ".png", context.cacheDir)
+            try {
+                val bmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+                java.io.FileOutputStream(tmpFile).use { out ->
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, out)
+                }
+
+                val loaded = cache.loadForIconCachePath(tmpFile.absolutePath)
+                assertNotNull("Cached icon PNG should decode cleanly", loaded)
+
+                val expectedKey = "cache:${tmpFile.absolutePath}:${cache.DEFAULT_CACHE_ICON_SIZE_PX}"
+                assertNotNull(
+                    "O(1) synchronous lookup must hit exact key used by rememberAppIconBitmap",
+                    cache.get(expectedKey)
+                )
+            } finally {
+                cache.clear()
+                tmpFile.delete()
+            }
+        }
 }
 

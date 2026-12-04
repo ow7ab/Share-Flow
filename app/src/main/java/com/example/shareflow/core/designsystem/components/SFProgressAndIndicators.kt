@@ -13,7 +13,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,7 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +51,7 @@ import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
  * Share Flow 2.0 Determinate Progress Indicator (`SFProgressIndicator`).
  * Smoothly animates transfer & storage progress with the official 4-color brand gradient
  * (Ruby #CA2851 -> Coral #FF6766 -> Peach #FFB173 -> Cream #FFE3B3) and a subtle glass rim.
+ * Reads animated progress strictly inside the Draw phase to avoid per-frame relayouts.
  */
 @Composable
 fun SFProgressIndicator(
@@ -62,13 +63,17 @@ fun SFProgressIndicator(
     val clamped = progress.coerceIn(0f, 1f)
     val motion = ShareFlowDesign.motion
     val reducedMotion = ShareFlowDesign.reducedMotion
-    val animatedProgress by animateFloatAsState(
+    val animatedProgressState = animateFloatAsState(
         targetValue = clamped,
         animationSpec = motion.progressSpec(reducedMotion),
         label = "sf_progress_determinate"
     )
     val trackShape = ShareFlowDesign.shapes.progressTrack
     val glass = ShareFlowDesign.glass
+    val errorColor = MaterialTheme.colorScheme.error
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val gradientBrush = if (!isError && !glass.isDark) ShareFlowBrandGradients.signatureHorizontal() else null
+    val solidFillColor = if (isError) errorColor else primaryColor
 
     Box(
         modifier = modifier
@@ -87,20 +92,28 @@ fun SFProgressIndicator(
                 progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
             }
     ) {
-        if (animatedProgress > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(animatedProgress)
-                    .fillMaxHeight()
-                    .clip(trackShape)
-                    .then(
-                        when {
-                            isError -> Modifier.background(MaterialTheme.colorScheme.error)
-                            glass.isDark -> Modifier.background(MaterialTheme.colorScheme.primary)
-                            else -> Modifier.background(ShareFlowBrandGradients.signatureHorizontal())
-                        }
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val fraction = animatedProgressState.value
+            if (fraction > 0.005f) {
+                val fillWidth = (size.width * fraction).coerceAtLeast(size.height.coerceAtMost(size.width))
+                val radius = size.height / 2f
+                val cornerRadius = CornerRadius(radius, radius)
+                if (gradientBrush != null) {
+                    drawRoundRect(
+                        brush = gradientBrush,
+                        topLeft = Offset.Zero,
+                        size = Size(fillWidth, size.height),
+                        cornerRadius = cornerRadius
                     )
-            )
+                } else {
+                    drawRoundRect(
+                        color = solidFillColor,
+                        topLeft = Offset.Zero,
+                        size = Size(fillWidth, size.height),
+                        cornerRadius = cornerRadius
+                    )
+                }
+            }
         }
     }
 }
@@ -118,11 +131,11 @@ fun SFProgressIndicator(
     val glass = ShareFlowDesign.glass
     val reducedMotion = ShareFlowDesign.reducedMotion
 
-    val offsetFraction = if (reducedMotion) {
-        0.28f
+    val offsetFractionState: State<Float>? = if (reducedMotion) {
+        null
     } else {
         val transition = rememberInfiniteTransition(label = "sf_indeterminate_progress")
-        val animated by transition.animateFloat(
+        transition.animateFloat(
             initialValue = -0.45f,
             targetValue = 1.05f,
             animationSpec = infiniteRepeatable(
@@ -131,7 +144,6 @@ fun SFProgressIndicator(
             ),
             label = "sf_indeterminate_offset"
         )
-        animated
     }
 
     Box(
@@ -149,7 +161,9 @@ fun SFProgressIndicator(
             )
     ) {
         val darkSolidPrimary = MaterialTheme.colorScheme.primary
+        val signatureBrush = ShareFlowBrandGradients.signatureHorizontal()
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val offsetFraction = offsetFractionState?.value ?: 0.28f
             val segWidth = size.width * 0.42f
             val startX = offsetFraction * size.width
             val radius = size.height / 2f
@@ -162,7 +176,7 @@ fun SFProgressIndicator(
                 )
             } else {
                 drawRoundRect(
-                    brush = ShareFlowBrandGradients.signatureHorizontal(),
+                    brush = signatureBrush,
                     topLeft = Offset(startX, 0f),
                     size = Size(segWidth, size.height),
                     cornerRadius = CornerRadius(radius, radius)
@@ -189,11 +203,11 @@ fun SFLoadingIndicator(
         alpha = if (ShareFlowDesign.semanticColors.isDark) 0.12f else 0.40f
     )
 
-    val rotation = if (reducedMotion) {
-        45f
+    val rotationState: State<Float>? = if (reducedMotion) {
+        null
     } else {
         val infiniteTransition = rememberInfiniteTransition(label = "sf_loading_ring")
-        val animated by infiniteTransition.animateFloat(
+        infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -202,8 +216,8 @@ fun SFLoadingIndicator(
             ),
             label = "sf_loading_rotation"
         )
-        animated
     }
+    val sweepBrush = remember { Brush.sweepGradient(ShareFlowBrandGradients.SignatureStops) }
 
     Column(
         modifier = modifier
@@ -225,6 +239,7 @@ fun SFLoadingIndicator(
                 color = trackColor,
                 style = Stroke(width = strokePx)
             )
+            val rotation = rotationState?.value ?: 45f
             rotate(degrees = rotation) {
                 if (isDark) {
                     drawArc(
@@ -236,7 +251,7 @@ fun SFLoadingIndicator(
                     )
                 } else {
                     drawArc(
-                        brush = Brush.sweepGradient(ShareFlowBrandGradients.SignatureStops),
+                        brush = sweepBrush,
                         startAngle = 0f,
                         sweepAngle = 275f,
                         useCenter = false,

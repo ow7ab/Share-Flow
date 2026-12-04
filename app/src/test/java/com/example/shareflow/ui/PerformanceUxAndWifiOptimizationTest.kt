@@ -121,6 +121,26 @@ class PerformanceUxAndWifiOptimizationTest {
     }
 
     @Test
+    fun `AutoHideBottomBarState remainingIdleRevealDelayMs tracks monotonic scroll timestamp cleanly`() {
+        val state = AutoHideBottomBarState(
+            hideThresholdPx = 72f,
+            showThresholdPx = 54f,
+            idleRevealDelayMs = 2_400L
+        )
+        state.onUserScrollDelta(-90f)
+        assertFalse(state.isVisible)
+        val remaining = state.remainingIdleRevealDelayMs()
+        assertTrue("Remaining delay ($remaining) must stay in 1..2400ms immediately after scroll", remaining in 1L..2_400L)
+
+        val zeroDelayState = AutoHideBottomBarState(
+            hideThresholdPx = 72f,
+            showThresholdPx = 54f,
+            idleRevealDelayMs = 0L
+        )
+        assertEquals(0L, zeroDelayState.remainingIdleRevealDelayMs())
+    }
+
+    @Test
     fun `SFGlassNavigationBar frosted tokens enforce dense opaque-frosted glass in Light and Deep Navy Dark themes`() {
         assertTrue(
             "Light frosted nav bar must be dense (>= 0.90 alpha) to stop text bleed-through",
@@ -268,7 +288,12 @@ class PerformanceUxAndWifiOptimizationTest {
 
             val context: Context = ApplicationProvider.getApplicationContext()
             val session = LocalSessionController(context, DefaultDispatcherProvider())
-            val vm = FileManagerViewModel(fakeRepo, fakeStorageRepo, session)
+            val vm = FileManagerViewModel(
+                fakeRepo,
+                fakeStorageRepo,
+                session,
+                defaultDispatcher = testDispatcher
+            )
 
             advanceUntilIdle()
             assertEquals(1, scanCalls)

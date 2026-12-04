@@ -79,9 +79,9 @@ class TransferDisplayPresentationTest {
         val appItem = grouped[0]
         assertTrue(appItem.isApp)
         assertEquals("WhatsApp", appItem.displayTitle)
-        assertEquals(1100L, appItem.fileSizeBytes)
+        assertEquals(1000L, appItem.fileSizeBytes)
         assertEquals(800L, appItem.bytesTransferred)
-        assertEquals(72, appItem.progressPercent)
+        assertEquals(80, appItem.progressPercent)
         assertEquals(TransferState.TRANSFERRING, appItem.state)
 
         val photoItem = grouped[1]

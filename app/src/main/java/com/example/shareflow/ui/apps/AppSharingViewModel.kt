@@ -2,6 +2,7 @@ package com.example.shareflow.ui.apps
 
 import android.content.Intent
 import android.graphics.drawable.Drawable
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shareflow.core.common.AppResult
@@ -20,10 +21,13 @@ import com.example.shareflow.domain.repository.ConnectionRepository
 import com.example.shareflow.network.LocalSessionController
 import com.example.shareflow.network.transfer.TransferManager
 import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,6 +37,7 @@ enum class AppSharingTab {
     RECEIVED
 }
 
+@Immutable
 data class AppSharingUiState(
     val activeTab: AppSharingTab = AppSharingTab.INSTALLED,
     val isLoadingInstalled: Boolean = true,
@@ -54,7 +59,8 @@ class AppSharingViewModel(
     private val appSharingRepository: AppSharingRepository,
     private val localSessionController: LocalSessionController,
     private val connectionRepository: ConnectionRepository? = null,
-    private val transferManager: TransferManager? = null
+    private val transferManager: TransferManager? = null,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private data class LocalScreenState(
@@ -103,7 +109,7 @@ class AppSharingViewModel(
             errorMessage = local.errorMessage,
             feedbackMessage = local.feedbackMessage
         )
-    }.stateIn(
+    }.flowOn(defaultDispatcher).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = AppSharingUiState()

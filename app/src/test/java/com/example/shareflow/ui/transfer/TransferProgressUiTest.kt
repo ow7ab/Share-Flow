@@ -307,14 +307,14 @@ class TransferProgressUiTest {
 
         // Install App button appears for the grouped WhatsApp app (not split_config.arm64_v8a.apk)
         composeRule.onNodeWithTag("transfer_progress_list")
-            .performScrollToNode(hasTestTag("transfer_item_install_bundle_WhatsApp_v2.24_split_apk"))
-        composeRule.onNodeWithTag("transfer_item_install_bundle_WhatsApp_v2.24_split_apk")
+            .performScrollToNode(hasTestTag("transfer_item_install_bundle_legacy_folder_whatsapp_v2.24_split_apk"))
+        composeRule.onNodeWithTag("transfer_item_install_bundle_legacy_folder_whatsapp_v2.24_split_apk")
             .assertIsDisplayed()
             .performClick()
-        assertEquals("bundle_WhatsApp_v2.24_split_apk", installedKey)
+        assertEquals("bundle_legacy_folder_whatsapp_v2.24_split_apk", installedKey)
 
         // Quick Open button appears right next to Install (disabled before installation)
-        composeRule.onNodeWithTag("transfer_item_quick_open_bundle_WhatsApp_v2.24_split_apk")
+        composeRule.onNodeWithTag("transfer_item_quick_open_bundle_legacy_folder_whatsapp_v2.24_split_apk")
             .assertIsDisplayed()
             .assertIsNotEnabled()
 

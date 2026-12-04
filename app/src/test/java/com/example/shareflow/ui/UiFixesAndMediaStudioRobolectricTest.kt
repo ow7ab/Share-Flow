@@ -567,9 +567,9 @@ class UiFixesAndMediaStudioRobolectricTest {
             val context: Context = ApplicationProvider.getApplicationContext()
             val session = LocalSessionController(context, DefaultDispatcherProvider())
 
-            val imagesVm = FileManagerViewModel(fakeRepo, fakeStorage, session, initialCategory = FileCategory.IMAGES)
-            val videosVm = FileManagerViewModel(fakeRepo, fakeStorage, session, initialCategory = FileCategory.VIDEOS)
-            val docsVm = FileManagerViewModel(fakeRepo, fakeStorage, session, initialCategory = FileCategory.DOCUMENTS)
+            val imagesVm = FileManagerViewModel(fakeRepo, fakeStorage, session, initialCategory = FileCategory.IMAGES, defaultDispatcher = testDispatcher)
+            val videosVm = FileManagerViewModel(fakeRepo, fakeStorage, session, initialCategory = FileCategory.VIDEOS, defaultDispatcher = testDispatcher)
+            val docsVm = FileManagerViewModel(fakeRepo, fakeStorage, session, initialCategory = FileCategory.DOCUMENTS, defaultDispatcher = testDispatcher)
             advanceUntilIdle()
 
             assertEquals(FileViewLayout.GRID, imagesVm.uiState.value.viewLayout)

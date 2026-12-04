@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +50,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -61,7 +63,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -201,20 +202,24 @@ fun TransferFlowLottieStage(
     bytesPerSecond: Long,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val layoutDirection = LocalLayoutDirection.current
     val isRtl = layoutDirection == LayoutDirection.Rtl
     val semantic = ShareFlowDesign.semanticColors
     val locale = ShareFlowDesign.locale
     val colorScheme = MaterialTheme.colorScheme
+    val reducedMotion = ShareFlowDesign.reducedMotion
 
     val safeProgress = progressFraction.coerceIn(0f, 1f)
     val animatedProgress by animateFloatAsState(
         targetValue = safeProgress,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = if (reducedMotion) {
+            tween(durationMillis = 0)
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        },
         label = "stream_stage_progress_$sessionId"
     )
 
@@ -226,15 +231,16 @@ fun TransferFlowLottieStage(
     }
     val smoothSpeed by animateFloatAsState(
         targetValue = targetSpeed,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
+        animationSpec = if (reducedMotion) {
+            tween(durationMillis = 0)
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        },
         label = "stream_playback_speed_$sessionId"
     )
-    val reducedMotion = remember(context) {
-        TransferAnimationPhysics.isReducedMotionEnabled(context)
-    }
     val shouldPlayStream = TransferAnimationPhysics.shouldPlayStream(state) && !reducedMotion
     val streamMirrorScaleX = TransferAnimationPhysics.streamScaleX(direction, isRtl)
 
@@ -366,14 +372,11 @@ fun CompactTransferLottieStrip(
     isActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val colorScheme = MaterialTheme.colorScheme
     val isSent = direction == TransferDirection.SENT
     val state = if (isActive) TransferState.TRANSFERRING else TransferState.PAUSED
-    val reducedMotion = remember(context) {
-        TransferAnimationPhysics.isReducedMotionEnabled(context)
-    }
+    val reducedMotion = ShareFlowDesign.reducedMotion
     val playbackSpeed = remember(state, bytesPerSecond) {
         TransferAnimationPhysics.computePlaybackSpeed(state, bytesPerSecond)
             .coerceAtLeast(TransferAnimationPhysics.MIN_STREAM_SPEED)
@@ -410,11 +413,8 @@ fun CompletedLottieInlineIcon(
     sessionId: String,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val semantic = ShareFlowDesign.semanticColors
-    val reducedMotion = remember(context) {
-        TransferAnimationPhysics.isReducedMotionEnabled(context)
-    }
+    val reducedMotion = ShareFlowDesign.reducedMotion
 
     Box(
         modifier = modifier
@@ -448,7 +448,8 @@ private fun DataStreamLottieBridge(
 ) {
     val trackBgColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     val isDarkRail = ShareFlowDesign.glass.isDark
-    val currentSpeed by rememberUpdatedState(playbackSpeed)
+    val currentSpeedState = rememberUpdatedState(playbackSpeed)
+    val currentProgressState = rememberUpdatedState(progressFraction)
     val streamPhase = remember { mutableFloatStateOf(0.35f) }
 
     LaunchedEffect(isPlaying) {
@@ -459,7 +460,7 @@ private fun DataStreamLottieBridge(
                 val dtSeconds = ((frameNanos - lastFrameNanos).coerceIn(0L, 100_000_000L)) / 1_000_000_000f
                 lastFrameNanos = frameNanos
                 // Advance phase smoothly at ~0.72 cycles/sec scaled by live transfer speed
-                streamPhase.floatValue = (streamPhase.floatValue + dtSeconds * currentSpeed * 0.72f) % 1f
+                streamPhase.floatValue = (streamPhase.floatValue + dtSeconds * currentSpeedState.value * 0.72f) % 1f
             }
         }
     }
@@ -472,118 +473,134 @@ private fun DataStreamLottieBridge(
     }
     val packetOffsets = remember { floatArrayOf(0f, 0.25f, 0.50f, 0.75f) }
 
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val activePhase = if (isPausedOrStopped) 0.35f else streamPhase.floatValue
-        val streamAlpha = if (isPausedOrStopped) 0.45f else 1f
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val hPad = 6.dp.toPx()
+                val trackStart = hPad
+                val trackEnd = (size.width - hPad).coerceAtLeast(trackStart + 1f)
+                val trackWidth = trackEnd - trackStart
+                val centerY = size.height / 2f
 
-        val hPad = 6.dp.toPx()
-        val trackStart = hPad
-        val trackEnd = (size.width - hPad).coerceAtLeast(trackStart + 1f)
-        val trackWidth = trackEnd - trackStart
-        val centerY = size.height / 2f
-
-        val railHeight = 5.dp.toPx()
-        val railTop = centerY - railHeight / 2f
-        val railCorner = CornerRadius(railHeight / 2f, railHeight / 2f)
-
-        scale(scaleX = mirrorScaleX, scaleY = 1f, pivot = Offset(size.width / 2f, centerY)) {
-            // 1. Base conduit rail
-            drawRoundRect(
-                color = trackBgColor,
-                topLeft = Offset(trackStart, railTop),
-                size = Size(trackWidth, railHeight),
-                cornerRadius = railCorner
-            )
-
-            // 2. Real-time progress fill anchored from sender toward receiver
-            val clampedProgress = progressFraction.coerceIn(0f, 1f)
-            if (clampedProgress > 0f) {
-                val fillWidth = (trackWidth * clampedProgress).coerceAtLeast(railHeight)
-                if (isDarkRail) {
-                    drawRoundRect(
-                        color = primaryColor,
-                        topLeft = Offset(trackStart, railTop),
-                        size = Size(fillWidth, railHeight),
-                        cornerRadius = railCorner
-                    )
+                val railHeight = 5.dp.toPx()
+                val railTop = centerY - railHeight / 2f
+                val railCorner = CornerRadius(railHeight / 2f, railHeight / 2f)
+                val maxRippleRadius = 9.dp.toPx()
+                val rippleMinRadius = 3.dp.toPx()
+                val rippleStroke = Stroke(width = 1.25.dp.toPx())
+                val nodeRadius = 3.2.dp.toPx()
+                val packetLength = 14.dp.toPx().coerceAtMost(trackWidth * 0.22f)
+                val packetHeight = 7.dp.toPx()
+                val packetGlowPad = 3.dp.toPx()
+                val packetCorner = CornerRadius(packetHeight / 2f, packetHeight / 2f)
+                val glowCorner = CornerRadius(
+                    (packetHeight + packetGlowPad) / 2f,
+                    (packetHeight + packetGlowPad) / 2f
+                )
+                val travelSpan = (trackWidth - packetLength).coerceAtLeast(1f)
+                val cachedFillBrush = if (isDarkRail) {
+                    null
                 } else {
-                    drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colors = gradientColors,
-                            startX = trackStart,
-                            endX = trackStart + trackWidth
-                        ),
-                        topLeft = Offset(trackStart, railTop),
-                        size = Size(fillWidth, railHeight),
-                        cornerRadius = railCorner
+                    Brush.horizontalGradient(
+                        colors = gradientColors,
+                        startX = trackStart,
+                        endX = trackStart + trackWidth
                     )
                 }
+
+                onDrawBehind {
+                    val activePhase = if (isPausedOrStopped) 0.35f else streamPhase.floatValue
+                    val streamAlpha = if (isPausedOrStopped) 0.45f else 1f
+
+                    scale(scaleX = mirrorScaleX, scaleY = 1f, pivot = Offset(size.width / 2f, centerY)) {
+                        // 1. Base conduit rail
+                        drawRoundRect(
+                            color = trackBgColor,
+                            topLeft = Offset(trackStart, railTop),
+                            size = Size(trackWidth, railHeight),
+                            cornerRadius = railCorner
+                        )
+
+                        // 2. Real-time progress fill anchored from sender toward receiver
+                        val clampedProgress = currentProgressState.value.coerceIn(0f, 1f)
+                        if (clampedProgress > 0f) {
+                            val fillWidth = (trackWidth * clampedProgress).coerceAtLeast(railHeight)
+                            if (cachedFillBrush == null) {
+                                drawRoundRect(
+                                    color = primaryColor,
+                                    topLeft = Offset(trackStart, railTop),
+                                    size = Size(fillWidth, railHeight),
+                                    cornerRadius = railCorner
+                                )
+                            } else {
+                                drawRoundRect(
+                                    brush = cachedFillBrush,
+                                    topLeft = Offset(trackStart, railTop),
+                                    size = Size(fillWidth, railHeight),
+                                    cornerRadius = railCorner
+                                )
+                            }
+                        }
+
+                        // 3. Expanding source & target conduit ripples
+                        if (!isPausedOrStopped) {
+                            val sourceRippleProgress = activePhase
+                            val targetRippleProgress = (activePhase + 0.5f) % 1f
+
+                            drawCircle(
+                                color = primaryColor.copy(alpha = (1f - sourceRippleProgress) * 0.42f * streamAlpha),
+                                radius = rippleMinRadius + maxRippleRadius * sourceRippleProgress,
+                                center = Offset(trackStart, centerY),
+                                style = rippleStroke
+                            )
+                            drawCircle(
+                                color = secondaryColor.copy(alpha = (1f - targetRippleProgress) * 0.36f * streamAlpha),
+                                radius = rippleMinRadius + maxRippleRadius * targetRippleProgress,
+                                center = Offset(trackEnd, centerY),
+                                style = rippleStroke
+                            )
+                        }
+
+                        // 4. Crisp conduit endpoint nodes
+                        drawCircle(
+                            color = primaryColor.copy(alpha = streamAlpha),
+                            radius = nodeRadius,
+                            center = Offset(trackStart, centerY)
+                        )
+                        drawCircle(
+                            color = secondaryColor.copy(alpha = streamAlpha),
+                            radius = nodeRadius,
+                            center = Offset(trackEnd, centerY)
+                        )
+
+                        // 5. Multi-packet directional capsule stream
+                        for (i in packetOffsets.indices) {
+                            val t = (activePhase + packetOffsets[i]) % 1f
+                            val envelope = sin(t * PI).toFloat().coerceIn(0f, 1f)
+                            val alpha = (0.18f + 0.82f * envelope) * streamAlpha
+                            val x = trackStart + t * travelSpan
+                            val packetColor = packetColors[i]
+
+                            // Soft outer packet glow
+                            drawRoundRect(
+                                color = packetColor.copy(alpha = alpha * 0.28f),
+                                topLeft = Offset(x - packetGlowPad * 0.5f, centerY - (packetHeight + packetGlowPad) / 2f),
+                                size = Size(packetLength + packetGlowPad, packetHeight + packetGlowPad),
+                                cornerRadius = glowCorner
+                            )
+                            // Crisp packet core
+                            drawRoundRect(
+                                color = packetColor.copy(alpha = alpha),
+                                topLeft = Offset(x, centerY - packetHeight / 2f),
+                                size = Size(packetLength, packetHeight),
+                                cornerRadius = packetCorner
+                            )
+                        }
+                    }
+                }
             }
-
-            // 3. Expanding source & target conduit ripples
-            if (!isPausedOrStopped) {
-                val maxRippleRadius = 9.dp.toPx()
-                val sourceRippleProgress = activePhase
-                val targetRippleProgress = (activePhase + 0.5f) % 1f
-
-                drawCircle(
-                    color = primaryColor.copy(alpha = (1f - sourceRippleProgress) * 0.42f * streamAlpha),
-                    radius = 3.dp.toPx() + maxRippleRadius * sourceRippleProgress,
-                    center = Offset(trackStart, centerY),
-                    style = Stroke(width = 1.25.dp.toPx())
-                )
-                drawCircle(
-                    color = secondaryColor.copy(alpha = (1f - targetRippleProgress) * 0.36f * streamAlpha),
-                    radius = 3.dp.toPx() + maxRippleRadius * targetRippleProgress,
-                    center = Offset(trackEnd, centerY),
-                    style = Stroke(width = 1.25.dp.toPx())
-                )
-            }
-
-            // 4. Crisp conduit endpoint nodes
-            val nodeRadius = 3.2.dp.toPx()
-            drawCircle(
-                color = primaryColor.copy(alpha = streamAlpha),
-                radius = nodeRadius,
-                center = Offset(trackStart, centerY)
-            )
-            drawCircle(
-                color = secondaryColor.copy(alpha = streamAlpha),
-                radius = nodeRadius,
-                center = Offset(trackEnd, centerY)
-            )
-
-            // 5. Multi-packet directional capsule stream
-            val packetLength = 14.dp.toPx().coerceAtMost(trackWidth * 0.22f)
-            val packetHeight = 7.dp.toPx()
-            val packetGlowPad = 3.dp.toPx()
-            val packetCorner = CornerRadius(packetHeight / 2f, packetHeight / 2f)
-            val glowCorner = CornerRadius((packetHeight + packetGlowPad) / 2f, (packetHeight + packetGlowPad) / 2f)
-
-            for (i in packetOffsets.indices) {
-                val t = (activePhase + packetOffsets[i]) % 1f
-                val envelope = sin(t * PI).toFloat().coerceIn(0f, 1f)
-                val alpha = (0.18f + 0.82f * envelope) * streamAlpha
-                val x = trackStart + t * (trackWidth - packetLength).coerceAtLeast(1f)
-                val packetColor = packetColors[i]
-
-                // Soft outer packet glow
-                drawRoundRect(
-                    color = packetColor.copy(alpha = alpha * 0.28f),
-                    topLeft = Offset(x - packetGlowPad * 0.5f, centerY - (packetHeight + packetGlowPad) / 2f),
-                    size = Size(packetLength + packetGlowPad, packetHeight + packetGlowPad),
-                    cornerRadius = glowCorner
-                )
-                // Crisp packet core
-                drawRoundRect(
-                    color = packetColor.copy(alpha = alpha),
-                    topLeft = Offset(x, centerY - packetHeight / 2f),
-                    size = Size(packetLength, packetHeight),
-                    cornerRadius = packetCorner
-                )
-            }
-        }
-    }
+    )
 }
 
 @Composable

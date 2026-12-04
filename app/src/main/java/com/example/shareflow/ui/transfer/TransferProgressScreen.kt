@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -176,12 +177,13 @@ fun TransferProgressScreen(
     }
 
     LaunchedEffect(uiState.recentCompletedSessions, receivedApks) {
-        val appDisplayItems = uiState.recentCompletedSessions
-            .filter { it.direction == TransferDirection.RECEIVED && it.state == TransferState.COMPLETED }
-            .flatMap { TransferDisplayPresentation.groupTransferItemsForDisplay(it.transferItems) }
-            .filter { it.isApp }
-
+        val completedSessions = uiState.recentCompletedSessions
         val resolved = withContext(Dispatchers.IO) {
+            val appDisplayItems = completedSessions
+                .filter { it.direction == TransferDirection.RECEIVED && it.state == TransferState.COMPLETED }
+                .flatMap { TransferDisplayPresentation.groupTransferItemsForDisplay(it.transferItems) }
+                .filter { it.isApp }
+
             buildMap {
                 appDisplayItems.forEach { displayItem ->
                     val explicitPkg = displayItem.packageName?.takeIf { it.isNotBlank() }
@@ -319,9 +321,18 @@ fun TransferProgressScreen(
         }
     }
 
-    val hasCompletedReceivedSession = uiState.recentCompletedSessions.any {
-        it.direction == TransferDirection.RECEIVED && it.state == TransferState.COMPLETED
+    val hasCompletedReceivedSession = remember(uiState.recentCompletedSessions) {
+        uiState.recentCompletedSessions.any {
+            it.direction == TransferDirection.RECEIVED && it.state == TransferState.COMPLETED
+        }
     }
+    val hasInstallableReceivedApks = remember(hasCompletedReceivedSession, receivedApks) {
+        hasCompletedReceivedSession && receivedApks.any { it.canLaunchSystemInstaller }
+    }
+    val latestReceivedApksState = rememberUpdatedState(receivedApks)
+    val latestInstallState = rememberUpdatedState(installState)
+    val latestReceivedApkByLowerFileName = rememberUpdatedState(receivedApkByLowerFileName)
+    val latestReceivedApkByLowerLabel = rememberUpdatedState(receivedApkByLowerLabel)
 
     val onToggleKeepScreenOn = remember(container, scope) {
         { enabled: Boolean ->
@@ -329,6 +340,112 @@ fun TransferProgressScreen(
                 container.settingsRepository.updateKeepScreenOnDuringTransfer(enabled)
             }
             Unit
+        }
+    }
+    val onViewFileCallback = remember {
+        { displayItem: TransferDisplayItem ->
+            TransferDisplayPresentation.toLocalFileEntry(displayItem)?.let { entry ->
+                previewFile = entry
+            }
+            Unit
+        }
+    }
+    val resolvePackageCallback: (TransferDisplayItem) -> String? = remember(resolvedPackagesByKey) {
+        { displayItem: TransferDisplayItem ->
+            displayItem.packageName?.takeIf { it.isNotBlank() }
+                ?: resolvedPackagesByKey[displayItem.key]
+                ?: latestReceivedApkByLowerFileName.value[displayItem.rawFileName.lowercase()]?.packageName
+                ?: latestReceivedApkByLowerLabel.value[displayItem.displayTitle.lowercase()]?.packageName
+                ?: displayItem.bundleFolderName?.takeIf { it.isNotBlank() }?.let { bundle ->
+                    latestReceivedApksState.value.firstOrNull { it.filePath.contains(bundle) }?.packageName
+                }
+        }
+    }
+    val canQuickOpenCallback = remember(launchablePackagesMap, resolvePackageCallback) {
+        { displayItem: TransferDisplayItem ->
+            val pkg = resolvePackageCallback(displayItem)
+            if (pkg == null) {
+                false
+            } else {
+                val currentInstall = latestInstallState.value
+                (currentInstall is AppInstallSessionState.Succeeded && currentInstall.packageName == pkg) ||
+                    launchablePackagesMap[pkg] == true
+            }
+        }
+    }
+    val quickOpenCallback = remember(container, hostActivity, context, resolvePackageCallback) {
+        { displayItem: TransferDisplayItem ->
+            val pkg = resolvePackageCallback(displayItem)
+            val launchIntent = pkg?.let { container.applicationInstallationManager.resolveLaunchIntent(it) }
+            if (launchIntent != null) {
+                val launcher = hostActivity?.takeIf { !it.isFinishing && !it.isDestroyed } ?: context
+                val safeIntent = if (launcher === hostActivity) {
+                    launchIntent
+                } else {
+                    Intent(launchIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { launcher.startActivity(safeIntent) }
+            }
+            Unit
+        }
+    }
+    val installAppCallback = remember(container, scope, resolvedPackagesByKey) {
+        { displayItem: TransferDisplayItem ->
+            val apks = latestReceivedApksState.value
+            val targetFile = displayItem.iconApkPathOrUri?.let(AppIconBitmapCache::resolveLocalApkFile)
+            val matched = apks.firstOrNull { apk ->
+                (targetFile != null && apk.filePath == targetFile.absolutePath) ||
+                    (!displayItem.bundleFolderName.isNullOrBlank() && apk.filePath.contains(displayItem.bundleFolderName)) ||
+                    apk.fileName.equals(displayItem.rawFileName, ignoreCase = true) ||
+                    apk.appLabel.equals(displayItem.displayTitle, ignoreCase = true)
+            }
+            val apkToInstall = matched ?: targetFile?.let { file ->
+                val parent = file.parentFile
+                val splitApks = if (!displayItem.bundleFolderName.isNullOrBlank() && parent != null && parent.isDirectory) {
+                    parent.listFiles()?.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
+                        ?.map { it.absolutePath }
+                        .orEmpty()
+                } else {
+                    emptyList()
+                }
+                ReceivedApkInfo(
+                    id = displayItem.key,
+                    fileName = file.name,
+                    filePath = file.absolutePath,
+                    fileSizeBytes = displayItem.fileSizeBytes,
+                    packageName = resolvedPackagesByKey[displayItem.key],
+                    appLabel = displayItem.displayTitle,
+                    versionName = null,
+                    versionCode = null,
+                    receivedAtEpochMillis = System.currentTimeMillis(),
+                    peerDeviceName = null,
+                    expectedSha256 = null,
+                    actualSha256 = null,
+                    integrityStatus = ReceivedApkIntegrityStatus.VERIFIED_INSTALLABLE,
+                    statusDetail = "",
+                    isSplitBundle = splitApks.size > 1,
+                    splitBundleApkPaths = splitApks
+                )
+            }
+            if (apkToInstall != null) {
+                scope.launch {
+                    container.applicationInstallationManager.startInstallation(apkToInstall)
+                }
+            }
+            Unit
+        }
+    }
+    val receivedApksSection: (@Composable () -> Unit)? = remember(container, hasInstallableReceivedApks) {
+        if (!hasInstallableReceivedApks) {
+            null
+        } else {
+            {
+                ReceivedAppsInstallerCard(
+                    receivedApks = latestReceivedApksState.value,
+                    installationManager = container.applicationInstallationManager,
+                    permissionManager = container.permissionManager
+                )
+            }
         }
     }
 
@@ -344,25 +461,11 @@ fun TransferProgressScreen(
         onRetrySession = viewModel::retrySession,
         onCancelSession = viewModel::cancelSession,
         onConsumeFeedback = viewModel::consumeFeedback,
-        onViewFile = { displayItem ->
-            TransferDisplayPresentation.toLocalFileEntry(displayItem)?.let { entry ->
-                previewFile = entry
-            }
-        },
-        onInstallApp = ::installTransferredApp,
-        onQuickOpenApp = ::quickOpenTransferredApp,
-        canQuickOpenApp = ::canQuickOpenDisplayItem,
-        receivedApksSection = if (hasCompletedReceivedSession && receivedApks.any { it.canLaunchSystemInstaller }) {
-            {
-                ReceivedAppsInstallerCard(
-                    receivedApks = receivedApks,
-                    installationManager = container.applicationInstallationManager,
-                    permissionManager = container.permissionManager
-                )
-            }
-        } else {
-            null
-        },
+        onViewFile = onViewFileCallback,
+        onInstallApp = installAppCallback,
+        onQuickOpenApp = quickOpenCallback,
+        canQuickOpenApp = canQuickOpenCallback,
+        receivedApksSection = receivedApksSection,
         modifier = modifier
     )
 

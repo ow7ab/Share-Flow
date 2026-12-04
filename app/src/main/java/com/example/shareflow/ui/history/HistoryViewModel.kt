@@ -1,5 +1,6 @@
 package com.example.shareflow.ui.history
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shareflow.core.common.AppResult
@@ -8,12 +9,15 @@ import com.example.shareflow.domain.model.TransferDirection
 import com.example.shareflow.domain.model.TransferRecord
 import com.example.shareflow.domain.model.TransferStatus
 import com.example.shareflow.domain.repository.TransferHistoryRepository
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -25,6 +29,7 @@ enum class HistoryFilter {
     CANCELLED
 }
 
+@Immutable
 data class TransferHistoryUiState(
     val isLoading: Boolean = true,
     val allRecords: List<TransferRecord> = emptyList(),
@@ -44,6 +49,7 @@ data class TransferHistoryUiState(
 class HistoryViewModel(
     private val repository: TransferHistoryRepository,
     private val pageSize: Int = DEFAULT_PAGE_SIZE,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val localDeviceNameProvider: () -> String = { "This Device" }
 ) : ViewModel() {
 
@@ -111,7 +117,7 @@ class HistoryViewModel(
             localDeviceName = localDeviceNameProvider(),
             errorMessage = error
         )
-    }.stateIn(
+    }.flowOn(defaultDispatcher).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = TransferHistoryUiState(isLoading = true)

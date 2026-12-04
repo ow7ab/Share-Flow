@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,13 +64,15 @@ fun UpdateAvailableBanner(
     val spacing = ShareFlowDesign.spacing
     val glass = ShareFlowDesign.glass
     val reducedMotion = ShareFlowDesign.reducedMotion
-    val accentGradient = Brush.linearGradient(
-        colors = listOf(
-            ShareFlowMarpleColors.Ruby,
-            ShareFlowMarpleColors.Coral,
-            ShareFlowMarpleColors.Peach
+    val accentGradient = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                ShareFlowMarpleColors.Ruby,
+                ShareFlowMarpleColors.Coral,
+                ShareFlowMarpleColors.Peach
+            )
         )
-    )
+    }
 
     AnimatedVisibility(
         visible = update != null,
@@ -111,7 +114,7 @@ fun UpdateAvailableBanner(
                     containerColor = glass.overlayBackground,
                     selected = true,
                     shadowElevation = ShareFlowDesign.elevation.modal,
-                    enableBackdropBlur = true
+                    enableBackdropBlur = false
                 ) {
                     Row(
                         modifier = Modifier

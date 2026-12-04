@@ -1,5 +1,6 @@
 package com.example.shareflow.ui.transfer
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shareflow.core.common.AppResult
@@ -8,14 +9,18 @@ import com.example.shareflow.domain.model.IncomingTransferOffer
 import com.example.shareflow.domain.model.TransferSession
 import com.example.shareflow.domain.repository.ConnectionRepository
 import com.example.shareflow.network.transfer.TransferManager
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class TransferProgressUiState(
     val activeSessions: List<TransferSession> = emptyList(),
     val recentCompletedSessions: List<TransferSession> = emptyList(),
@@ -26,7 +31,8 @@ data class TransferProgressUiState(
 
 class TransferViewModel(
     private val transferManager: TransferManager,
-    private val connectionRepository: ConnectionRepository
+    private val connectionRepository: ConnectionRepository,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private val feedbackState = MutableStateFlow<String?>(null)
@@ -46,7 +52,7 @@ class TransferViewModel(
             pendingIncomingOffer = offer,
             feedbackMessage = feedback
         )
-    }.distinctUntilChanged().stateIn(
+    }.flowOn(defaultDispatcher).distinctUntilChanged().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = TransferProgressUiState()

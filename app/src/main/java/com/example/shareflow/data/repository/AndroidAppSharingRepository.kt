@@ -36,6 +36,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -504,7 +505,7 @@ class AndroidAppSharingRepository(
 
                 results.sortedByDescending { it.receivedAtEpochMillis }
             }
-        }
+        }.distinctUntilChanged()
 
     override suspend fun verifyReceivedApk(
         apkFile: File,

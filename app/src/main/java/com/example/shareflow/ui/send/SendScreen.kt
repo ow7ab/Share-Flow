@@ -81,6 +81,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val SEND_CONTENT_TABS = listOf(
+    Triple(SendContentTab.PHOTOS, R.string.send_tab_photos, Icons.Filled.Image),
+    Triple(SendContentTab.VIDEOS, R.string.send_tab_videos, Icons.Filled.VideoLibrary),
+    Triple(SendContentTab.APPS, R.string.send_tab_apps, Icons.Filled.Apps),
+    Triple(SendContentTab.FILES, R.string.send_tab_files, Icons.Filled.Folder)
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SendScreen(
@@ -296,7 +303,7 @@ fun SendScreen(
                             modifier = Modifier.testTag("send_selected_chips_strip")
                         ) {
                             items(
-                                items = uiState.installedApps.filter { it.packageName in uiState.selectedAppPackages },
+                                items = uiState.selectedApps,
                                 key = { "chip_app_${it.packageName}" }
                             ) { app ->
                                 SelectedPreviewPill(
@@ -305,7 +312,7 @@ fun SendScreen(
                                 )
                             }
                             items(
-                                items = uiState.allSelectedFiles.take(12),
+                                items = uiState.recentSelectedFilesPreview,
                                 key = { "chip_file_${it.uriString}" }
                             ) { file ->
                                 SelectedPreviewPill(
@@ -362,13 +369,7 @@ fun SendScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Unified 4-Category SHAREit Selector Tabs: Photos | Videos | Apps | Files
-            val tabs = listOf(
-                Triple(SendContentTab.PHOTOS, R.string.send_tab_photos, Icons.Filled.Image),
-                Triple(SendContentTab.VIDEOS, R.string.send_tab_videos, Icons.Filled.VideoLibrary),
-                Triple(SendContentTab.APPS, R.string.send_tab_apps, Icons.Filled.Apps),
-                Triple(SendContentTab.FILES, R.string.send_tab_files, Icons.Filled.Folder)
-            )
-            val selectedTabIndex = tabs.indexOfFirst { it.first == uiState.activeTab }.coerceAtLeast(0)
+            val selectedTabIndex = SEND_CONTENT_TABS.indexOfFirst { it.first == uiState.activeTab }.coerceAtLeast(0)
             PrimaryTabRow(
                 selectedTabIndex = selectedTabIndex,
                 containerColor = MaterialTheme.colorScheme.background,
@@ -383,7 +384,7 @@ fun SendScreen(
                     .widthIn(max = spacing.maxContentWidth)
                     .testTag("send_category_selector")
             ) {
-                tabs.forEach { (tab, labelRes, icon) ->
+                SEND_CONTENT_TABS.forEach { (tab, labelRes, icon) ->
                     Tab(
                         selected = uiState.activeTab == tab,
                         onClick = { viewModel.selectTab(tab) },
