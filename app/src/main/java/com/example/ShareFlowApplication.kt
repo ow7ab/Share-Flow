@@ -11,18 +11,24 @@ import com.example.shareflow.data.local.preferences.StartupAppearanceCache
 import com.example.shareflow.data.update.fcm.ShareFlowUpdateNotificationManager
 import com.example.shareflow.network.transfer.TransferNotificationBuilder
 import com.example.shareflow.ui.common.AppIconBitmapCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * ShareFlow Android Application entry point initializing the modular dependency container
  * and adaptive global Coil [ImageLoader] (tier-scaled RAM/disk thumbnail caches + video thumbnails).
  *
  * Keeps `onCreate()` strictly lightweight so cold start never initializes OkHttp, DataStore,
- * Room, or Firebase Messaging synchronously on the Main Thread before Frame 1.
+ * Room, Firebase Messaging, or NotificationChannel Binder IPC synchronously on the Main Thread
+ * before Frame 1.
  */
 class ShareFlowApplication : Application(), ImageLoaderFactory {
 
     lateinit var container: AppContainer
         private set
+
+    private lateinit var appScope: CoroutineScope
 
     @Volatile
     private var initializedImageLoader: ImageLoader? = null
@@ -31,9 +37,12 @@ class ShareFlowApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         StartupAppearanceCache(this).syncSavedNightModeOnLaunch()
         container = DefaultAppContainer(this)
+        appScope = CoroutineScope(SupervisorJob() + container.dispatchers.io)
         registerActivityLifecycleCallbacks(container.appForegroundTracker)
-        ShareFlowUpdateNotificationManager.ensureNotificationChannel(this)
-        TransferNotificationBuilder.ensureNotificationChannels(this)
+        appScope.launch {
+            runCatching { ShareFlowUpdateNotificationManager.ensureNotificationChannel(this@ShareFlowApplication) }
+            runCatching { TransferNotificationBuilder.ensureNotificationChannels(this@ShareFlowApplication) }
+        }
     }
 
     @androidx.annotation.VisibleForTesting

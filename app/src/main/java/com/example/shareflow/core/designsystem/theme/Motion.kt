@@ -16,10 +16,17 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Share Flow 2.0 Motion System — purposeful, restrained, spring-driven micro-interactions
@@ -126,21 +133,40 @@ data class SFMotionTokens(
 val LocalSFMotion = staticCompositionLocalOf { SFMotionTokens() }
 val LocalSFReducedMotion = staticCompositionLocalOf { false }
 
+@Volatile
+private var cachedReducedMotionSetting: Boolean? = null
+
 /**
- * Reads Android's system accessibility animator scale cleanly so Share Flow 2.0 respects
- * "Remove animations" / reduced motion preferences without crashing in unit/Robolectric tests.
+ * Reads Android's system accessibility animator scale asynchronously off the Main Thread
+ * so Frame 1 incurs zero synchronous `Settings.Global` ContentResolver IPC while still
+ * honoring "Remove animations" / reduced motion accessibility settings.
  */
 @Composable
 fun rememberReducedMotionEnabled(): Boolean {
     val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            val scale = Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            )
-            scale == 0f
-        }.getOrDefault(false)
+    val view = LocalView.current
+    val appContext = remember(context) { context.applicationContext ?: context }
+    var reducedMotion by remember(appContext) {
+        mutableStateOf(cachedReducedMotionSetting ?: false)
     }
+
+    if (!view.isInEditMode) {
+        LaunchedEffect(appContext) {
+            val resolved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val scale = Settings.Global.getFloat(
+                        appContext.contentResolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f
+                    )
+                    scale == 0f
+                }.getOrDefault(false)
+            }
+            cachedReducedMotionSetting = resolved
+            if (reducedMotion != resolved) {
+                reducedMotion = resolved
+            }
+        }
+    }
+    return reducedMotion
 }

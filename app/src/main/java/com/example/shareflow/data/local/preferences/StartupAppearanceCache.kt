@@ -134,13 +134,16 @@ class StartupAppearanceCache(context: Context) {
     private fun syncSystemApplicationNightMode(themeMode: ThemeMode) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         runCatching {
-            val uiModeManager = appContext.getSystemService(UiModeManager::class.java) ?: return
             val targetNightMode = when (themeMode) {
                 ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
                 ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
                 ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
             }
+            val lastSyncedNightMode = prefs.getInt(KEY_SYNCED_OS_NIGHT_MODE, Int.MIN_VALUE)
+            if (lastSyncedNightMode == targetNightMode) return
+            val uiModeManager = appContext.getSystemService(UiModeManager::class.java) ?: return
             uiModeManager.setApplicationNightMode(targetNightMode)
+            prefs.edit().putInt(KEY_SYNCED_OS_NIGHT_MODE, targetNightMode).apply()
         }
     }
 
@@ -152,5 +155,6 @@ class StartupAppearanceCache(context: Context) {
         private const val KEY_ACCENT_COLOR = "accent_color"
         private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_ONBOARDING_COMPLETED = "has_completed_onboarding"
+        private const val KEY_SYNCED_OS_NIGHT_MODE = "synced_os_night_mode"
     }
 }

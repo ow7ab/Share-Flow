@@ -132,6 +132,7 @@ fun ShareFlowApp(
 
     // Defer heavy networking/transfer DI graph initialization off the Main Thread until after Frame 1
     var backgroundServicesReady by remember(container) { mutableStateOf(false) }
+    var updateCoordinatorReady by remember(container) { mutableStateOf(false) }
     var activeTransferCount by remember(container) { mutableIntStateOf(0) }
     var onboardingDismissed by remember(container) {
         mutableStateOf(resolvedInitialSettings.hasCompletedOnboarding)
@@ -165,6 +166,21 @@ fun ShareFlowApp(
             if (error is CancellationException) throw error
         }
         backgroundServicesReady = true
+    }
+
+    LaunchedEffect(container) {
+        // Warm OkHttpClient, PackageManager version info, and UpdatePreferencesStore strictly on IO
+        // AFTER launch UI and local P2P setup settle so Main Thread never builds OkHttpClient at t=180ms.
+        androidx.compose.runtime.withFrameNanos { }
+        delay(UPDATE_AND_FCM_STARTUP_STAGGER_MS)
+        runCatching {
+            withContext(container.dispatchers.io) {
+                container.updateManager
+            }
+        }.onFailure { error ->
+            if (error is CancellationException) throw error
+        }
+        updateCoordinatorReady = true
     }
 
     var hasEnteredBackground by remember(container) { mutableStateOf(false) }
@@ -268,6 +284,7 @@ fun ShareFlowApp(
                     ShareFlowActiveSessionBridge(
                         currentRoute = currentRoute,
                         keepScreenOnDuringTransfer = settings.keepScreenOnDuringTransfer,
+                        updateCoordinatorReady = updateCoordinatorReady,
                         expandedUpdateVersionCode = expandedUpdateVersionCode,
                         onExpandedUpdateVersionCodeChange = { expandedUpdateVersionCode = it },
                         onOptionalBannerUpdateChanged = { bannerUpdate = it },
@@ -484,6 +501,7 @@ fun ShareFlowApp(
 private fun ShareFlowActiveSessionBridge(
     currentRoute: String,
     keepScreenOnDuringTransfer: Boolean,
+    updateCoordinatorReady: Boolean,
     expandedUpdateVersionCode: Int?,
     onExpandedUpdateVersionCodeChange: (Int?) -> Unit,
     onOptionalBannerUpdateChanged: (com.example.shareflow.data.update.UpdateDetails?) -> Unit,
@@ -500,12 +518,14 @@ private fun ShareFlowActiveSessionBridge(
         onActiveTransferCountChanged = onActiveTransferCountChanged
     )
     IncomingApprovalAndOfferBridge()
-    UpdateCoordinatorBridge(
-        expandedUpdateVersionCode = expandedUpdateVersionCode,
-        onExpandedUpdateVersionCodeChange = onExpandedUpdateVersionCodeChange,
-        onOptionalBannerUpdateChanged = onOptionalBannerUpdateChanged,
-        onOpenUpdatesScreen = onOpenUpdatesScreen
-    )
+    if (updateCoordinatorReady) {
+        UpdateCoordinatorBridge(
+            expandedUpdateVersionCode = expandedUpdateVersionCode,
+            onExpandedUpdateVersionCodeChange = onExpandedUpdateVersionCodeChange,
+            onOptionalBannerUpdateChanged = onOptionalBannerUpdateChanged,
+            onOpenUpdatesScreen = onOpenUpdatesScreen
+        )
+    }
 }
 
 @Composable
@@ -700,9 +720,9 @@ private fun UpdateCoordinatorBridge(
         container.updateManager.consumeForegroundPushTrigger()
     }
 
-    // Stagger login-free FCM topic verification + GitHub/manifest update check well after launch UI settles
+    // Staggered post-launch FCM topic verification + GitHub/manifest update check
+    // (already waited UPDATE_AND_FCM_STARTUP_STAGGER_MS and warmed updateManager on Dispatchers.IO)
     LaunchedEffect(container) {
-        delay(UPDATE_AND_FCM_STARTUP_STAGGER_MS)
         withContext(container.dispatchers.io) {
             runCatching { container.fcmUpdateTopicCoordinator.ensureSubscribed() }
                 .onFailure { if (it is CancellationException) throw it }
