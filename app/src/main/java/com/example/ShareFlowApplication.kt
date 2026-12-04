@@ -36,6 +36,9 @@ class ShareFlowApplication : Application(), ImageLoaderFactory {
         TransferNotificationBuilder.ensureNotificationChannels(this)
     }
 
+    @androidx.annotation.VisibleForTesting
+    internal fun hasInitializedImageLoaderForTest(): Boolean = initializedImageLoader != null
+
     override fun newImageLoader(): ImageLoader =
         ShareFlowCoilImageLoaderFactory.create(
             context = this,

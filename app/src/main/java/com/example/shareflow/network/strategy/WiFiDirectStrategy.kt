@@ -12,7 +12,9 @@ import android.net.wifi.p2p.WifiP2pManager
 import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceInfo
 import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceRequest
 import android.os.Build
-import android.os.Looper
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
 import androidx.core.content.ContextCompat
 import com.example.shareflow.core.common.AppError
 import com.example.shareflow.core.common.AppResult
@@ -52,6 +54,9 @@ class WiFiDirectStrategy(
     }
 
     private var channel: WifiP2pManager.Channel? = null
+    private var p2pThread: HandlerThread? = null
+    private var p2pHandler: Handler? = null
+    private val initLock = Any()
     private var receiverRegistered = false
     private var localServiceInfo: WifiP2pDnsSdServiceInfo? = null
     private var activeServiceRequest: WifiP2pDnsSdServiceRequest? = null
@@ -379,23 +384,37 @@ class WiFiDirectStrategy(
         if (mgr != null && ch != null) {
             runCatching { awaitAction { listener -> mgr.removeGroup(ch, listener) } }
         }
-        if (receiverRegistered) {
-            runCatching { appContext.unregisterReceiver(p2pReceiver) }
-            receiverRegistered = false
+        synchronized(initLock) {
+            if (receiverRegistered) {
+                runCatching { appContext.unregisterReceiver(p2pReceiver) }
+                receiverRegistered = false
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                runCatching { channel?.close() }
+            }
+            channel = null
+            p2pHandler = null
+            runCatching { p2pThread?.quitSafely() }
+            p2pThread = null
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            runCatching { channel?.close() }
-        }
-        channel = null
         peersByDeviceId.clear()
         txtRecordsByMac.clear()
         _discoveredPeers.value = emptyList()
         return AppResult.Success(Unit)
     }
 
-    private fun ensureInitialized(mgr: WifiP2pManager): WifiP2pManager.Channel? {
+    @Suppress("DEPRECATION")
+    private fun ensureInitialized(mgr: WifiP2pManager): WifiP2pManager.Channel? = synchronized(initLock) {
+        val thread = p2pThread?.takeIf { it.isAlive } ?: HandlerThread(
+            "ShareFlowWifiP2p",
+            Process.THREAD_PRIORITY_BACKGROUND
+        ).apply {
+            start()
+            p2pThread = this
+        }
+        val handler = p2pHandler ?: Handler(thread.looper).also { p2pHandler = it }
         if (channel == null) {
-            channel = mgr.initialize(appContext, Looper.getMainLooper(), null)
+            channel = mgr.initialize(appContext, handler.looper, null)
         }
         if (!receiverRegistered) {
             val filter = IntentFilter().apply {
@@ -404,15 +423,20 @@ class WiFiDirectStrategy(
                 addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
                 addAction(WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION)
             }
-            ContextCompat.registerReceiver(
-                appContext,
-                p2pReceiver,
-                filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(
+                    p2pReceiver,
+                    filter,
+                    null,
+                    handler,
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+            } else {
+                appContext.registerReceiver(p2pReceiver, filter, null, handler)
+            }
             receiverRegistered = true
         }
-        return channel
+        channel
     }
 
     private fun parseShareFlowPeer(

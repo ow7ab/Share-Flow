@@ -262,60 +262,95 @@ fun ShareFlowTheme(
     if (!view.isInEditMode) {
         androidx.compose.runtime.LaunchedEffect(isDarkTheme, hostActivity, view) {
             val window = hostActivity?.window ?: return@LaunchedEffect
-            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            val targetBgColor = if (isDarkTheme) {
+                ShareFlowMarpleColors.DarkBackground.toArgb()
+            } else {
+                ShareFlowMarpleColors.LightBackground.toArgb()
+            }
+            val currentDecorBg = (window.decorView.background as? android.graphics.drawable.ColorDrawable)?.color
             @Suppress("DEPRECATION")
-            window.statusBarColor = android.graphics.Color.TRANSPARENT
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            val barsAlreadyTransparent = window.statusBarColor == android.graphics.Color.TRANSPARENT &&
+                window.navigationBarColor == android.graphics.Color.TRANSPARENT
+
+            if (!barsAlreadyTransparent) {
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+                @Suppress("DEPRECATION")
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            }
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                window.attributes = window.attributes.apply {
-                    layoutInDisplayCutoutMode =
+                val attrs = window.attributes
+                if (attrs.layoutInDisplayCutoutMode !=
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                ) {
+                    attrs.layoutInDisplayCutoutMode =
                         android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    window.attributes = attrs
                 }
             }
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                 @Suppress("DEPRECATION")
-                window.isStatusBarContrastEnforced = false
+                if (window.isStatusBarContrastEnforced) {
+                    window.isStatusBarContrastEnforced = false
+                }
                 @Suppress("DEPRECATION")
-                window.isNavigationBarContrastEnforced = false
+                if (window.isNavigationBarContrastEnforced) {
+                    window.isNavigationBarContrastEnforced = false
+                }
             }
             val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = !isDarkTheme
-            insetsController.isAppearanceLightNavigationBars = !isDarkTheme
-            window.decorView.setBackgroundColor(
-                if (isDarkTheme) {
-                    ShareFlowMarpleColors.DarkBackground.toArgb()
-                } else {
-                    ShareFlowMarpleColors.LightBackground.toArgb()
-                }
-            )
+            val targetLightBars = !isDarkTheme
+            if (insetsController.isAppearanceLightStatusBars != targetLightBars) {
+                insetsController.isAppearanceLightStatusBars = targetLightBars
+            }
+            if (insetsController.isAppearanceLightNavigationBars != targetLightBars) {
+                insetsController.isAppearanceLightNavigationBars = targetLightBars
+            }
+            if (currentDecorBg != targetBgColor) {
+                window.decorView.setBackgroundColor(targetBgColor)
+            }
         }
     }
 
     val activityResultRegistryOwner = LocalActivityResultRegistryOwner.current
     val onBackPressedDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
 
-    val providedValues = buildList<ProvidedValue<*>> {
-        add(LocalContext provides localizedContext)
-        add(LocalConfiguration provides localizedConfig)
-        add(LocalLayoutDirection provides layoutDirection)
-        add(LocalShareFlowLocale provides activeLocale)
-        add(LocalShareFlowHostActivity provides hostActivity)
-        add(LocalShareFlowSpacing provides DefaultShareFlowSpacing)
-        add(LocalShareFlowElevation provides DefaultShareFlowElevation)
-        add(LocalShareFlowShapeTokens provides DefaultShareFlowShapeTokens)
-        add(LocalShareFlowSemanticColors provides semanticColors)
-        add(LocalSFGlassTokens provides glassTokens)
-        add(LocalSFMotion provides DefaultSFMotionTokens)
-        add(LocalSFReducedMotion provides reducedMotion)
-        add(LocalDevicePerformanceProfile provides resolvedPerformanceProfile)
-        if (activityResultRegistryOwner != null) {
-            add(LocalActivityResultRegistryOwner provides activityResultRegistryOwner)
-        }
-        if (onBackPressedDispatcherOwner != null) {
-            add(LocalOnBackPressedDispatcherOwner provides onBackPressedDispatcherOwner)
-        }
-    }.toTypedArray()
+    val providedValues = remember(
+        localizedContext,
+        localizedConfig,
+        layoutDirection,
+        activeLocale,
+        hostActivity,
+        semanticColors,
+        glassTokens,
+        reducedMotion,
+        resolvedPerformanceProfile,
+        activityResultRegistryOwner,
+        onBackPressedDispatcherOwner
+    ) {
+        buildList<ProvidedValue<*>> {
+            add(LocalContext provides localizedContext)
+            add(LocalConfiguration provides localizedConfig)
+            add(LocalLayoutDirection provides layoutDirection)
+            add(LocalShareFlowLocale provides activeLocale)
+            add(LocalShareFlowHostActivity provides hostActivity)
+            add(LocalShareFlowSpacing provides DefaultShareFlowSpacing)
+            add(LocalShareFlowElevation provides DefaultShareFlowElevation)
+            add(LocalShareFlowShapeTokens provides DefaultShareFlowShapeTokens)
+            add(LocalShareFlowSemanticColors provides semanticColors)
+            add(LocalSFGlassTokens provides glassTokens)
+            add(LocalSFMotion provides DefaultSFMotionTokens)
+            add(LocalSFReducedMotion provides reducedMotion)
+            add(LocalDevicePerformanceProfile provides resolvedPerformanceProfile)
+            if (activityResultRegistryOwner != null) {
+                add(LocalActivityResultRegistryOwner provides activityResultRegistryOwner)
+            }
+            if (onBackPressedDispatcherOwner != null) {
+                add(LocalOnBackPressedDispatcherOwner provides onBackPressedDispatcherOwner)
+            }
+        }.toTypedArray()
+    }
 
     CompositionLocalProvider(*providedValues) {
         MaterialTheme(

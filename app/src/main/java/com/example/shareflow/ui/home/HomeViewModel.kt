@@ -16,13 +16,18 @@ import com.example.shareflow.domain.repository.TransferHistoryRepository
 import com.example.shareflow.domain.repository.TrustedDeviceRepository
 import com.example.shareflow.network.DeviceNetworkStatus
 import com.example.shareflow.network.LocalSessionController
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Immutable
 sealed interface HomeUiState {
@@ -58,13 +63,33 @@ private data class HomeLiveSessionSnapshot(
 
 class HomeViewModel(
     settingsRepository: SettingsRepository,
-    transferHistoryRepository: TransferHistoryRepository,
-    trustedDeviceRepository: TrustedDeviceRepository,
+    transferHistoryRepositoryProvider: () -> TransferHistoryRepository,
+    trustedDeviceRepositoryProvider: () -> TrustedDeviceRepository,
     storageAnalyzerRepository: StorageAnalyzerRepository,
     private val sessionController: LocalSessionController,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     discoveryRepository: com.example.shareflow.domain.repository.DeviceDiscoveryRepository? = null,
     connectionRepository: com.example.shareflow.domain.repository.ConnectionRepository? = null
 ) : ViewModel() {
+
+    constructor(
+        settingsRepository: SettingsRepository,
+        transferHistoryRepository: TransferHistoryRepository,
+        trustedDeviceRepository: TrustedDeviceRepository,
+        storageAnalyzerRepository: StorageAnalyzerRepository,
+        sessionController: LocalSessionController,
+        discoveryRepository: com.example.shareflow.domain.repository.DeviceDiscoveryRepository? = null,
+        connectionRepository: com.example.shareflow.domain.repository.ConnectionRepository? = null
+    ) : this(
+        settingsRepository = settingsRepository,
+        transferHistoryRepositoryProvider = { transferHistoryRepository },
+        trustedDeviceRepositoryProvider = { trustedDeviceRepository },
+        storageAnalyzerRepository = storageAnalyzerRepository,
+        sessionController = sessionController,
+        ioDispatcher = Dispatchers.IO,
+        discoveryRepository = discoveryRepository,
+        connectionRepository = connectionRepository
+    )
 
     private val initialSettings: AppSettings = settingsRepository.peekInitialSettings()
 
@@ -75,11 +100,26 @@ class HomeViewModel(
         }
     }
 
+    private val recentTransfersFlow = flow {
+        val repo = withContext(ioDispatcher) { transferHistoryRepositoryProvider() }
+        emitAll(repo.observeRecentRecords(RECENT_TRANSFER_LIMIT))
+    }.onStart { emit(emptyList()) }
+
+    private val totalTransfersCountFlow = flow {
+        val repo = withContext(ioDispatcher) { transferHistoryRepositoryProvider() }
+        emitAll(repo.observeTotalCount())
+    }.onStart { emit(0) }
+
+    private val trustedCountFlow = flow {
+        val repo = withContext(ioDispatcher) { trustedDeviceRepositoryProvider() }
+        emitAll(repo.observeTrustedCount())
+    }.onStart { emit(0) }
+
     private val persistentFlow = combine(
         settingsRepository.settings.onStart { emit(initialSettings) },
-        transferHistoryRepository.observeRecentRecords(RECENT_TRANSFER_LIMIT).onStart { emit(emptyList()) },
-        transferHistoryRepository.observeTotalCount().onStart { emit(0) },
-        trustedDeviceRepository.observeTrustedCount().onStart { emit(0) },
+        recentTransfersFlow,
+        totalTransfersCountFlow,
+        trustedCountFlow,
         storageAnalyzerRepository.observeStorageSummary()
             .onStart<AppResult<StorageSummary>?> { emit(null) }
     ) { settings, recentRecords, totalTransferCount, trustedDeviceCount, storageResult ->

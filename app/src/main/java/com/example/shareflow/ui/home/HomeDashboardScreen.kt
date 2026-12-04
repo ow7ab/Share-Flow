@@ -1,6 +1,5 @@
 package com.example.shareflow.ui.home
 
-import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -55,12 +54,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.shareflow.core.common.ShareFlowBrandLogoImage
 import com.example.shareflow.core.common.ShareFlowFormatters
 import com.example.shareflow.core.designsystem.components.EmptyState
 import com.example.shareflow.core.designsystem.components.LoadingState
@@ -103,10 +99,11 @@ fun HomeDashboardScreen(
         shareFlowViewModelFactory {
             HomeViewModel(
                 settingsRepository = container.settingsRepository,
-                transferHistoryRepository = container.transferHistoryRepository,
-                trustedDeviceRepository = container.trustedDeviceRepository,
+                transferHistoryRepositoryProvider = { container.transferHistoryRepository },
+                trustedDeviceRepositoryProvider = { container.trustedDeviceRepository },
                 storageAnalyzerRepository = container.storageAnalyzerRepository,
                 sessionController = container.localSessionController,
+                ioDispatcher = container.dispatchers.io,
                 discoveryRepository = null,
                 connectionRepository = null
             )
@@ -521,17 +518,6 @@ private fun CompactHomeHeaderRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.weight(1f, fill = false)
         ) {
-            val logoContext = LocalContext.current
-            val logoDensity = LocalDensity.current
-            val logoPx = remember(logoDensity) { with(logoDensity) { 32.dp.roundToPx() }.coerceAtLeast(32) }
-            val brandLogoRequest = remember(logoContext, logoPx) {
-                ImageRequest.Builder(logoContext)
-                    .data(R.drawable.ic_shareflow_foreground_art)
-                    .size(logoPx, logoPx)
-                    .bitmapConfig(Bitmap.Config.RGB_565)
-                    .crossfade(false)
-                    .build()
-            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -543,9 +529,10 @@ private fun CompactHomeHeaderRow(
                         shape = RoundedCornerShape(14.dp)
                     )
             ) {
-                AsyncImage(
-                    model = brandLogoRequest,
+                ShareFlowBrandLogoImage(
+                    drawableResId = R.drawable.ic_shareflow_foreground_art,
                     contentDescription = stringResource(R.string.cd_app_logo),
+                    targetSize = 32.dp,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .size(32.dp)

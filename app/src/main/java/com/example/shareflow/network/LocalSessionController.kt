@@ -24,10 +24,15 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Immutable
@@ -62,6 +67,9 @@ class LocalSessionController(
 
     private var activeServerSocket: ServerSocket? = null
     private val isMonitoring = AtomicBoolean(false)
+    private val refreshScope = CoroutineScope(SupervisorJob() + dispatchers.io)
+    private val refreshLock = Any()
+    private var pendingRefreshJob: Job? = null
     private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiStateReceiver: BroadcastReceiver? = null
 
@@ -95,14 +103,14 @@ class LocalSessionController(
 
     /**
      * Begins observing live Wi-Fi radio state and Wi-Fi transport connectivity changes
-     * cleanly without polling or leaking receivers. Safe to call repeatedly.
+     * cleanly off the Main Thread with coalesced bursts and zero receiver leaks.
      */
     fun startNetworkMonitoring() {
         if (!isMonitoring.compareAndSet(false, true)) {
-            refreshNetworkStatus()
+            scheduleNetworkStatusRefresh(debounceMs = 0L)
             return
         }
-        refreshNetworkStatus()
+        scheduleNetworkStatusRefresh(debounceMs = 0L)
 
         val connectivityManager = runCatching {
             appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -111,22 +119,22 @@ class LocalSessionController(
         if (connectivityManager != null) {
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    refreshNetworkStatus()
+                    scheduleNetworkStatusRefresh(debounceMs = STATUS_REFRESH_COALESCE_MS)
                 }
 
                 override fun onLost(network: Network) {
-                    refreshNetworkStatus()
+                    scheduleNetworkStatusRefresh(debounceMs = STATUS_REFRESH_COALESCE_MS)
                 }
 
                 override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                    refreshNetworkStatus()
+                    scheduleNetworkStatusRefresh(debounceMs = STATUS_REFRESH_COALESCE_MS)
                 }
 
                 override fun onCapabilitiesChanged(
                     network: Network,
                     networkCapabilities: NetworkCapabilities
                 ) {
-                    refreshNetworkStatus()
+                    scheduleNetworkStatusRefresh(debounceMs = STATUS_REFRESH_COALESCE_MS)
                 }
             }
             val request = NetworkRequest.Builder()
@@ -156,7 +164,8 @@ class LocalSessionController(
                     if (wifiState == WifiManager.WIFI_STATE_ENABLED ||
                         wifiState == WifiManager.WIFI_STATE_DISABLED
                     ) {
-                        refreshNetworkStatus()
+                        // Never inspect kernel NetworkInterfaces synchronously on Main Thread inside onReceive
+                        scheduleNetworkStatusRefresh(debounceMs = STATUS_REFRESH_COALESCE_MS)
                     }
                 }
             }
@@ -173,10 +182,14 @@ class LocalSessionController(
     }
 
     /**
-     * Unregisters live Wi-Fi observers to prevent memory leaks when lifecycle ends.
+     * Unregisters live Wi-Fi observers and cancels pending background refreshes when lifecycle ends.
      */
     fun stopNetworkMonitoring() {
         if (!isMonitoring.compareAndSet(true, false)) return
+        synchronized(refreshLock) {
+            pendingRefreshJob?.cancel()
+            pendingRefreshJob = null
+        }
         wifiNetworkCallback?.let { callback ->
             runCatching {
                 val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -189,6 +202,18 @@ class LocalSessionController(
             runCatching { appContext.unregisterReceiver(receiver) }
         }
         wifiStateReceiver = null
+    }
+
+    internal fun scheduleNetworkStatusRefresh(debounceMs: Long = STATUS_REFRESH_COALESCE_MS) {
+        synchronized(refreshLock) {
+            pendingRefreshJob?.cancel()
+            pendingRefreshJob = refreshScope.launch {
+                if (debounceMs > 0L) {
+                    delay(debounceMs)
+                }
+                refreshNetworkStatus()
+            }
+        }
     }
 
     fun refreshNetworkStatus(): DeviceNetworkStatus {
@@ -319,5 +344,6 @@ class LocalSessionController(
 
     companion object {
         private const val MAX_RECENT_FILES = 20
+        internal const val STATUS_REFRESH_COALESCE_MS = 60L
     }
 }

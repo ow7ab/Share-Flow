@@ -319,4 +319,108 @@ class PerformanceUxAndWifiOptimizationTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun `HomeDashboardContent renders brand logo via IO bitmap cache without initializing Coil ImageLoader`() {
+        val app = ApplicationProvider.getApplicationContext<com.example.ShareFlowApplication>()
+        com.example.shareflow.ui.common.AppIconBitmapCache.clear()
+        val readyState = HomeUiState.Ready(
+            settings = AppSettings(),
+            totalTransferCount = 0,
+            trustedDeviceCount = 0,
+            recentTransfers = emptyList(),
+            nearbyDevices = emptyList(),
+            recentFiles = emptyList(),
+            storageSummary = null,
+            connectionState = ConnectionState.Idle,
+            networkStatus = DeviceNetworkStatus(
+                isWifiConnected = true,
+                localIpv4Address = "192.168.1.10",
+                isWifiEnabled = true,
+                hasCheckedInitialState = true
+            )
+        )
+
+        composeTestRule.setContent {
+            ShareFlowTheme {
+                HomeDashboardContent(
+                    uiState = readyState,
+                    onNavigateToRoute = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_brand_logo", useUnmergedTree = true).assertIsDisplayed()
+        assertFalse(
+            "Rendering HomeDashboardContent must not force eager Coil ImageLoader/DiskCache initialization",
+            app.hasInitializedImageLoaderForTest()
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `HomeViewModel construction keeps Room repository providers lazy off Main Thread`() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val session = LocalSessionController(
+            context,
+            object : com.example.shareflow.core.common.DispatcherProvider {
+                override val io = testDispatcher
+                override val default = testDispatcher
+                override val main = testDispatcher
+            }
+        )
+        var historyRepoResolved = 0
+        var trustedRepoResolved = 0
+        val fakeSettingsRepo = com.example.shareflow.testutil.FakeSettingsRepository()
+        val fakeHistoryRepo = object : com.example.shareflow.domain.repository.TransferHistoryRepository {
+            override fun observeAllRecords() = flowOf(emptyList<com.example.shareflow.domain.model.TransferRecord>())
+            override fun observeRecordsByDirection(direction: com.example.shareflow.domain.model.TransferDirection) =
+                flowOf(emptyList<com.example.shareflow.domain.model.TransferRecord>())
+            override fun observeRecentRecords(limit: Int) = flowOf(emptyList<com.example.shareflow.domain.model.TransferRecord>())
+            override fun observeTotalCount() = flowOf(0)
+            override suspend fun upsertRecord(record: com.example.shareflow.domain.model.TransferRecord) = AppResult.Success(Unit)
+            override suspend fun deleteRecordById(recordId: String) = AppResult.Success(Unit)
+            override suspend fun clearAllRecords() = AppResult.Success(Unit)
+        }
+        val fakeTrustedRepo = object : com.example.shareflow.domain.repository.TrustedDeviceRepository {
+            override fun observeTrustedDevices() = flowOf(emptyList<com.example.shareflow.domain.model.PeerDevice>())
+            override fun observeTrustedCount() = flowOf(0)
+            override suspend fun getTrustedDevice(deviceId: String): com.example.shareflow.domain.model.PeerDevice? = null
+            override suspend fun saveTrustedDevice(device: com.example.shareflow.domain.model.PeerDevice) = AppResult.Success(Unit)
+            override suspend fun revokeTrustedDevice(deviceId: String) = AppResult.Success(Unit)
+        }
+        val fakeStorageRepo = object : StorageAnalyzerRepository {
+            override fun observeStorageSummary(): Flow<AppResult<StorageSummary>> =
+                flowOf(AppResult.Success(StorageSummary(1000L, 400L, 600L, emptyList())))
+            override suspend fun refreshStorageSummary() =
+                AppResult.Success(StorageSummary(1000L, 400L, 600L, emptyList()))
+        }
+
+        val vm = com.example.shareflow.ui.home.HomeViewModel(
+            settingsRepository = fakeSettingsRepo,
+            transferHistoryRepositoryProvider = {
+                historyRepoResolved++
+                fakeHistoryRepo
+            },
+            trustedDeviceRepositoryProvider = {
+                trustedRepoResolved++
+                fakeTrustedRepo
+            },
+            storageAnalyzerRepository = fakeStorageRepo,
+            sessionController = session,
+            ioDispatcher = testDispatcher
+        )
+
+        // Frame 1 ViewModel creation must NOT open Room synchronously
+        assertEquals(0, historyRepoResolved)
+        assertEquals(0, trustedRepoResolved)
+        assertTrue(vm.uiState.value is HomeUiState.Ready)
+
+        // Coalesced background network status refresh completes safely on testDispatcher
+        repeat(5) { session.scheduleNetworkStatusRefresh(debounceMs = 60L) }
+        advanceTimeBy(100L)
+        advanceUntilIdle()
+        assertTrue(session.networkStatus.value.hasCheckedInitialState)
+    }
 }

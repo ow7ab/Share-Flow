@@ -75,21 +75,22 @@ class FcmUpdateTopicCoordinator(
     private val currentVersionCode: Int = BuildConfig.VERSION_CODE
 ) {
     suspend fun ensureSubscribed(forceResubscribe: Boolean = false): FcmSubscriptionState {
+        if (!forceResubscribe) {
+            val current = preferencesStore.getSnapshot()
+            val alreadySubscribedForCurrentBuild =
+                current.fcmSubscriptionState == FcmSubscriptionState.SUBSCRIBED &&
+                    current.fcmSubscribedAppVersionCode == currentVersionCode
+            if (alreadySubscribedForCurrentBuild) {
+                return FcmSubscriptionState.SUBSCRIBED
+            }
+        }
+
         if (!backend.isFirebaseConfigured()) {
             preferencesStore.setFcmSubscriptionState(
                 state = FcmSubscriptionState.NOT_CONFIGURED,
                 appVersionCode = currentVersionCode
             )
             return FcmSubscriptionState.NOT_CONFIGURED
-        }
-
-        val current = preferencesStore.getSnapshot()
-        val alreadySubscribedForCurrentBuild =
-            current.fcmSubscriptionState == FcmSubscriptionState.SUBSCRIBED &&
-                current.fcmSubscribedAppVersionCode == currentVersionCode
-
-        if (!forceResubscribe && alreadySubscribedForCurrentBuild) {
-            return FcmSubscriptionState.SUBSCRIBED
         }
 
         val success = backend.subscribeToTopic(TOPIC_SHARE_FLOW_UPDATES)

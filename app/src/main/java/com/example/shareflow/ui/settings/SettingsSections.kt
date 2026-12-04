@@ -32,8 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,10 +39,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.BuildConfig
 import com.example.R
+import com.example.shareflow.core.common.ShareFlowBrandLogoImage
 import com.example.shareflow.core.designsystem.components.PrimaryActionButton
 import com.example.shareflow.core.designsystem.components.SFGlassCard
 import com.example.shareflow.core.designsystem.components.SecondaryActionButton
@@ -319,17 +316,6 @@ internal fun AboutSettingsSection(
     onRequestReset: () -> Unit
 ) {
     val spacing = ShareFlowDesign.spacing
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    val logoSizePx = remember(density) { with(density) { 48.dp.roundToPx() }.coerceAtLeast(48) }
-    // Decode & downsample the 512x512 WebP app icon asynchronously off the Main Thread via Coil
-    val logoRequest = remember(context, logoSizePx) {
-        ImageRequest.Builder(context)
-            .data(R.drawable.ic_shareflow_foreground_art)
-            .size(logoSizePx)
-            .crossfade(false)
-            .build()
-    }
 
     SettingsGroupCard(
         title = stringResource(R.string.settings_section_about),
@@ -339,9 +325,10 @@ internal fun AboutSettingsSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.sm)
         ) {
-            AsyncImage(
-                model = logoRequest,
+            ShareFlowBrandLogoImage(
+                drawableResId = R.drawable.ic_shareflow_foreground_art,
                 contentDescription = stringResource(R.string.cd_app_logo),
+                targetSize = 48.dp,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(48.dp)
             )

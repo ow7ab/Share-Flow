@@ -151,15 +151,15 @@ fun ShareFlowApp(
     }
 
     LaunchedEffect(container) {
+        // Yield until Frame 1 composes and renders cleanly before initializing Room recovery or transfer engines
+        androidx.compose.runtime.withFrameNanos { }
         val warmupDelayMs = container.devicePerformanceProfile.startupBackgroundWarmupDelayMs
-        if (warmupDelayMs > 0L) {
-            delay(warmupDelayMs)
-        }
+            .coerceAtLeast(180L)
+        delay(warmupDelayMs)
         runCatching {
             withContext(container.dispatchers.io) {
                 container.connectionRepository
                 container.transferManager
-                container.unifiedConnectionManager
             }
         }.onFailure { error ->
             if (error is CancellationException) throw error
@@ -222,12 +222,12 @@ fun ShareFlowApp(
         performanceProfile = container.devicePerformanceProfile
     ) {
         val showOnboarding = !onboardingDismissed && !settings.hasCompletedOnboarding
+        val useOnboardingCrossfade = !resolvedInitialSettings.hasCompletedOnboarding || showOnboarding
 
-        Crossfade(
-            targetState = showOnboarding,
-            animationSpec = tween(durationMillis = 240),
-            label = "onboarding_to_main_transition"
-        ) { isOnboardingActive ->
+        val backStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = backStackEntry?.destination?.route ?: ShareFlowRoutes.HOME
+
+        val renderShell: @Composable (Boolean) -> Unit = { isOnboardingActive ->
             if (isOnboardingActive) {
                 OnboardingScreen(
                     selectedLanguage = effectiveLanguage,
@@ -266,6 +266,7 @@ fun ShareFlowApp(
 
                 if (backgroundServicesReady) {
                     ShareFlowActiveSessionBridge(
+                        currentRoute = currentRoute,
                         keepScreenOnDuringTransfer = settings.keepScreenOnDuringTransfer,
                         expandedUpdateVersionCode = expandedUpdateVersionCode,
                         onExpandedUpdateVersionCodeChange = { expandedUpdateVersionCode = it },
@@ -283,8 +284,6 @@ fun ShareFlowApp(
                     )
                 }
 
-                val backStackEntry by navController.currentBackStackEntryAsState()
-                val currentRoute = backStackEntry?.destination?.route ?: ShareFlowRoutes.HOME
                 val isTopLevel = remember(currentRoute) {
                     TopLevelDestination.entries.any { it.route == currentRoute }
                 }
@@ -354,12 +353,7 @@ fun ShareFlowApp(
                             )
                             val density = LocalDensity.current
                             var measuredNavBarHeightPx by remember { mutableIntStateOf(0) }
-                            val fallbackNavClearance = 92.dp
-                            val measuredClearanceDp = if (measuredNavBarHeightPx > 0) {
-                                with(density) { measuredNavBarHeightPx.toDp() }
-                            } else {
-                                fallbackNavClearance
-                            }
+                            val fallbackNavBarOnlyDp = 84.dp
 
                             val navigateTopLevelWithShow = remember(autoHideNavState, navigateTopLevel) {
                                 { route: String ->
@@ -384,8 +378,14 @@ fun ShareFlowApp(
                                     val layoutDirection = LocalLayoutDirection.current
                                     val statusBarTopInset = innerPadding.calculateTopPadding()
                                     val bottomInset = innerPadding.calculateBottomPadding()
+                                    // SFGlassNavigationBar already includes WindowInsets.navigationBars inside
+                                    // its measured height, so fallback aligns with bar + bottomInset with no Frame-2 jump.
                                     val contentBottomClearance = if (showFloatingBottomBar) {
-                                        measuredClearanceDp + bottomInset
+                                        if (measuredNavBarHeightPx > 0) {
+                                            with(density) { measuredNavBarHeightPx.toDp() }
+                                        } else {
+                                            fallbackNavBarOnlyDp + bottomInset
+                                        }
                                     } else {
                                         0.dp
                                     }
@@ -433,7 +433,7 @@ fun ShareFlowApp(
                                         autoHideNavState = autoHideNavState,
                                         currentRoute = currentRoute,
                                         measuredNavBarHeightPx = measuredNavBarHeightPx,
-                                        fallbackNavClearance = fallbackNavClearance,
+                                        fallbackNavClearance = fallbackNavBarOnlyDp,
                                         onMeasuredHeightPx = onMeasuredNavBarHeightPx,
                                         onNavigateTopLevel = navigateTopLevelWithShow,
                                         modifier = Modifier
@@ -465,11 +465,24 @@ fun ShareFlowApp(
                 }
             }
         }
+
+        if (useOnboardingCrossfade) {
+            Crossfade(
+                targetState = showOnboarding,
+                animationSpec = tween(durationMillis = 240),
+                label = "onboarding_to_main_transition"
+            ) { isOnboardingActive ->
+                renderShell(isOnboardingActive)
+            }
+        } else {
+            renderShell(false)
+        }
     }
 }
 
 @Composable
 private fun ShareFlowActiveSessionBridge(
+    currentRoute: String,
     keepScreenOnDuringTransfer: Boolean,
     expandedUpdateVersionCode: Int?,
     onExpandedUpdateVersionCodeChange: (Int?) -> Unit,
@@ -477,9 +490,11 @@ private fun ShareFlowActiveSessionBridge(
     onActiveTransferCountChanged: (Int) -> Unit,
     onOpenUpdatesScreen: () -> Unit = {}
 ) {
+    val isDiscoveryRoute = currentRoute == ShareFlowRoutes.SEND_CONFIRM ||
+        currentRoute == ShareFlowRoutes.DISCOVERY
     // Isolate each reactive bridge in its own restart scope so high-frequency transfer progress
     // or update download byte ticks NEVER trigger cross-bridge recompositions.
-    NetworkAutoDiscoveryBridge()
+    NetworkAutoDiscoveryBridge(isDiscoveryRouteActive = isDiscoveryRoute)
     TransferSessionMonitorBridge(
         keepScreenOnDuringTransfer = keepScreenOnDuringTransfer,
         onActiveTransferCountChanged = onActiveTransferCountChanged
@@ -494,15 +509,18 @@ private fun ShareFlowActiveSessionBridge(
 }
 
 @Composable
-private fun NetworkAutoDiscoveryBridge() {
+private fun NetworkAutoDiscoveryBridge(
+    isDiscoveryRouteActive: Boolean
+) {
+    if (!isDiscoveryRouteActive) return
     val container = LocalAppContainer.current
     val networkStatus by container.localSessionController.networkStatus
         .collectAsStateWithLifecycle()
     var lastAutoDiscoveryWifiReady by remember(container) { mutableStateOf(false) }
 
-    // Smart Wi-Fi Startup Management:
-    // Automatically starts nearby device discovery when Wi-Fi is active on launch, and
-    // seamlessly auto-retries whenever Wi-Fi transitions from OFF -> ON or reconnects.
+    // Scoped Wi-Fi Auto-Discovery:
+    // Never storms Wi-Fi Direct / mDNS radio scanning while the user is idle on Home/Files/Tools/Settings.
+    // Auto-retries cleanly when Wi-Fi becomes ready on peer-discovery routes (Send Confirm / Discovery).
     LaunchedEffect(
         networkStatus.hasCheckedInitialState,
         networkStatus.isWifiEnabled,
@@ -620,7 +638,7 @@ private fun IncomingApprovalAndOfferBridge() {
     val approvalScope = androidx.compose.runtime.rememberCoroutineScope()
     val pendingIncoming by container.connectionRepository.pendingIncomingRequest
         .collectAsStateWithLifecycle()
-    val pendingTransferOffer by container.unifiedConnectionManager.pendingIncomingOffer
+    val pendingTransferOffer by container.transferManager.pendingIncomingOffer
         .collectAsStateWithLifecycle()
 
     pendingIncoming?.let { request ->
@@ -651,12 +669,12 @@ private fun IncomingApprovalAndOfferBridge() {
             offer = offer,
             onAccept = {
                 runCatching {
-                    container.unifiedConnectionManager.approveIncomingTransferOffer(offer.sessionId)
+                    container.transferManager.acceptIncomingOffer(offer.sessionId)
                 }
             },
             onReject = {
                 runCatching {
-                    container.unifiedConnectionManager.rejectIncomingTransferOffer(offer.sessionId)
+                    container.transferManager.rejectIncomingOffer(offer.sessionId)
                 }
             }
         )
@@ -682,21 +700,22 @@ private fun UpdateCoordinatorBridge(
         container.updateManager.consumeForegroundPushTrigger()
     }
 
-    // Automatic login-free FCM topic subscription (`share_flow_updates`) + periodic/launch update check
+    // Stagger login-free FCM topic verification + GitHub/manifest update check well after launch UI settles
     LaunchedEffect(container) {
+        delay(UPDATE_AND_FCM_STARTUP_STAGGER_MS)
         withContext(container.dispatchers.io) {
             runCatching { container.fcmUpdateTopicCoordinator.ensureSubscribed() }
                 .onFailure { if (it is CancellationException) throw it }
-        }
-        val autoCheckEnabled = runCatching {
-            container.settingsRepository.settings.first().autoCheckUpdatesOnLaunch
-        }.getOrElse { error ->
-            if (error is CancellationException) throw error
-            true
-        }
-        if (autoCheckEnabled) {
-            runCatching { container.updateManager.checkForUpdateIfDue() }
-                .onFailure { if (it is CancellationException) throw it }
+            val autoCheckEnabled = runCatching {
+                container.settingsRepository.settings.first().autoCheckUpdatesOnLaunch
+            }.getOrElse { error ->
+                if (error is CancellationException) throw error
+                true
+            }
+            if (autoCheckEnabled) {
+                runCatching { container.updateManager.checkForUpdateIfDue() }
+                    .onFailure { if (it is CancellationException) throw it }
+            }
         }
     }
 
@@ -1149,3 +1168,5 @@ private fun ShareFlowNavHost(
         }
     }
 }
+
+private const val UPDATE_AND_FCM_STARTUP_STAGGER_MS = 1_800L

@@ -8,11 +8,18 @@ import android.net.Uri
 import android.os.Build
 import android.util.Size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -225,8 +232,9 @@ fun rememberPreviewImageRequest(
 }
 
 /**
- * Downsampled, asynchronously decoded ShareFlow brand mark rendered via Coil so 512×512 WebP
- * decoding never stalls the Main Thread on Onboarding, Home, Updates, or Update dialogs.
+ * Downsampled, asynchronously decoded ShareFlow brand mark cached in [AppIconBitmapCache]
+ * on [Dispatchers.IO] without forcing eager Coil [ImageLoader] / [DiskCache] initialization
+ * during cold-start Frame 1 on Onboarding or Home.
  */
 @Composable
 fun ShareFlowBrandLogoImage(
@@ -239,26 +247,91 @@ fun ShareFlowBrandLogoImage(
     val context = LocalContext.current
     val density = LocalDensity.current
     val targetPx = remember(density, targetSize) {
-        with(density) { targetSize.roundToPx().coerceIn(48, 256) }
+        with(density) { targetSize.roundToPx().coerceIn(32, 256) }
     }
-    val request = remember(context, drawableResId, targetPx) {
-        ImageRequest.Builder(context)
-            .data(drawableResId)
-            .size(targetPx, targetPx)
-            .scale(Scale.FIT)
-            .precision(Precision.INEXACT)
-            .bitmapConfig(Bitmap.Config.RGB_565)
-            .allowHardware(true)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .memoryCacheKey("brand_logo_${drawableResId}_$targetPx")
-            .crossfade(false)
-            .build()
+    val cacheKey = remember(drawableResId, targetPx) {
+        "brand_logo:${drawableResId}_$targetPx"
     }
-    AsyncImage(
-        model = request,
-        contentDescription = contentDescription,
-        contentScale = contentScale,
-        modifier = modifier
-    )
+    var decodedBitmap by remember(cacheKey) {
+        mutableStateOf(
+            com.example.shareflow.ui.common.AppIconBitmapCache.get(cacheKey)
+        )
+    }
+
+    LaunchedEffect(context, drawableResId, targetPx, cacheKey) {
+        if (decodedBitmap != null) return@LaunchedEffect
+        com.example.shareflow.ui.common.AppIconBitmapCache.get(cacheKey)?.let { cached ->
+            decodedBitmap = cached
+            return@LaunchedEffect
+        }
+        val loaded = withContext(Dispatchers.IO) {
+            decodeSampledBrandLogo(
+                context = context,
+                drawableResId = drawableResId,
+                targetPx = targetPx
+            )
+        }
+        if (loaded != null) {
+            com.example.shareflow.ui.common.AppIconBitmapCache.put(cacheKey, loaded)
+            decodedBitmap = loaded
+        }
+    }
+
+    val bitmap = decodedBitmap
+    if (bitmap != null) {
+        androidx.compose.foundation.Image(
+            bitmap = bitmap,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier
+        )
+    } else {
+        androidx.compose.foundation.layout.Box(
+            modifier = modifier.then(
+                if (!contentDescription.isNullOrBlank()) {
+                    Modifier.semantics {
+                        this.contentDescription = contentDescription
+                    }
+                } else {
+                    Modifier
+                }
+            )
+        )
+    }
 }
+
+private fun decodeSampledBrandLogo(
+    context: Context,
+    drawableResId: Int,
+    targetPx: Int
+): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+    val res = context.resources
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeResource(res, drawableResId, bounds)
+    var sampleSize = 1
+    if (bounds.outWidth > targetPx || bounds.outHeight > targetPx) {
+        val halfW = bounds.outWidth / 2
+        val halfH = bounds.outHeight / 2
+        while ((halfW / sampleSize) >= targetPx && (halfH / sampleSize) >= targetPx) {
+            sampleSize *= 2
+        }
+    }
+    val decodeOpts = android.graphics.BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    val raw = android.graphics.BitmapFactory.decodeResource(res, drawableResId, decodeOpts)
+        ?: return@runCatching null
+    val finalBitmap = if (raw.width > (targetPx * 3) / 2 || raw.height > (targetPx * 3) / 2) {
+        val scale = targetPx.toFloat() / maxOf(raw.width, raw.height).toFloat()
+        val dstW = (raw.width * scale).toInt().coerceAtLeast(1)
+        val dstH = (raw.height * scale).toInt().coerceAtLeast(1)
+        android.graphics.Bitmap.createScaledBitmap(raw, dstW, dstH, true).also { scaled ->
+            if (scaled !== raw) raw.recycle()
+        }
+    } else {
+        raw
+    }
+    finalBitmap.asImageBitmap()
+}.getOrNull()
 
