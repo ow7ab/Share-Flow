@@ -60,14 +60,13 @@ class CloudUpdateManagerTest {
 
     @Test
     fun `version metadata and default official website manifest URL are valid and consistent`() {
-        assertTrue("VERSION_CODE must be monotonic >= 30", BuildConfig.VERSION_CODE >= 30)
-        assertEquals("30", BuildConfig.VERSION_NAME)
-        assertEquals(BuildConfig.VERSION_CODE.toString(), BuildConfig.VERSION_NAME)
+        assertTrue("VERSION_CODE must be monotonic >= 1", BuildConfig.VERSION_CODE >= 1)
+        assertEquals("0.0.1", BuildConfig.VERSION_NAME)
         assertTrue(
-            "VERSION_NAME must follow unified positive numeric versioning",
-            Regex("^[1-9][0-9]*$").matches(BuildConfig.VERSION_NAME)
+            "VERSION_NAME must follow semantic versioning X.Y.Z",
+            Regex("^[0-9]+\\.[0-9]+\\.[0-9]+$").matches(BuildConfig.VERSION_NAME)
         )
-        assertEquals("com.shareflow", BuildConfig.APPLICATION_ID)
+        assertEquals("com.share.ow7ab", BuildConfig.APPLICATION_ID)
         assertEquals(
             "https://ow7ab.github.io/Share-Flow/version.json",
             BuildConfig.CLOUD_UPDATE_MANIFEST_URL

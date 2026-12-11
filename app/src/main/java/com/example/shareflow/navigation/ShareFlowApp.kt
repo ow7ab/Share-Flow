@@ -155,11 +155,12 @@ fun ShareFlowApp(
         // Yield until Frame 1 composes and renders cleanly before initializing Room recovery or transfer engines
         androidx.compose.runtime.withFrameNanos { }
         val warmupDelayMs = container.devicePerformanceProfile.startupBackgroundWarmupDelayMs
-            .coerceAtLeast(180L)
+            .coerceAtLeast(220L)
         delay(warmupDelayMs)
         runCatching {
             withContext(container.dispatchers.io) {
                 container.connectionRepository
+                delay(80L)
                 container.transferManager
             }
         }.onFailure { error ->
@@ -726,6 +727,7 @@ private fun UpdateCoordinatorBridge(
         withContext(container.dispatchers.io) {
             runCatching { container.fcmUpdateTopicCoordinator.ensureSubscribed() }
                 .onFailure { if (it is CancellationException) throw it }
+            delay(250L)
             val autoCheckEnabled = runCatching {
                 container.settingsRepository.settings.first().autoCheckUpdatesOnLaunch
             }.getOrElse { error ->
@@ -1189,4 +1191,4 @@ private fun ShareFlowNavHost(
     }
 }
 
-private const val UPDATE_AND_FCM_STARTUP_STAGGER_MS = 1_800L
+private const val UPDATE_AND_FCM_STARTUP_STAGGER_MS = 3_200L

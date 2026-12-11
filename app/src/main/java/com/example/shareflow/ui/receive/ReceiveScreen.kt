@@ -142,14 +142,6 @@ fun ReceiveScreen(
         viewModel.refreshNetworkStatus()
     }
 
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(uiState.smartQrPayload?.sessionId) {
-        while (uiState.smartQrPayload != null) {
-            nowMillis = System.currentTimeMillis()
-            delay(1_000L)
-        }
-    }
-
     LaunchedEffect(uiState.isSmartQrReady, uiState.isPreparingReceiver) {
         if (uiState.isSmartQrReady || uiState.isPreparingReceiver) {
             listState.animateScrollToItem(0)
@@ -402,10 +394,20 @@ fun ReceiveScreen(
                 // Live Signed Smart QR Card — elevated to TOP so sender can scan immediately with zero scrolling
                 if (uiState.isSmartQrReady) {
                     val payload = uiState.smartQrPayload!!
-                    val remainingSeconds = ((payload.expiresAtEpochMillis - nowMillis) / 1_000L).coerceAtLeast(0L)
-                    val isExpired = remainingSeconds <= 0L || uiState.smartPhase == SmartConnectionPhase.EXPIRED
 
                     item(key = "smart_live_qr_card") {
+                        var timerExpired by remember(payload.sessionId, payload.expiresAtEpochMillis) {
+                            mutableStateOf(payload.expiresAtEpochMillis <= System.currentTimeMillis())
+                        }
+                        LaunchedEffect(payload.sessionId, payload.expiresAtEpochMillis) {
+                            val remainingMs = payload.expiresAtEpochMillis - System.currentTimeMillis()
+                            if (remainingMs > 0L) {
+                                delay(remainingMs)
+                            }
+                            timerExpired = true
+                        }
+                        val isExpired = timerExpired || uiState.smartPhase == SmartConnectionPhase.EXPIRED
+
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -430,22 +432,9 @@ fun ReceiveScreen(
                                         containerColor = semantic.verifiedContainer,
                                         contentColor = semantic.verifiedBadge
                                     )
-                                    StatusPill(
-                                        label = if (isExpired) {
-                                            stringResource(R.string.qr_token_expired)
-                                        } else {
-                                            stringResource(R.string.qr_expires_in_format, remainingSeconds)
-                                        },
-                                        containerColor = if (isExpired) {
-                                            MaterialTheme.colorScheme.errorContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        },
-                                        contentColor = if (isExpired) {
-                                            MaterialTheme.colorScheme.onErrorContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        }
+                                    QrExpiryCountdownPill(
+                                        expiresAtEpochMillis = payload.expiresAtEpochMillis,
+                                        isPhaseExpired = uiState.smartPhase == SmartConnectionPhase.EXPIRED
                                     )
                                 }
 
@@ -939,4 +928,40 @@ private fun ReceiveStatusCard(
             }
         }
     }
+}
+
+@Composable
+private fun QrExpiryCountdownPill(
+    expiresAtEpochMillis: Long,
+    isPhaseExpired: Boolean
+) {
+    var remainingSeconds by remember(expiresAtEpochMillis) {
+        mutableLongStateOf(((expiresAtEpochMillis - System.currentTimeMillis()) / 1_000L).coerceAtLeast(0L))
+    }
+    LaunchedEffect(expiresAtEpochMillis) {
+        while (true) {
+            val next = ((expiresAtEpochMillis - System.currentTimeMillis()) / 1_000L).coerceAtLeast(0L)
+            remainingSeconds = next
+            if (next <= 0L) break
+            delay(1_000L)
+        }
+    }
+    val isExpired = remainingSeconds <= 0L || isPhaseExpired
+    StatusPill(
+        label = if (isExpired) {
+            stringResource(R.string.qr_token_expired)
+        } else {
+            stringResource(R.string.qr_expires_in_format, remainingSeconds)
+        },
+        containerColor = if (isExpired) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        },
+        contentColor = if (isExpired) {
+            MaterialTheme.colorScheme.onErrorContainer
+        } else {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        }
+    )
 }

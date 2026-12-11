@@ -86,7 +86,7 @@ class UnifiedUpdatePipelineTest {
     @Test
     fun remoteApkManifestReader_extractsRealVersionCodeAndPackageFromDeflatedApkViaHttpRange() = runBlocking {
         val apkBytes = buildSyntheticRealApkBytes(
-            packageName = "com.shareflow",
+            packageName = "com.share.ow7ab",
             versionCode = 25,
             versionName = "1.1.2",
             minSdkVersion = 24
@@ -103,7 +103,7 @@ class UnifiedUpdatePipelineTest {
 
         assertTrue("Expected Success, got $result", result is RemoteApkManifestResult.Success)
         val meta = (result as RemoteApkManifestResult.Success).metadata
-        assertEquals("com.shareflow", meta.packageName)
+        assertEquals("com.share.ow7ab", meta.packageName)
         assertEquals(25, meta.versionCode)
         assertEquals("1.1.2", meta.versionName)
         assertEquals(24, meta.minSdkVersion)
@@ -113,7 +113,7 @@ class UnifiedUpdatePipelineTest {
     @Test
     fun releaseV112WithoutVersionJsonOrBuildText_discoversRealVersionCodeFromApkManifest() = runBlocking {
         val apkBytes = buildSyntheticRealApkBytes(
-            packageName = "com.shareflow",
+            packageName = "com.share.ow7ab",
             versionCode = 25,
             versionName = "1.1.2",
             minSdkVersion = 24
@@ -158,7 +158,7 @@ class UnifiedUpdatePipelineTest {
             httpClient = httpClient,
             currentVersionCode = 23,
             currentVersionName = "1.1.0",
-            expectedPackageName = "com.shareflow",
+            expectedPackageName = "com.share.ow7ab",
             preferencesStore = prefs
         )
 
@@ -272,7 +272,7 @@ class UnifiedUpdatePipelineTest {
             httpClient = httpClient,
             currentVersionCode = 23,
             currentVersionName = "1.1.0",
-            expectedPackageName = "com.shareflow"
+            expectedPackageName = "com.share.ow7ab"
         )
 
         val state = manager.checkForUpdates()
@@ -368,7 +368,7 @@ class UnifiedUpdatePipelineTest {
     @Test
     fun fullEndToEndFlow_discoverV112_download_verifyShaAndApk_andPrepareInstall() = runBlocking {
         val apkBytes = buildSyntheticRealApkBytes(
-            packageName = "com.shareflow",
+            packageName = "com.share.ow7ab",
             versionCode = 25,
             versionName = "1.1.2",
             minSdkVersion = 24
@@ -432,7 +432,7 @@ class UnifiedUpdatePipelineTest {
             canInstallPackages = false,
             currentVersionCode = 23,
             currentVersionName = "1.1.0",
-            expectedPackageName = "com.shareflow"
+            expectedPackageName = "com.share.ow7ab"
         )
 
         val checkState = manager.checkForUpdates()
@@ -454,7 +454,7 @@ class UnifiedUpdatePipelineTest {
     @Test
     fun releaseV113OnAzureCdnRejectingSuffixRangeWithHttp501_succeedsUsingExplicitRanges() = runBlocking {
         val apkBytes = buildSyntheticRealApkBytes(
-            packageName = "com.shareflow",
+            packageName = "com.share.ow7ab",
             versionCode = 26,
             versionName = "1.1.3",
             minSdkVersion = 24
@@ -499,7 +499,7 @@ class UnifiedUpdatePipelineTest {
             httpClient = httpClient,
             currentVersionCode = 25,
             currentVersionName = "1.1.2",
-            expectedPackageName = "com.shareflow"
+            expectedPackageName = "com.share.ow7ab"
         )
 
         val state = manager.checkForUpdates()
@@ -514,7 +514,7 @@ class UnifiedUpdatePipelineTest {
     @Test
     fun remoteApkManifestReader_withoutKnownSize_probesByteZeroAndAvoidsAzureHttp501() = runBlocking {
         val apkBytes = buildSyntheticRealApkBytes(
-            packageName = "com.shareflow",
+            packageName = "com.share.ow7ab",
             versionCode = 27,
             versionName = "1.1.4",
             minSdkVersion = 24
@@ -534,7 +534,7 @@ class UnifiedUpdatePipelineTest {
 
         assertTrue("Expected Success without knownFileSizeBytes, got $result", result is RemoteApkManifestResult.Success)
         val meta = (result as RemoteApkManifestResult.Success).metadata
-        assertEquals("com.shareflow", meta.packageName)
+        assertEquals("com.share.ow7ab", meta.packageName)
         assertEquals(27, meta.versionCode)
         assertEquals("1.1.4", meta.versionName)
         assertEquals(24, meta.minSdkVersion)
@@ -576,7 +576,7 @@ class UnifiedUpdatePipelineTest {
         // GitHub Release tag is manually named "V1.1.3" (no version.json), while the attached
         // signed Share-Flow.apk actually has versionName="1.1.2", versionCode=25.
         val apkBytes = buildSyntheticRealApkBytes(
-            packageName = "com.shareflow",
+            packageName = "com.share.ow7ab",
             versionCode = 25,
             versionName = "1.1.2",
             minSdkVersion = 24
@@ -617,7 +617,7 @@ class UnifiedUpdatePipelineTest {
             httpClient = httpClient,
             currentVersionCode = 27,
             currentVersionName = "1.1.4",
-            expectedPackageName = "com.shareflow"
+            expectedPackageName = "com.share.ow7ab"
         )
         val newerState = newerDeviceManager.checkForUpdates()
         assertTrue("Expected UpToDate on 1.1.4 (27), got $newerState", newerState is CloudUpdateState.UpToDate)
@@ -627,7 +627,7 @@ class UnifiedUpdatePipelineTest {
             httpClient = httpClient,
             currentVersionCode = 23,
             currentVersionName = "1.1.0",
-            expectedPackageName = "com.shareflow"
+            expectedPackageName = "com.share.ow7ab"
         )
         val olderState = olderDeviceManager.checkForUpdates()
         assertTrue("Expected UpdateAvailable on 1.1.0 (23), got $olderState", olderState is CloudUpdateState.UpdateAvailable)
@@ -662,7 +662,7 @@ class UnifiedUpdatePipelineTest {
     @Test
     fun unifiedNumericRelease28_withVersionJson_upgradesLegacy114AndReportsUpToDateOn28() = runBlocking {
         val apkBytes = buildSyntheticRealApkBytes(
-            packageName = "com.shareflow",
+            packageName = "com.share.ow7ab",
             versionCode = 28,
             versionName = "28",
             minSdkVersion = 24
@@ -680,7 +680,7 @@ class UnifiedUpdatePipelineTest {
               "sha256": "$apkSha",
               "fileSizeBytes": ${apkBytes.size},
               "minSdk": 24,
-              "packageName": "com.shareflow"
+              "packageName": "com.share.ow7ab"
             }
         """.trimIndent()
         val releasesJson = """
@@ -725,7 +725,7 @@ class UnifiedUpdatePipelineTest {
             httpClient = httpClient,
             currentVersionCode = 27,
             currentVersionName = "1.1.4",
-            expectedPackageName = "com.shareflow"
+            expectedPackageName = "com.share.ow7ab"
         )
         val legacyState = legacyManager.checkForUpdates()
         assertTrue("Expected UpdateAvailable for 1.1.4 (27) -> 28, got $legacyState", legacyState is CloudUpdateState.UpdateAvailable)
@@ -738,7 +738,7 @@ class UnifiedUpdatePipelineTest {
             httpClient = httpClient,
             currentVersionCode = 28,
             currentVersionName = "28",
-            expectedPackageName = "com.shareflow"
+            expectedPackageName = "com.share.ow7ab"
         )
         val currentState = currentManager.checkForUpdates()
         assertTrue("Expected UpToDate on 28, got $currentState", currentState is CloudUpdateState.UpToDate)
@@ -747,7 +747,7 @@ class UnifiedUpdatePipelineTest {
     @Test
     fun unifiedNumericRelease29_withoutVersionJson_decodesRemoteApkAndUpgrades28() = runBlocking {
         val apkBytes = buildSyntheticRealApkBytes(
-            packageName = "com.shareflow",
+            packageName = "com.share.ow7ab",
             versionCode = 29,
             versionName = "29",
             minSdkVersion = 24
@@ -787,7 +787,7 @@ class UnifiedUpdatePipelineTest {
             httpClient = httpClient,
             currentVersionCode = 28,
             currentVersionName = "28",
-            expectedPackageName = "com.shareflow"
+            expectedPackageName = "com.share.ow7ab"
         )
         val state = manager28.checkForUpdates()
         assertTrue("Expected UpdateAvailable for 28 -> 29, got $state", state is CloudUpdateState.UpdateAvailable)
@@ -829,7 +829,7 @@ class UnifiedUpdatePipelineTest {
         currentVersionCode: Int = 23,
         currentVersionName: String = "1.1.0",
         currentSdkInt: Int = 34,
-        expectedPackageName: String = "com.shareflow",
+        expectedPackageName: String = "com.share.ow7ab",
         preferencesStore: UpdatePreferencesStore = InMemoryUpdatePreferencesStore()
     ): CloudUpdateManager {
         val permManager = PermissionManager(

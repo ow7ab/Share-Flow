@@ -285,37 +285,46 @@ fun TransferProgressScreen(
                 apk.appLabel.equals(displayItem.displayTitle, ignoreCase = true)
         }
 
-        val apkToInstall = matched ?: displayItem.iconApkPathOrUri?.let(AppIconBitmapCache::resolveLocalApkFile)?.let { file ->
-            val parent = file.parentFile
-            val splitApks = if (!displayItem.bundleFolderName.isNullOrBlank() && parent != null && parent.isDirectory) {
-                parent.listFiles()?.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
-                    ?.map { it.absolutePath }
-                    .orEmpty()
-            } else {
-                emptyList()
+        if (matched != null) {
+            scope.launch {
+                container.applicationInstallationManager.startInstallation(matched)
             }
-            ReceivedApkInfo(
-                id = displayItem.key,
-                fileName = file.name,
-                filePath = file.absolutePath,
-                fileSizeBytes = displayItem.fileSizeBytes,
-                packageName = resolvedPackagesByKey[displayItem.key],
-                appLabel = displayItem.displayTitle,
-                versionName = null,
-                versionCode = null,
-                receivedAtEpochMillis = System.currentTimeMillis(),
-                peerDeviceName = null,
-                expectedSha256 = null,
-                actualSha256 = null,
-                integrityStatus = ReceivedApkIntegrityStatus.VERIFIED_INSTALLABLE,
-                statusDetail = "",
-                isSplitBundle = splitApks.size > 1,
-                splitBundleApkPaths = splitApks
-            )
+            return
         }
 
-        if (apkToInstall != null) {
-            scope.launch {
+        val resolvedPkg = resolvedPackagesByKey[displayItem.key]
+        scope.launch {
+            val apkToInstall = withContext(Dispatchers.IO) {
+                displayItem.iconApkPathOrUri?.let(AppIconBitmapCache::resolveLocalApkFile)?.let { file ->
+                    val parent = file.parentFile
+                    val splitApks = if (!displayItem.bundleFolderName.isNullOrBlank() && parent != null && parent.isDirectory) {
+                        parent.listFiles()?.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
+                            ?.map { it.absolutePath }
+                            .orEmpty()
+                    } else {
+                        emptyList()
+                    }
+                    ReceivedApkInfo(
+                        id = displayItem.key,
+                        fileName = file.name,
+                        filePath = file.absolutePath,
+                        fileSizeBytes = displayItem.fileSizeBytes,
+                        packageName = resolvedPkg,
+                        appLabel = displayItem.displayTitle,
+                        versionName = null,
+                        versionCode = null,
+                        receivedAtEpochMillis = System.currentTimeMillis(),
+                        peerDeviceName = null,
+                        expectedSha256 = null,
+                        actualSha256 = null,
+                        integrityStatus = ReceivedApkIntegrityStatus.VERIFIED_INSTALLABLE,
+                        statusDetail = "",
+                        isSplitBundle = splitApks.size > 1,
+                        splitBundleApkPaths = splitApks
+                    )
+                }
+            }
+            if (apkToInstall != null) {
                 container.applicationInstallationManager.startInstallation(apkToInstall)
             }
         }
@@ -399,36 +408,41 @@ fun TransferProgressScreen(
                     apk.fileName.equals(displayItem.rawFileName, ignoreCase = true) ||
                     apk.appLabel.equals(displayItem.displayTitle, ignoreCase = true)
             }
-            val apkToInstall = matched ?: targetFile?.let { file ->
-                val parent = file.parentFile
-                val splitApks = if (!displayItem.bundleFolderName.isNullOrBlank() && parent != null && parent.isDirectory) {
-                    parent.listFiles()?.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
-                        ?.map { it.absolutePath }
-                        .orEmpty()
-                } else {
-                    emptyList()
-                }
-                ReceivedApkInfo(
-                    id = displayItem.key,
-                    fileName = file.name,
-                    filePath = file.absolutePath,
-                    fileSizeBytes = displayItem.fileSizeBytes,
-                    packageName = resolvedPackagesByKey[displayItem.key],
-                    appLabel = displayItem.displayTitle,
-                    versionName = null,
-                    versionCode = null,
-                    receivedAtEpochMillis = System.currentTimeMillis(),
-                    peerDeviceName = null,
-                    expectedSha256 = null,
-                    actualSha256 = null,
-                    integrityStatus = ReceivedApkIntegrityStatus.VERIFIED_INSTALLABLE,
-                    statusDetail = "",
-                    isSplitBundle = splitApks.size > 1,
-                    splitBundleApkPaths = splitApks
-                )
-            }
-            if (apkToInstall != null) {
+            if (matched != null) {
                 scope.launch {
+                    container.applicationInstallationManager.startInstallation(matched)
+                }
+            } else if (targetFile != null) {
+                val resolvedPkg = resolvedPackagesByKey[displayItem.key]
+                scope.launch {
+                    val apkToInstall = withContext(Dispatchers.IO) {
+                        val parent = targetFile.parentFile
+                        val splitApks = if (!displayItem.bundleFolderName.isNullOrBlank() && parent != null && parent.isDirectory) {
+                            parent.listFiles()?.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
+                                ?.map { it.absolutePath }
+                                .orEmpty()
+                        } else {
+                            emptyList()
+                        }
+                        ReceivedApkInfo(
+                            id = displayItem.key,
+                            fileName = targetFile.name,
+                            filePath = targetFile.absolutePath,
+                            fileSizeBytes = displayItem.fileSizeBytes,
+                            packageName = resolvedPkg,
+                            appLabel = displayItem.displayTitle,
+                            versionName = null,
+                            versionCode = null,
+                            receivedAtEpochMillis = System.currentTimeMillis(),
+                            peerDeviceName = null,
+                            expectedSha256 = null,
+                            actualSha256 = null,
+                            integrityStatus = ReceivedApkIntegrityStatus.VERIFIED_INSTALLABLE,
+                            statusDetail = "",
+                            isSplitBundle = splitApks.size > 1,
+                            splitBundleApkPaths = splitApks
+                        )
+                    }
                     container.applicationInstallationManager.startInstallation(apkToInstall)
                 }
             }

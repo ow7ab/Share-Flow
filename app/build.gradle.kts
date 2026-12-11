@@ -23,11 +23,11 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.shareflow"
+    applicationId = "com.share.ow7ab"
     minSdk = 24
     targetSdk = 36
-    versionCode = 30
-    versionName = "30"
+    versionCode = 1
+    versionName = "0.0.1"
 
     buildConfigField(
       "String",
@@ -100,8 +100,9 @@ android {
   buildTypes {
     release {
       // R8 Full Mode (enabled via android.enableR8.fullMode=true + proguard-android-optimize.txt)
-      // combined with strict resource shrinking & PNG crunching for minimum APK footprint.
-      isCrunchPngs = true
+      // combined with strict resource shrinking for minimum APK/AAB footprint.
+      // All image assets are already WebP/VectorDrawables, so skip redundant PNG crunch scans.
+      isCrunchPngs = false
       isMinifyEnabled = true
       isShrinkResources = true
       isPseudoLocalesEnabled = false
@@ -163,6 +164,11 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+  lint {
+    // Avoid blocking release APK/AAB bundling on slow full-project LintVital analysis;
+    // run lint explicitly when needed to stay well within publish gateway timeouts.
+    checkReleaseBuilds = false
   }
 }
 
@@ -509,6 +515,7 @@ abstract class OptimizeImageAssetsTask : DefaultTask() {
         val proc = ProcessBuilder(cmd)
           .redirectErrorStream(true)
           .start()
+        proc.inputStream.bufferedReader().use { it.readText() }
         val exit = proc.waitFor()
         if (exit == 0 && toolTemp.isFile && toolTemp.length() in 12L until bestBytes.size.toLong()) {
           val candidateBytes = toolTemp.readBytes()
@@ -585,7 +592,6 @@ val optimizeImageAssets = tasks.register<OptimizeImageAssetsTask>("optimizeImage
   reportFile.set(layout.buildDirectory.file("outputs/image-optimization/report.txt"))
 }
 
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-  dependsOn(optimizeImageAssets)
-}
+// Keep optimizeImageAssets as an explicit manual optimization task so release bundling
+// does not spawn external ffmpeg processes or mutate source resources mid-build.
 

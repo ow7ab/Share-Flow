@@ -63,6 +63,22 @@ enum class SendAppSortOption {
 }
 
 @Immutable
+data class SendPrecomputedSlices(
+    val filteredFiles: List<LocalFileEntry>,
+    val selectedUriSet: Set<String>,
+    val availableAlbums: List<String>,
+    val visiblePhotos: List<MediaImageItem>,
+    val visiblePhotoRows: List<List<MediaImageItem>>,
+    val videoRows: List<List<MediaVideoItem>>,
+    val visibleApps: List<ShareableAppInfo>,
+    val selectedApps: List<ShareableAppInfo>,
+    val recentSelectedFilesPreview: List<LocalFileEntry>,
+    val visibleBrowsedFiles: List<LocalFileEntry>,
+    val selectedAppBytes: Long,
+    val selectedFileBytes: Long
+)
+
+@Immutable
 data class SendUiState(
     val activeTab: SendContentTab = SendContentTab.PHOTOS,
     val activeCategory: FileCategory? = null,
@@ -101,17 +117,22 @@ data class SendUiState(
     val scannerState: QrScannerUiState = QrScannerUiState.SCANNING,
     val activeTransferCount: Int = 0,
     val isStartingTransfer: Boolean = false,
-    val feedbackMessage: String? = null
+    val feedbackMessage: String? = null,
+    internal val precomputedSlices: SendPrecomputedSlices? = null
 ) {
-    val selectedUriSet: Set<String> by lazy {
+    private val fallbackSelectedUriSet: Set<String> by lazy {
         allSelectedFiles.mapTo(HashSet()) { it.uriString }
     }
+    val selectedUriSet: Set<String>
+        get() = precomputedSlices?.selectedUriSet ?: fallbackSelectedUriSet
 
-    val availableAlbums: List<String> by lazy {
+    private val fallbackAvailableAlbums: List<String> by lazy {
         photos.map { it.albumName }.distinct().sorted()
     }
+    val availableAlbums: List<String>
+        get() = precomputedSlices?.availableAlbums ?: fallbackAvailableAlbums
 
-    val visiblePhotos: List<MediaImageItem> by lazy {
+    private val fallbackVisiblePhotos: List<MediaImageItem> by lazy {
         when (photoFilter) {
             SendPhotoFilter.ALL -> photos
             SendPhotoFilter.RECENT -> photos.sortedByDescending { it.dateModifiedEpochMillis }.take(30)
@@ -122,16 +143,22 @@ data class SendUiState(
             }
         }
     }
+    val visiblePhotos: List<MediaImageItem>
+        get() = precomputedSlices?.visiblePhotos ?: fallbackVisiblePhotos
 
-    val visiblePhotoRows: List<List<MediaImageItem>> by lazy {
+    private val fallbackVisiblePhotoRows: List<List<MediaImageItem>> by lazy {
         visiblePhotos.chunked(3)
     }
+    val visiblePhotoRows: List<List<MediaImageItem>>
+        get() = precomputedSlices?.visiblePhotoRows ?: fallbackVisiblePhotoRows
 
-    val videoRows: List<List<MediaVideoItem>> by lazy {
+    private val fallbackVideoRows: List<List<MediaVideoItem>> by lazy {
         videos.chunked(2)
     }
+    val videoRows: List<List<MediaVideoItem>>
+        get() = precomputedSlices?.videoRows ?: fallbackVideoRows
 
-    val visibleApps: List<ShareableAppInfo> by lazy {
+    private val fallbackVisibleApps: List<ShareableAppInfo> by lazy {
         val q = appSearchQuery.trim().lowercase()
         val matched = if (q.isEmpty()) {
             installedApps
@@ -148,26 +175,34 @@ data class SendUiState(
             SendAppSortOption.RECENT -> matched.sortedByDescending { it.installedAtEpochMillis }
         }
     }
+    val visibleApps: List<ShareableAppInfo>
+        get() = precomputedSlices?.visibleApps ?: fallbackVisibleApps
 
-    val selectedApps: List<ShareableAppInfo> by lazy {
+    private val fallbackSelectedApps: List<ShareableAppInfo> by lazy {
         if (selectedAppPackages.isEmpty()) {
             emptyList()
         } else {
             installedApps.filter { it.packageName in selectedAppPackages }
         }
     }
+    val selectedApps: List<ShareableAppInfo>
+        get() = precomputedSlices?.selectedApps ?: fallbackSelectedApps
 
-    val recentSelectedFilesPreview: List<LocalFileEntry> by lazy {
+    private val fallbackRecentSelectedFilesPreview: List<LocalFileEntry> by lazy {
         allSelectedFiles.take(12)
     }
+    val recentSelectedFilesPreview: List<LocalFileEntry>
+        get() = precomputedSlices?.recentSelectedFilesPreview ?: fallbackRecentSelectedFilesPreview
 
-    val visibleBrowsedFiles: List<LocalFileEntry> by lazy {
+    private val fallbackVisibleBrowsedFiles: List<LocalFileEntry> by lazy {
         if (activeCategory == null) {
             browsedFiles
         } else {
             browsedFiles.filter { it.category == activeCategory }
         }
     }
+    val visibleBrowsedFiles: List<LocalFileEntry>
+        get() = precomputedSlices?.visibleBrowsedFiles ?: fallbackVisibleBrowsedFiles
 }
 
 class SendViewModel(
@@ -228,12 +263,76 @@ class SendViewModel(
     private var filesLoadedOnce = false
     private var lastSubmittedQrInput: String? = null
 
-    private val selectionFlow = combine(
+    private val browserAndFilesWithSlicesFlow = combine(
         browserState,
-        sessionController.selectedSendFiles,
+        sessionController.selectedSendFiles
+    ) { browser, files ->
+        val filteredFiles = if (browser.activeCategory == null) {
+            files
+        } else {
+            files.filter { it.category == browser.activeCategory }
+        }
+        val selectedUriSet = files.mapTo(HashSet(files.size.coerceAtLeast(16))) { it.uriString }
+        val availableAlbums = browser.photos.map { it.albumName }.distinct().sorted()
+        val visiblePhotos = when (browser.photoFilter) {
+            SendPhotoFilter.ALL -> browser.photos
+            SendPhotoFilter.RECENT -> browser.photos.sortedByDescending { it.dateModifiedEpochMillis }.take(30)
+            SendPhotoFilter.ALBUMS -> if (browser.selectedAlbum.isNullOrBlank()) {
+                browser.photos
+            } else {
+                browser.photos.filter { it.albumName == browser.selectedAlbum }
+            }
+        }
+        val visiblePhotoRows = visiblePhotos.chunked(3)
+        val videoRows = browser.videos.chunked(2)
+        val q = browser.appSearchQuery.trim().lowercase()
+        val matchedApps = if (q.isEmpty()) {
+            browser.installedApps
+        } else {
+            browser.installedApps.filter {
+                it.appName.lowercase().contains(q) ||
+                    it.packageName.lowercase().contains(q) ||
+                    it.categoryLabel.lowercase().contains(q)
+            }
+        }
+        val visibleApps = when (browser.appSortOption) {
+            SendAppSortOption.NAME -> matchedApps.sortedBy { it.appName.lowercase() }
+            SendAppSortOption.SIZE -> matchedApps.sortedByDescending { it.totalApkSizeBytes ?: 0L }
+            SendAppSortOption.RECENT -> matchedApps.sortedByDescending { it.installedAtEpochMillis }
+        }
+        val selectedApps = if (browser.selectedAppPackages.isEmpty()) {
+            emptyList()
+        } else {
+            browser.installedApps.filter { it.packageName in browser.selectedAppPackages }
+        }
+        val recentSelectedFilesPreview = files.take(12)
+        val visibleBrowsedFiles = if (browser.activeCategory == null) {
+            browser.browsedFiles
+        } else {
+            browser.browsedFiles.filter { it.category == browser.activeCategory }
+        }
+        val slices = SendPrecomputedSlices(
+            filteredFiles = filteredFiles,
+            selectedUriSet = selectedUriSet,
+            availableAlbums = availableAlbums,
+            visiblePhotos = visiblePhotos,
+            visiblePhotoRows = visiblePhotoRows,
+            videoRows = videoRows,
+            visibleApps = visibleApps,
+            selectedApps = selectedApps,
+            recentSelectedFilesPreview = recentSelectedFilesPreview,
+            visibleBrowsedFiles = visibleBrowsedFiles,
+            selectedAppBytes = selectedApps.sumOf { it.totalApkSizeBytes ?: 0L },
+            selectedFileBytes = files.sumOf { it.sizeBytes }
+        )
+        Triple(browser, files, slices)
+    }
+
+    private val selectionFlow = combine(
+        browserAndFilesWithSlicesFlow,
         trustedDeviceRepository.observeTrustedDevices()
-    ) { browser, files, trusted ->
-        Triple(browser, files, trusted)
+    ) { (browser, files, slices), trusted ->
+        Quad(browser, files, slices, trusted)
     }
 
     private val smartFlow = combine(
@@ -283,21 +382,17 @@ class SendViewModel(
         selectionFlow,
         networkFlow,
         transferFlow
-    ) { (browser, files, trusted), net, (activeTransfers, starting) ->
-        val filtered = if (browser.activeCategory == null) {
-            files
-        } else {
-            files.filter { it.category == browser.activeCategory }
-        }
-        val selectedApps = browser.installedApps.filter { it.packageName in browser.selectedAppPackages }
-        val appBytes = selectedApps.sumOf { it.totalApkSizeBytes ?: 0L }
-        val fileBytes = files.sumOf { it.sizeBytes }
+    ) { selection, net, (activeTransfers, starting) ->
+        val browser = selection.a
+        val files = selection.b
+        val slices = selection.c
+        val trusted = selection.d
 
         SendUiState(
             activeTab = browser.activeTab,
             activeCategory = browser.activeCategory,
             allSelectedFiles = files,
-            filteredFiles = filtered,
+            filteredFiles = slices.filteredFiles,
             photos = browser.photos,
             photoFilter = browser.photoFilter,
             selectedAlbum = browser.selectedAlbum,
@@ -314,7 +409,7 @@ class SendViewModel(
             browsedFiles = browser.browsedFiles,
             isLoadingBrowsedFiles = browser.isLoadingBrowsedFiles,
             selectedCount = files.size + browser.selectedAppPackages.size,
-            totalSelectedBytes = fileBytes + appBytes,
+            totalSelectedBytes = slices.selectedFileBytes + slices.selectedAppBytes,
             trustedDevices = trusted,
             discoveredDevices = net.discovered,
             discoveryStatus = net.discoveryStatus,
@@ -325,19 +420,9 @@ class SendViewModel(
             scannerState = net.scannerState,
             activeTransferCount = activeTransfers,
             isStartingTransfer = starting,
-            feedbackMessage = net.feedback
-        ).also { built ->
-            // Pre-compute lazy derived collections on defaultDispatcher before UI collection
-            built.selectedUriSet
-            built.availableAlbums
-            built.visiblePhotos
-            built.visiblePhotoRows
-            built.videoRows
-            built.visibleApps
-            built.selectedApps
-            built.recentSelectedFilesPreview
-            built.visibleBrowsedFiles
-        }
+            feedbackMessage = net.feedback,
+            precomputedSlices = slices
+        )
     }.flowOn(defaultDispatcher).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -630,7 +715,7 @@ class SendViewModel(
         filesLoadedOnce = true
         viewModelScope.launch {
             browserState.update { it.copy(isLoadingBrowsedFiles = true) }
-            val categories = listOf(
+            val categories = setOf(
                 FileCategory.DOCUMENTS,
                 FileCategory.AUDIO,
                 FileCategory.ARCHIVES,
@@ -639,13 +724,22 @@ class SendViewModel(
                 FileCategory.OTHER
             )
             val collected = linkedMapOf<String, LocalFileEntry>()
-            for (cat in categories) {
-                when (val res = repo.queryByCategory(cat)) {
-                    is AppResult.Success -> {
-                        res.data.filter { !it.isDirectory && it.isAccessible }
-                            .forEach { collected[it.uriString] = it }
+            when (val fullScan = repo.scanAccessibleMedia()) {
+                is AppResult.Success -> {
+                    fullScan.data.asSequence()
+                        .filter { !it.isDirectory && it.isAccessible && it.category in categories }
+                        .forEach { collected[it.uriString] = it }
+                }
+                is AppResult.Failure -> {
+                    for (cat in categories) {
+                        when (val res = repo.queryByCategory(cat)) {
+                            is AppResult.Success -> {
+                                res.data.filter { !it.isDirectory && it.isAccessible }
+                                    .forEach { collected[it.uriString] = it }
+                            }
+                            is AppResult.Failure -> Unit
+                        }
                     }
-                    is AppResult.Failure -> Unit
                 }
             }
             browserState.update {

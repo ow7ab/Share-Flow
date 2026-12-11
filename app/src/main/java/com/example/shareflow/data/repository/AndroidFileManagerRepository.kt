@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -64,6 +66,7 @@ class AndroidFileManagerRepository(
     private var cachedMediaIndexTimestampMs: Long = 0L
 
     private val directoryCache = ConcurrentHashMap<String, DirectoryCacheEntry>()
+    private val scanMutex = Mutex()
 
     override fun getCachedMediaSnapshot(): List<LocalFileEntry>? {
         val cached = cachedMediaIndex ?: return null
@@ -113,41 +116,49 @@ class AndroidFileManagerRepository(
     override suspend fun scanAccessibleMedia(): AppResult<List<LocalFileEntry>> =
         withContext(dispatchers.io) {
             val now = System.currentTimeMillis()
-            val cached = cachedMediaIndex
-            if (cached != null && (now - cachedMediaIndexTimestampMs) in 0 until MEDIA_CACHE_TTL_MS) {
-                return@withContext AppResult.Success(cached)
+            val fastCached = cachedMediaIndex
+            if (fastCached != null && (now - cachedMediaIndexTimestampMs) in 0 until MEDIA_CACHE_TTL_MS) {
+                return@withContext AppResult.Success(fastCached)
             }
 
-            refreshGrantedDirectories()
+            scanMutex.withLock {
+                val lockedNow = System.currentTimeMillis()
+                val cached = cachedMediaIndex
+                if (cached != null && (lockedNow - cachedMediaIndexTimestampMs) in 0 until MEDIA_CACHE_TTL_MS) {
+                    return@withLock AppResult.Success(cached)
+                }
 
-            val (mediaResult, receivedEntries, safEntries) = coroutineScope {
-                val mediaDeferred = async(dispatchers.io) {
-                    mediaStoreScanner.scanAccessibleMediaParallel(dispatchers.io)
+                refreshGrantedDirectories()
+
+                val (mediaResult, receivedEntries, safEntries) = coroutineScope {
+                    val mediaDeferred = async(dispatchers.io) {
+                        mediaStoreScanner.scanAccessibleMediaParallel(dispatchers.io)
+                    }
+                    val receivedDeferred = async(dispatchers.io) {
+                        scanReceivedDirectoryEntries()
+                    }
+                    val safDeferred = async(dispatchers.io) {
+                        scanGrantedSafDirectoriesRecursiveParallel()
+                    }
+                    Triple(
+                        mediaDeferred.await(),
+                        receivedDeferred.await(),
+                        safDeferred.await()
+                    )
                 }
-                val receivedDeferred = async(dispatchers.io) {
-                    scanReceivedDirectoryEntries()
-                }
-                val safDeferred = async(dispatchers.io) {
-                    scanGrantedSafDirectoriesRecursiveParallel()
-                }
-                Triple(
-                    mediaDeferred.await(),
-                    receivedDeferred.await(),
-                    safDeferred.await()
+
+                val mediaEntries = (mediaResult as? AppResult.Success)?.data.orEmpty()
+                val merged = mergeDeduplicatedEntries(
+                    primary = mediaEntries,
+                    secondary = if (safEntries.isEmpty()) receivedEntries else receivedEntries + safEntries
                 )
-            }
-
-            val mediaEntries = (mediaResult as? AppResult.Success)?.data.orEmpty()
-            val merged = mergeDeduplicatedEntries(
-                primary = mediaEntries,
-                secondary = if (safEntries.isEmpty()) receivedEntries else receivedEntries + safEntries
-            )
-            if (merged.isEmpty() && mediaResult is AppResult.Failure && grantedDirectoriesState.value.isEmpty()) {
-                mediaResult
-            } else {
-                cachedMediaIndex = merged
-                cachedMediaIndexTimestampMs = System.currentTimeMillis()
-                AppResult.Success(merged)
+                if (merged.isEmpty() && mediaResult is AppResult.Failure && grantedDirectoriesState.value.isEmpty()) {
+                    mediaResult
+                } else {
+                    cachedMediaIndex = merged
+                    cachedMediaIndexTimestampMs = System.currentTimeMillis()
+                    AppResult.Success(merged)
+                }
             }
         }
 

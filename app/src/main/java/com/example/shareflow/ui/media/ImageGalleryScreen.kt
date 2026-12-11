@@ -351,24 +351,37 @@ fun ImageGalleryScreen(
                                 items = uiState.visibleImages,
                                 key = { _, img -> img.uriString }
                             ) { index, image ->
-                                GalleryGridTile(
-                                    image = image,
-                                    index = index,
-                                    formattedSize = ShareFlowFormatters.formatBytes(image.sizeBytes, locale),
-                                    onClick = { viewModel.openViewer(index) },
-                                    onDetails = {
+                                val formattedSize = remember(image.sizeBytes, locale) {
+                                    ShareFlowFormatters.formatBytes(image.sizeBytes, locale)
+                                }
+                                val onTileClick = remember(index) { { viewModel.openViewer(index) } }
+                                val onTileDetails = remember(index) {
+                                    {
                                         viewModel.openViewer(index)
                                         viewModel.toggleMetadataSheet(true)
-                                    },
-                                    onShare = { shareImage(image) },
-                                    onSend = {
+                                    }
+                                }
+                                val onTileShare = remember(image.uriString) { { shareImage(image) } }
+                                val onTileSend = remember(image.uriString) {
+                                    {
                                         container.localSessionController.addSelectedFiles(
                                             listOf(image.toViewerFileEntry())
                                         )
                                         onNavigateToSend()
-                                    },
-                                    onMoveToVault = { vaultInspectImage = image },
-                                    onDelete = { viewModel.requestDelete(image) },
+                                    }
+                                }
+                                val onTileMoveToVault = remember(image.uriString) { { vaultInspectImage = image } }
+                                val onTileDelete = remember(image.uriString) { { viewModel.requestDelete(image) } }
+                                GalleryGridTile(
+                                    image = image,
+                                    index = index,
+                                    formattedSize = formattedSize,
+                                    onClick = onTileClick,
+                                    onDetails = onTileDetails,
+                                    onShare = onTileShare,
+                                    onSend = onTileSend,
+                                    onMoveToVault = onTileMoveToVault,
+                                    onDelete = onTileDelete,
                                     modifier = Modifier.testTag("gallery_grid_item_$index")
                                 )
                             }
@@ -419,7 +432,7 @@ private fun GalleryGridTile(
     var menuExpanded by remember { mutableStateOf(false) }
     val thumbnailRequest = com.example.shareflow.core.common.rememberThumbnailImageRequest(
         uriString = image.uriString,
-        targetSizePx = 280,
+        targetSizePx = ShareFlowDesign.performanceProfile.gridThumbnailMaxPx,
         isVideo = false
     )
     val cardShape = ShareFlowDesign.shapes.card
@@ -709,7 +722,11 @@ private fun FullScreenImageViewer(
 
 @Composable
 private fun ZoomableImagePage(image: MediaImageItem) {
-    val context = LocalContext.current
+    val maxPreviewPx = ShareFlowDesign.performanceProfile.previewMaxSizePx
+    val previewRequest = com.example.shareflow.core.common.rememberPreviewImageRequest(
+        uriString = image.uriString,
+        maxSizePx = maxPreviewPx
+    )
     var scale by remember(image.uriString) { mutableFloatStateOf(1f) }
     var offset by remember(image.uriString) { mutableStateOf(Offset.Zero) }
 
@@ -745,9 +762,7 @@ private fun ZoomableImagePage(image: MediaImageItem) {
         contentAlignment = Alignment.Center
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(Uri.parse(image.uriString))
-                .build(),
+            model = previewRequest,
             contentDescription = image.displayName,
             contentScale = ContentScale.Fit,
             modifier = Modifier

@@ -1,17 +1,14 @@
 # ==============================================================================
-# ShareFlow Production R8 Full Mode / ProGuard Configuration
-# Aggressive code shrinking, DEX compaction, and resource optimization while
-# strictly preserving all essential Android components, Room, DataStore, FCM,
-# Coroutines, Lifecycle, CameraX, Media3, Biometric, Coil, and OkHttp.
+# ShareFlow Production R8 / ProGuard Configuration
+# Code shrinking, DEX compaction, and resource optimization while strictly
+# preserving Android components, Room, DataStore, FCM, Coroutines, CameraX,
+# Media3, Biometric, Coil, and OkHttp without multi-minute R8 build timeouts.
 # ==============================================================================
-
--allowaccessmodification
--mergeinterfacesaggressively
--repackageclasses 'sf'
 
 # Preserve compact stack-trace locations + runtime annotations required by Compose & Room
 -keepattributes SourceFile,LineNumberTable,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations,AnnotationDefault,Exceptions
 -renamesourcefileattribute SourceFile
+-dontoptimize
 
 # ------------------------------------------------------------------------------
 # 1. Essential Android Framework & Manifest-Referenced Entrypoints

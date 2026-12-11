@@ -268,8 +268,8 @@ jobs:
             exit 1
           fi
 
-          if ! printf '%s' "$RELEASE_TAG" | grep -Eq '^([1-9][0-9]*|[vV][1-9][0-9]*|v[0-9]+\.[0-9]+\.[0-9]+)$'; then
-            echo "::error::Release tag '$RELEASE_TAG' must be a positive numeric version (e.g. 28) matching versionCode."
+          if ! printf '%s' "$RELEASE_TAG" | grep -Eq '^([1-9][0-9]*|[vV][1-9][0-9]*|[vV][0-9]+\.[0-9]+\.[0-9]+)$'; then
+            echo "::error::Release tag '$RELEASE_TAG' must be a valid positive numeric version or semantic tag (e.g. v0.0.1 / V0.0.1)."
             exit 1
           fi
 
@@ -719,8 +719,8 @@ jobs:
           MIN_SDK=$(printf '%s\n' "$BADGING" | sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)
           HAS_LAUNCHER=$(printf '%s\n' "$BADGING" | grep -c "^launchable-activity:" || true)
 
-          if [ "$PKG_NAME" != "com.shareflow" ]; then
-            echo "::error::Unexpected package name '$PKG_NAME'. Expected 'com.shareflow'."
+          if [ "$PKG_NAME" != "com.share.ow7ab" ]; then
+            echo "::error::Unexpected package name '$PKG_NAME'. Expected 'com.share.ow7ab'."
             exit 1
           fi
           if [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ] || [ "$HAS_LAUNCHER" -lt 1 ]; then
@@ -1139,7 +1139,7 @@ jobs:
               echo "| **Version** | \`v${VERSION_NAME}\` (Build \`${VERSION_CODE}\`) |"
             fi
             echo "| **Release Tag** | \`${RELEASE_TAG}\` |"
-            echo "| **Application ID** | \`com.shareflow\` |"
+            echo "| **Application ID** | \`com.share.ow7ab\` |"
             echo "| **Unified Primary Repo** | \`${PUBLIC_REPO}\` |"
             echo "| **Official Website** | ${PORTAL_URL} |"
             echo "| **Update Manifest (\`version.json\`)** | ${PORTAL_URL%/}/version.json |"

@@ -1,6 +1,7 @@
 package com.example.shareflow.media
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -9,6 +10,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.LruCache
 import com.example.shareflow.core.common.AppError
 import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.core.common.Clock
@@ -30,9 +32,14 @@ import com.example.shareflow.domain.repository.FileManagerRepository
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -51,21 +58,117 @@ class MediaCenterRepository(
     private val appContext = context.applicationContext
     private val contentResolver: ContentResolver = appContext.contentResolver
 
+    private val imageMetaCache = LruCache<String, MediaImageItem>(IMAGE_META_CACHE_MAX)
+    private val videoMetaCache = LruCache<String, MediaVideoItem>(VIDEO_META_CACHE_MAX)
+    private val audioMetaCache = LruCache<String, MediaAudioTrack>(AUDIO_META_CACHE_MAX)
+
+    private data class BatchImageMeta(
+        val albumName: String?,
+        val widthPx: Int,
+        val heightPx: Int,
+        val orientationLabel: String?
+    )
+
+    private data class BatchVideoMeta(
+        val folderName: String?,
+        val widthPx: Int,
+        val heightPx: Int,
+        val durationMs: Long
+    )
+
+    private data class BatchAudioMeta(
+        val title: String?,
+        val artist: String?,
+        val album: String?,
+        val durationMs: Long
+    )
+
+    private fun entryCacheKey(entry: LocalFileEntry): String =
+        "${entry.uriString}|${entry.sizeBytes}|${entry.lastModifiedEpochMillis}"
+
     suspend fun loadImages(extraUris: List<String> = emptyList()): AppResult<List<MediaImageItem>> =
         withContext(dispatchers.io) {
             val baseEntries = when (val res = fileManagerRepository.queryByCategory(FileCategory.IMAGES)) {
                 is AppResult.Success -> res.data
                 is AppResult.Failure -> emptyList()
             }
+            val validEntries = baseEntries.filter { !it.isDirectory && it.isAccessible }
+            val batchMeta = if (validEntries.any { it.uriString.startsWith("content://media/") }) {
+                queryBatchImageMetadata()
+            } else {
+                emptyMap()
+            }
+
             val byUri = linkedMapOf<String, MediaImageItem>()
-            for (entry in baseEntries) {
-                if (entry.isDirectory || !entry.isAccessible) continue
-                inspectImageFromEntry(entry)?.let { byUri[it.uriString] = it }
+            val pendingFallback = ArrayList<LocalFileEntry>()
+
+            for (entry in validEntries) {
+                val cacheKey = entryCacheKey(entry)
+                val cached = imageMetaCache.get(cacheKey)
+                if (cached != null) {
+                    byUri[entry.uriString] = cached
+                    continue
+                }
+                val batch = batchMeta[entry.uriString]
+                if (batch != null) {
+                    val uri = runCatching { Uri.parse(entry.uriString) }.getOrNull()
+                    val item = MediaImageItem(
+                        uriString = entry.uriString,
+                        displayName = entry.displayName,
+                        albumName = batch.albumName ?: uri?.let(::inferFolderNameFromUri) ?: DEFAULT_ALBUM_NAME,
+                        mimeType = entry.mimeType,
+                        sizeBytes = entry.sizeBytes,
+                        widthPx = batch.widthPx,
+                        heightPx = batch.heightPx,
+                        dateModifiedEpochMillis = entry.lastModifiedEpochMillis,
+                        cameraModel = null,
+                        orientationLabel = batch.orientationLabel ?: "Normal",
+                        canDelete = entry.capabilities.canDelete
+                    )
+                    imageMetaCache.put(cacheKey, item)
+                    byUri[entry.uriString] = item
+                } else {
+                    pendingFallback.add(entry)
+                }
             }
-            for (uriStr in extraUris) {
-                if (uriStr.isBlank() || byUri.containsKey(uriStr)) continue
-                inspectImageUri(uriStr)?.let { byUri[it.uriString] = it }
+
+            if (pendingFallback.isNotEmpty()) {
+                val semaphore = Semaphore(FALLBACK_CONCURRENCY)
+                val inspected = coroutineScope {
+                    pendingFallback.map { entry ->
+                        async(dispatchers.io) {
+                            semaphore.withPermit {
+                                inspectImageFromEntry(entry)?.also { item ->
+                                    imageMetaCache.put(entryCacheKey(entry), item)
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+                for (item in inspected) {
+                    if (item != null) {
+                        byUri[item.uriString] = item
+                    }
+                }
             }
+
+            val missingExtras = extraUris.filter { it.isNotBlank() && !byUri.containsKey(it) }
+            if (missingExtras.isNotEmpty()) {
+                val semaphore = Semaphore(FALLBACK_CONCURRENCY)
+                val inspectedExtras = coroutineScope {
+                    missingExtras.map { uriStr ->
+                        async(dispatchers.io) {
+                            semaphore.withPermit { inspectImageUri(uriStr) }
+                        }
+                    }.awaitAll()
+                }
+                for (item in inspectedExtras) {
+                    if (item != null) {
+                        byUri[item.uriString] = item
+                    }
+                }
+            }
+
             AppResult.Success(
                 byUri.values.sortedByDescending { it.dateModifiedEpochMillis }
             )
@@ -102,24 +205,98 @@ class MediaCenterRepository(
                 is AppResult.Failure -> emptyList()
             }
             val savedStates = mediaPlaybackDao.getAll().associateBy { it.mediaUri }
-            val byUri = linkedMapOf<String, MediaVideoItem>()
+            val validEntries = baseEntries.filter { !it.isDirectory && it.isAccessible }
+            val batchMeta = if (validEntries.any { it.uriString.startsWith("content://media/") }) {
+                queryBatchVideoMetadata()
+            } else {
+                emptyMap()
+            }
 
-            for (entry in baseEntries) {
-                if (entry.isDirectory || !entry.isAccessible) continue
-                inspectVideoUri(
-                    uriString = entry.uriString,
-                    fallbackEntry = entry,
-                    savedState = savedStates[entry.uriString]
-                )?.let { byUri[it.uriString] = it }
+            val byUri = linkedMapOf<String, MediaVideoItem>()
+            val pendingFallback = ArrayList<LocalFileEntry>()
+
+            for (entry in validEntries) {
+                val cacheKey = entryCacheKey(entry)
+                val state = savedStates[entry.uriString]
+                val cached = videoMetaCache.get(cacheKey)
+                if (cached != null) {
+                    byUri[entry.uriString] = cached.copy(
+                        durationMs = cached.durationMs.takeIf { it > 0L } ?: (state?.durationMs ?: 0L),
+                        lastPositionMs = state?.positionMs ?: 0L,
+                        lastPlaybackSpeed = state?.playbackSpeed ?: 1.0f
+                    )
+                    continue
+                }
+                val batch = batchMeta[entry.uriString]
+                if (batch != null) {
+                    val uri = runCatching { Uri.parse(entry.uriString) }.getOrNull()
+                    val item = MediaVideoItem(
+                        uriString = entry.uriString,
+                        displayName = entry.displayName,
+                        folderName = batch.folderName ?: uri?.let(::inferFolderNameFromUri) ?: DEFAULT_VIDEO_FOLDER,
+                        mimeType = entry.mimeType,
+                        sizeBytes = entry.sizeBytes,
+                        durationMs = batch.durationMs.takeIf { it > 0L } ?: (state?.durationMs ?: 0L),
+                        widthPx = batch.widthPx,
+                        heightPx = batch.heightPx,
+                        dateModifiedEpochMillis = entry.lastModifiedEpochMillis,
+                        lastPositionMs = state?.positionMs ?: 0L,
+                        lastPlaybackSpeed = state?.playbackSpeed ?: 1.0f
+                    )
+                    videoMetaCache.put(cacheKey, item)
+                    byUri[entry.uriString] = item
+                } else {
+                    pendingFallback.add(entry)
+                }
             }
-            for (uriStr in extraUris) {
-                if (uriStr.isBlank() || byUri.containsKey(uriStr)) continue
-                inspectVideoUri(
-                    uriString = uriStr,
-                    fallbackEntry = null,
-                    savedState = savedStates[uriStr]
-                )?.let { byUri[it.uriString] = it }
+
+            if (pendingFallback.isNotEmpty()) {
+                val semaphore = Semaphore(VIDEO_RETRIEVER_CONCURRENCY)
+                val inspected = coroutineScope {
+                    pendingFallback.map { entry ->
+                        async(dispatchers.io) {
+                            semaphore.withPermit {
+                                inspectVideoUri(
+                                    uriString = entry.uriString,
+                                    fallbackEntry = entry,
+                                    savedState = savedStates[entry.uriString]
+                                )?.also { item ->
+                                    videoMetaCache.put(entryCacheKey(entry), item)
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+                for (item in inspected) {
+                    if (item != null) {
+                        byUri[item.uriString] = item
+                    }
+                }
             }
+
+            val missingExtras = extraUris.filter { it.isNotBlank() && !byUri.containsKey(it) }
+            if (missingExtras.isNotEmpty()) {
+                val semaphore = Semaphore(VIDEO_RETRIEVER_CONCURRENCY)
+                val inspectedExtras = coroutineScope {
+                    missingExtras.map { uriStr ->
+                        async(dispatchers.io) {
+                            semaphore.withPermit {
+                                inspectVideoUri(
+                                    uriString = uriStr,
+                                    fallbackEntry = null,
+                                    savedState = savedStates[uriStr]
+                                )
+                            }
+                        }
+                    }.awaitAll()
+                }
+                for (item in inspectedExtras) {
+                    if (item != null) {
+                        byUri[item.uriString] = item
+                    }
+                }
+            }
+
             AppResult.Success(
                 byUri.values.sortedByDescending { it.dateModifiedEpochMillis }
             )
@@ -170,24 +347,95 @@ class MediaCenterRepository(
                 is AppResult.Failure -> emptyList()
             }
             val savedStates = mediaPlaybackDao.getAll().associateBy { it.mediaUri }
-            val byUri = linkedMapOf<String, MediaAudioTrack>()
+            val validEntries = baseEntries.filter { !it.isDirectory && it.isAccessible }
+            val batchMeta = if (validEntries.any { it.uriString.startsWith("content://media/") }) {
+                queryBatchAudioMetadata()
+            } else {
+                emptyMap()
+            }
 
-            for (entry in baseEntries) {
-                if (entry.isDirectory || !entry.isAccessible) continue
-                inspectAudioUri(
-                    uriString = entry.uriString,
-                    fallbackEntry = entry,
-                    savedState = savedStates[entry.uriString]
-                )?.let { byUri[it.uriString] = it }
+            val byUri = linkedMapOf<String, MediaAudioTrack>()
+            val pendingFallback = ArrayList<LocalFileEntry>()
+
+            for (entry in validEntries) {
+                val cacheKey = entryCacheKey(entry)
+                val state = savedStates[entry.uriString]
+                val cached = audioMetaCache.get(cacheKey)
+                if (cached != null) {
+                    byUri[entry.uriString] = cached.copy(
+                        durationMs = cached.durationMs.takeIf { it > 0L } ?: (state?.durationMs ?: 0L),
+                        lastPositionMs = state?.positionMs ?: 0L
+                    )
+                    continue
+                }
+                val batch = batchMeta[entry.uriString]
+                if (batch != null) {
+                    val cleanTitle = batch.title?.takeIf { it.isNotBlank() }
+                        ?: entry.displayName.substringBeforeLast('.').ifBlank { entry.displayName }
+                    val item = MediaAudioTrack(
+                        uriString = entry.uriString,
+                        title = cleanTitle,
+                        artist = batch.artist?.takeIf { it.isNotBlank() } ?: DEFAULT_ARTIST,
+                        album = batch.album?.takeIf { it.isNotBlank() } ?: DEFAULT_MUSIC_ALBUM,
+                        mimeType = entry.mimeType,
+                        sizeBytes = entry.sizeBytes,
+                        durationMs = batch.durationMs.takeIf { it > 0L } ?: (state?.durationMs ?: 0L),
+                        lastPositionMs = state?.positionMs ?: 0L
+                    )
+                    audioMetaCache.put(cacheKey, item)
+                    byUri[entry.uriString] = item
+                } else {
+                    pendingFallback.add(entry)
+                }
             }
-            for (uriStr in extraUris) {
-                if (uriStr.isBlank() || byUri.containsKey(uriStr)) continue
-                inspectAudioUri(
-                    uriString = uriStr,
-                    fallbackEntry = null,
-                    savedState = savedStates[uriStr]
-                )?.let { byUri[it.uriString] = it }
+
+            if (pendingFallback.isNotEmpty()) {
+                val semaphore = Semaphore(FALLBACK_CONCURRENCY)
+                val inspected = coroutineScope {
+                    pendingFallback.map { entry ->
+                        async(dispatchers.io) {
+                            semaphore.withPermit {
+                                inspectAudioUri(
+                                    uriString = entry.uriString,
+                                    fallbackEntry = entry,
+                                    savedState = savedStates[entry.uriString]
+                                )?.also { item ->
+                                    audioMetaCache.put(entryCacheKey(entry), item)
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+                for (item in inspected) {
+                    if (item != null) {
+                        byUri[item.uriString] = item
+                    }
+                }
             }
+
+            val missingExtras = extraUris.filter { it.isNotBlank() && !byUri.containsKey(it) }
+            if (missingExtras.isNotEmpty()) {
+                val semaphore = Semaphore(FALLBACK_CONCURRENCY)
+                val inspectedExtras = coroutineScope {
+                    missingExtras.map { uriStr ->
+                        async(dispatchers.io) {
+                            semaphore.withPermit {
+                                inspectAudioUri(
+                                    uriString = uriStr,
+                                    fallbackEntry = null,
+                                    savedState = savedStates[uriStr]
+                                )
+                            }
+                        }
+                    }.awaitAll()
+                }
+                for (item in inspectedExtras) {
+                    if (item != null) {
+                        byUri[item.uriString] = item
+                    }
+                }
+            }
+
             AppResult.Success(
                 byUri.values.sortedBy { it.title.lowercase() }
             )
@@ -357,6 +605,7 @@ class MediaCenterRepository(
             val file = uri.path?.let { File(it) }
             if (file != null && file.exists() && file.delete()) {
                 mediaPlaybackDao.deleteByUri(uriString)
+                evictCachedUri(uriString)
                 return@withContext AppResult.Success(
                     FileOperationResult(succeededUris = listOf(uriString), failures = emptyList())
                 )
@@ -366,8 +615,22 @@ class MediaCenterRepository(
         val res = fileManagerRepository.deleteFiles(listOf(uriString))
         if (res is AppResult.Success && res.data.succeededCount > 0) {
             mediaPlaybackDao.deleteByUri(uriString)
+            evictCachedUri(uriString)
         }
         res
+    }
+
+    private fun evictCachedUri(uriString: String) {
+        val prefix = "$uriString|"
+        imageMetaCache.snapshot().keys.forEach { key ->
+            if (key.startsWith(prefix)) imageMetaCache.remove(key)
+        }
+        videoMetaCache.snapshot().keys.forEach { key ->
+            if (key.startsWith(prefix)) videoMetaCache.remove(key)
+        }
+        audioMetaCache.snapshot().keys.forEach { key ->
+            if (key.startsWith(prefix)) audioMetaCache.remove(key)
+        }
     }
 
     fun createShareImageIntent(image: MediaImageItem): Intent? {
@@ -594,6 +857,168 @@ class MediaCenterRepository(
         return if (segments.size >= 2) segments[segments.size - 2]?.takeIf { it.isNotBlank() } else null
     }
 
+    private fun queryBatchImageMetadata(): Map<String, BatchImageMeta> {
+        val result = HashMap<String, BatchImageMeta>()
+        runCatching {
+            val projection = arrayOf(
+                MediaStore.Images.Media._ID,
+                MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+                MediaStore.MediaColumns.WIDTH,
+                MediaStore.MediaColumns.HEIGHT,
+                MediaStore.Images.ImageColumns.ORIENTATION
+            )
+            contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(MediaStore.Images.Media._ID)
+                val bucketIdx = cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+                val widthIdx = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH)
+                val heightIdx = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
+                val orientIdx = cursor.getColumnIndex(MediaStore.Images.ImageColumns.ORIENTATION)
+                if (idIdx < 0) return@use
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idIdx)
+                    val uriStr = ContentUris.withAppendedId(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        id
+                    ).toString()
+                    val album = if (bucketIdx >= 0) {
+                        cursor.getString(bucketIdx)?.trim()?.takeIf { it.isNotEmpty() }
+                    } else null
+                    val w = if (widthIdx >= 0 && !cursor.isNull(widthIdx)) cursor.getInt(widthIdx).coerceAtLeast(0) else 0
+                    val h = if (heightIdx >= 0 && !cursor.isNull(heightIdx)) cursor.getInt(heightIdx).coerceAtLeast(0) else 0
+                    val orientDeg = if (orientIdx >= 0 && !cursor.isNull(orientIdx)) cursor.getInt(orientIdx) else 0
+                    val orientLabel = when (orientDeg) {
+                        90 -> "90°"
+                        180 -> "180°"
+                        270 -> "270°"
+                        else -> "Normal"
+                    }
+                    result[uriStr] = BatchImageMeta(
+                        albumName = album,
+                        widthPx = w,
+                        heightPx = h,
+                        orientationLabel = orientLabel
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    private fun queryBatchVideoMetadata(): Map<String, BatchVideoMeta> {
+        val result = HashMap<String, BatchVideoMeta>()
+        runCatching {
+            val projection = arrayOf(
+                MediaStore.Video.Media._ID,
+                MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+                MediaStore.MediaColumns.WIDTH,
+                MediaStore.MediaColumns.HEIGHT,
+                MediaStore.Video.VideoColumns.DURATION
+            )
+            contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(MediaStore.Video.Media._ID)
+                val bucketIdx = cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+                val widthIdx = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH)
+                val heightIdx = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
+                val durationIdx = cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
+                if (idIdx < 0) return@use
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idIdx)
+                    val uriStr = ContentUris.withAppendedId(
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                        id
+                    ).toString()
+                    val folder = if (bucketIdx >= 0) {
+                        cursor.getString(bucketIdx)?.trim()?.takeIf { it.isNotEmpty() }
+                    } else null
+                    val w = if (widthIdx >= 0 && !cursor.isNull(widthIdx)) cursor.getInt(widthIdx).coerceAtLeast(0) else 0
+                    val h = if (heightIdx >= 0 && !cursor.isNull(heightIdx)) cursor.getInt(heightIdx).coerceAtLeast(0) else 0
+                    val durationMs = if (durationIdx >= 0 && !cursor.isNull(durationIdx)) {
+                        cursor.getLong(durationIdx).coerceAtLeast(0L)
+                    } else 0L
+                    result[uriStr] = BatchVideoMeta(
+                        folderName = folder,
+                        widthPx = w,
+                        heightPx = h,
+                        durationMs = durationMs
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    private fun queryBatchAudioMetadata(): Map<String, BatchAudioMeta> {
+        val result = HashMap<String, BatchAudioMeta>()
+        runCatching {
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.AudioColumns.TITLE,
+                MediaStore.Audio.AudioColumns.ARTIST,
+                MediaStore.Audio.AudioColumns.ALBUM,
+                MediaStore.Audio.AudioColumns.DURATION
+            )
+            contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
+                val titleIdx = cursor.getColumnIndex(MediaStore.Audio.AudioColumns.TITLE)
+                val artistIdx = cursor.getColumnIndex(MediaStore.Audio.AudioColumns.ARTIST)
+                val albumIdx = cursor.getColumnIndex(MediaStore.Audio.AudioColumns.ALBUM)
+                val durationIdx = cursor.getColumnIndex(MediaStore.Audio.AudioColumns.DURATION)
+                if (idIdx < 0) return@use
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idIdx)
+                    val uriStr = ContentUris.withAppendedId(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id
+                    ).toString()
+                    val title = if (titleIdx >= 0) {
+                        cursor.getString(titleIdx)?.trim()?.takeIf { it.isNotEmpty() }
+                    } else null
+                    val artist = if (artistIdx >= 0) {
+                        cursor.getString(artistIdx)?.trim()?.takeIf {
+                            it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true)
+                        }
+                    } else null
+                    val album = if (albumIdx >= 0) {
+                        cursor.getString(albumIdx)?.trim()?.takeIf {
+                            it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true)
+                        }
+                    } else null
+                    val durationMs = if (durationIdx >= 0 && !cursor.isNull(durationIdx)) {
+                        cursor.getLong(durationIdx).coerceAtLeast(0L)
+                    } else 0L
+                    result[uriStr] = BatchAudioMeta(
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        durationMs = durationMs
+                    )
+                }
+            }
+        }
+        return result
+    }
+
     companion object {
         const val MEDIA_TYPE_VIDEO = "VIDEO"
         const val MEDIA_TYPE_AUDIO = "AUDIO"
@@ -601,5 +1026,10 @@ class MediaCenterRepository(
         private const val DEFAULT_VIDEO_FOLDER = "Videos"
         private const val DEFAULT_ARTIST = "Unknown Artist"
         private const val DEFAULT_MUSIC_ALBUM = "Local Library"
+        private const val IMAGE_META_CACHE_MAX = 512
+        private const val VIDEO_META_CACHE_MAX = 256
+        private const val AUDIO_META_CACHE_MAX = 512
+        private const val FALLBACK_CONCURRENCY = 6
+        private const val VIDEO_RETRIEVER_CONCURRENCY = 4
     }
 }

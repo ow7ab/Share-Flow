@@ -628,7 +628,7 @@ fun NfcSenderTapCard(
 
 @Composable
 private fun rememberNfcPulseScale(active: Boolean): Float {
-    if (!active) return 1f
+    if (!active || ShareFlowDesign.reducedMotion) return 1f
     val transition = rememberInfiniteTransition(label = "nfc_pulse")
     val scale by transition.animateFloat(
         initialValue = 0.92f,

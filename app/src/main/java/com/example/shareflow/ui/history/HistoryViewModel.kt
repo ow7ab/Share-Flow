@@ -16,8 +16,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -72,32 +74,34 @@ class HistoryViewModel(
         QueryParams(filter = filter, query = query, limit = limit)
     }
 
-    private val pagedRecordsFlow = queryParams.flatMapLatest { params ->
-        val direction = when (params.filter) {
-            HistoryFilter.SENT -> TransferDirection.SENT
-            HistoryFilter.RECEIVED -> TransferDirection.RECEIVED
-            else -> null
+    private val pagedRecordsFlow = queryParams
+        .distinctUntilChanged()
+        .flatMapLatest { params ->
+            val direction = when (params.filter) {
+                HistoryFilter.SENT -> TransferDirection.SENT
+                HistoryFilter.RECEIVED -> TransferDirection.RECEIVED
+                else -> null
+            }
+            val status = when (params.filter) {
+                HistoryFilter.FAILED -> TransferStatus.FAILED
+                HistoryFilter.CANCELLED -> TransferStatus.CANCELLED
+                else -> null
+            }
+            // Request limit + 1 via indexed SQL query and carry params atomically with rows
+            // so filter/query switches never combine new params with stale previous emissions.
+            repository.observeFilteredPage(
+                limit = params.limit + 1,
+                direction = direction,
+                status = status,
+                searchQuery = params.query
+            ).map { fetched -> params to fetched }
         }
-        val status = when (params.filter) {
-            HistoryFilter.FAILED -> TransferStatus.FAILED
-            HistoryFilter.CANCELLED -> TransferStatus.CANCELLED
-            else -> null
-        }
-        // Request limit + 1 via indexed SQL query to know accurately whether another page exists
-        repository.observeFilteredPage(
-            limit = params.limit + 1,
-            direction = direction,
-            status = status,
-            searchQuery = params.query
-        )
-    }
 
     val uiState: StateFlow<TransferHistoryUiState> = combine(
         pagedRecordsFlow,
         repository.observeTotalCount(),
-        queryParams,
         errorState
-    ) { fetchedRaw, totalCount, params, error ->
+    ) { (params, fetchedRaw), totalCount, error ->
         val hasMore = fetchedRaw.size > params.limit
         val pageSlice = if (hasMore) fetchedRaw.take(params.limit) else fetchedRaw
         val unified = LogicalTransferGrouper.unifyHistoryRecordsForDisplay(pageSlice)
@@ -117,7 +121,7 @@ class HistoryViewModel(
             localDeviceName = localDeviceNameProvider(),
             errorMessage = error
         )
-    }.flowOn(defaultDispatcher).stateIn(
+    }.distinctUntilChanged().flowOn(defaultDispatcher).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = TransferHistoryUiState(isLoading = true)

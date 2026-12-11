@@ -155,8 +155,12 @@ fun SendScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val inspected = SafDocumentInspector.inspectUris(context, uris)
-            viewModel.addSelectedFiles(inspected)
+            scope.launch {
+                val inspected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    SafDocumentInspector.inspectUris(context, uris)
+                }
+                viewModel.addSelectedFiles(inspected)
+            }
         }
     }
 

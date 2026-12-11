@@ -264,8 +264,12 @@ internal fun FileManagerHost(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val inspected = SafDocumentInspector.inspectUris(context, uris, FileSource.SAF_DOCUMENT)
-            viewModel.onFilesPicked(inspected)
+            scope.launch {
+                val inspected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    SafDocumentInspector.inspectUris(context, uris, FileSource.SAF_DOCUMENT)
+                }
+                viewModel.onFilesPicked(inspected)
+            }
         }
     }
 
@@ -273,8 +277,12 @@ internal fun FileManagerHost(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val inspected = SafDocumentInspector.inspectUris(context, uris, FileSource.PHOTO_PICKER)
-            viewModel.onFilesPicked(inspected)
+            scope.launch {
+                val inspected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    SafDocumentInspector.inspectUris(context, uris, FileSource.PHOTO_PICKER)
+                }
+                viewModel.onFilesPicked(inspected)
+            }
         }
     }
 

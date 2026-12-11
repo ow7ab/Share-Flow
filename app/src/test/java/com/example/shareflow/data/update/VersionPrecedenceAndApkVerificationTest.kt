@@ -65,7 +65,7 @@ class VersionPrecedenceAndApkVerificationTest {
 
     @Suppress("DEPRECATION")
     private fun makePackageInfo(
-        packageName: String = "com.shareflow",
+        packageName: String = "com.share.ow7ab",
         versionCode: Int,
         versionName: String?,
         signature: Signature? = prodSignature
@@ -188,7 +188,7 @@ class VersionPrecedenceAndApkVerificationTest {
             currentVersionCode = 20,
             currentVersionName = "1.0.19",
             currentSdkInt = 34,
-            expectedPackageName = "com.shareflow",
+            expectedPackageName = "com.share.ow7ab",
             enableGitHubReleasesPrimary = true
         )
 
@@ -251,7 +251,7 @@ class VersionPrecedenceAndApkVerificationTest {
             currentVersionCode = 20,
             currentVersionName = "1.0.19",
             currentSdkInt = 34,
-            expectedPackageName = "com.shareflow",
+            expectedPackageName = "com.share.ow7ab",
             enableGitHubReleasesPrimary = true
         )
 
@@ -299,7 +299,7 @@ class VersionPrecedenceAndApkVerificationTest {
             currentVersionCode = 21,
             currentVersionName = "1.0.20",
             currentSdkInt = 34,
-            expectedPackageName = "com.shareflow",
+            expectedPackageName = "com.share.ow7ab",
             enableGitHubReleasesPrimary = true
         )
 
@@ -326,7 +326,7 @@ class VersionPrecedenceAndApkVerificationTest {
         try {
             val inspect = inspector.inspectUpdateApkDetailed(
                 apkFile = tempApk,
-                expectedPackageName = "com.shareflow",
+                expectedPackageName = "com.share.ow7ab",
                 expectedVersionCode = 20,
                 expectedVersionName = "1.0.19",
                 currentInstalledVersionCode = 21,
@@ -365,7 +365,7 @@ class VersionPrecedenceAndApkVerificationTest {
             currentVersionCode = 20,
             currentVersionName = "1.0.19",
             currentSdkInt = 34,
-            expectedPackageName = "com.shareflow",
+            expectedPackageName = "com.share.ow7ab",
             enableGitHubReleasesPrimary = true
         )
 
@@ -413,7 +413,7 @@ class VersionPrecedenceAndApkVerificationTest {
             currentVersionCode = 20,
             currentVersionName = "1.0.19",
             currentSdkInt = 34,
-            expectedPackageName = "com.shareflow",
+            expectedPackageName = "com.share.ow7ab",
             enableGitHubReleasesPrimary = true
         )
 
@@ -458,7 +458,7 @@ class VersionPrecedenceAndApkVerificationTest {
             currentVersionCode = 20,
             currentVersionName = "1.0.19",
             currentSdkInt = 34,
-            expectedPackageName = "com.shareflow",
+            expectedPackageName = "com.share.ow7ab",
             enableGitHubReleasesPrimary = true,
             preferencesStore = prefs
         )
@@ -499,7 +499,7 @@ class VersionPrecedenceAndApkVerificationTest {
             currentVersionCode = 23,
             currentVersionName = "1.1.0",
             currentSdkInt = 34,
-            expectedPackageName = "com.shareflow",
+            expectedPackageName = "com.share.ow7ab",
             enableGitHubReleasesPrimary = true,
             preferencesStore = prefs
         )
@@ -532,7 +532,7 @@ class VersionPrecedenceAndApkVerificationTest {
             currentVersionCode = 21,
             currentVersionName = "1.0.21",
             currentSdkInt = 34,
-            expectedPackageName = "com.shareflow",
+            expectedPackageName = "com.share.ow7ab",
             enableGitHubReleasesPrimary = true
         )
 
@@ -566,7 +566,7 @@ class VersionPrecedenceAndApkVerificationTest {
             currentVersionCode = 21,
             currentVersionName = "1.0.21",
             currentSdkInt = 34,
-            expectedPackageName = "com.shareflow",
+            expectedPackageName = "com.share.ow7ab",
             enableGitHubReleasesPrimary = true
         )
 
@@ -588,7 +588,7 @@ class VersionPrecedenceAndApkVerificationTest {
         try {
             val result = inspector.inspectUpdateApkDetailed(
                 apkFile = corruptFile,
-                expectedPackageName = "com.shareflow",
+                expectedPackageName = "com.share.ow7ab",
                 expectedVersionCode = 21,
                 expectedVersionName = "1.0.20",
                 currentInstalledVersionCode = 20,
@@ -639,7 +639,7 @@ class VersionPrecedenceAndApkVerificationTest {
             )
             val legacyRes = legacyFallbackInspector.inspectUpdateApkDetailed(
                 apkFile = tempApk,
-                expectedPackageName = "com.shareflow",
+                expectedPackageName = "com.share.ow7ab",
                 expectedVersionCode = 29,
                 expectedVersionName = "29",
                 currentInstalledVersionCode = 28,
@@ -656,7 +656,7 @@ class VersionPrecedenceAndApkVerificationTest {
             )
             val directRes = directBlockInspector.inspectUpdateApkDetailed(
                 apkFile = tempApk,
-                expectedPackageName = "com.shareflow",
+                expectedPackageName = "com.share.ow7ab",
                 expectedVersionCode = 29,
                 expectedVersionName = "29",
                 currentInstalledVersionCode = 28,
@@ -676,7 +676,7 @@ class VersionPrecedenceAndApkVerificationTest {
             )
             val mismatchRes = mismatchInspector.inspectUpdateApkDetailed(
                 apkFile = tempApk,
-                expectedPackageName = "com.shareflow",
+                expectedPackageName = "com.share.ow7ab",
                 expectedVersionCode = 29,
                 expectedVersionName = "29",
                 currentInstalledVersionCode = 28,
@@ -720,7 +720,7 @@ class VersionPrecedenceAndApkVerificationTest {
                 currentVersionCode = 28,
                 currentVersionName = "28",
                 currentSdkInt = 36,
-                expectedPackageName = "com.shareflow",
+                expectedPackageName = "com.share.ow7ab",
                 enableGitHubReleasesPrimary = true
             )
 

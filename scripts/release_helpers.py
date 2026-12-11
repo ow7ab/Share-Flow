@@ -21,11 +21,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-EXPECTED_APPLICATION_ID = "com.shareflow"
+EXPECTED_APPLICATION_ID = "com.share.ow7ab"
 NUMERIC_VERSION_RE = re.compile(r"^[1-9][0-9]*$")
 NUMERIC_TAG_RE = re.compile(r"^[vV]?([1-9][0-9]*)$")
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
-TAG_RE = re.compile(r"^v([0-9]+\.[0-9]+\.[0-9]+)$")
+TAG_RE = re.compile(r"^[vV]([0-9]+\.[0-9]+\.[0-9]+)$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -120,7 +120,7 @@ def validate_prebuild(
                 f"Release tag '{release_tag}' must follow format vX.Y.Z (e.g. v1.0.12) for legacy versionName '{version_name}'."
             )
         expected_tag = f"v{version_name}"
-        if cleaned_tag != expected_tag:
+        if cleaned_tag.lower() != expected_tag.lower():
             raise ValueError(
                 f"Release tag '{release_tag}' does not match versionName '{version_name}' "
                 f"(expected tag '{expected_tag}'). Synchronize app/build.gradle.kts before releasing."

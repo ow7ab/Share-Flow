@@ -122,6 +122,16 @@ class AndroidAppSharingRepository(
      */
     private val receivedApkVerificationCache = LruCache<String, ReceivedApkInfo>(RECEIVED_APK_CACHE_ENTRIES)
 
+    @Volatile
+    private var cachedDiskApkScan: DiskApkScanCache? = null
+
+    private data class DiskApkScanCache(
+        val rootPath: String,
+        val rootLastModified: Long,
+        val capturedAtMs: Long,
+        val canonicalFiles: List<Pair<String, File>>
+    )
+
     override suspend fun listShareableApps(includeSystemApps: Boolean): AppResult<List<InstalledAppInfo>> =
         when (val result = discoverInstalledApps(includeSystemApps)) {
             is AppResult.Success -> AppResult.Success(result.data.map { it.toInstalledAppInfo() })
@@ -401,111 +411,139 @@ class AndroidAppSharingRepository(
     }
 
     override fun observeReceivedApks(): Flow<List<ReceivedApkInfo>> =
-        transferHistoryRepository.observeAllRecords().map { records ->
-            withContext(ioDispatcher) {
-                val receivedApkRecords = records.filter { rec ->
+        transferHistoryRepository.observeAllRecords()
+            .map { records ->
+                records.filter { rec ->
                     rec.direction == TransferDirection.RECEIVED &&
                         rec.status == TransferStatus.COMPLETED_VERIFIED &&
                         (rec.fileType == TransferFileType.APK ||
                             rec.fileName.endsWith(".apk", ignoreCase = true))
                 }
+            }
+            .distinctUntilChanged()
+            .map { receivedApkRecords ->
+                withContext(ioDispatcher) {
+                    val seenCanonicalPaths = mutableSetOf<String>()
+                    val results = mutableListOf<ReceivedApkInfo>()
 
-                val seenCanonicalPaths = mutableSetOf<String>()
-                val results = mutableListOf<ReceivedApkInfo>()
-
-                for (rec in receivedApkRecords) {
-                    // Track all child component canonical paths so the fallback disk scan doesn't duplicate them
-                    rec.components.forEach { comp ->
-                        resolveLocalFileFromUri(comp.localUri)?.let { compFile ->
-                            runCatching { compFile.canonicalPath }.getOrNull()?.let { seenCanonicalPaths.add(it) }
+                    for (rec in receivedApkRecords) {
+                        // Track all child component canonical paths so the fallback disk scan doesn't duplicate them
+                        rec.components.forEach { comp ->
+                            resolveLocalFileFromUri(comp.localUri)?.let { compFile ->
+                                runCatching { compFile.canonicalPath }.getOrNull()?.let { seenCanonicalPaths.add(it) }
+                            }
                         }
-                    }
 
-                    val baseComponent = rec.components.firstOrNull { it.isBaseApk }
-                        ?: rec.components.firstOrNull { it.fileName.equals("base.apk", ignoreCase = true) }
-                        ?: rec.components.firstOrNull()
-                    val resolvedFile = resolveLocalFileFromUri(baseComponent?.localUri ?: rec.localUri)
-                    if (resolvedFile == null) {
+                        val baseComponent = rec.components.firstOrNull { it.isBaseApk }
+                            ?: rec.components.firstOrNull { it.fileName.equals("base.apk", ignoreCase = true) }
+                            ?: rec.components.firstOrNull()
+                        val resolvedFile = resolveLocalFileFromUri(baseComponent?.localUri ?: rec.localUri)
+                        if (resolvedFile == null) {
+                            results.add(
+                                ReceivedApkInfo(
+                                    id = rec.id,
+                                    fileName = rec.fileName.substringAfterLast('/'),
+                                    filePath = rec.localUri.orEmpty(),
+                                    fileSizeBytes = rec.fileSizeBytes,
+                                    packageName = rec.packageName,
+                                    appLabel = rec.appName,
+                                    versionName = rec.versionName,
+                                    versionCode = rec.versionCode,
+                                    expectedSha256 = baseComponent?.sha256Checksum ?: rec.sha256Checksum,
+                                    actualSha256 = null,
+                                    integrityStatus = ReceivedApkIntegrityStatus.FILE_MISSING,
+                                    statusDetail = "Received APK file path is unavailable on disk.",
+                                    receivedAtEpochMillis = rec.completedAtEpochMillis ?: rec.startedAtEpochMillis,
+                                    peerDeviceName = rec.peerDeviceName
+                                )
+                            )
+                            continue
+                        }
+                        // For legacy flat split APK rows, represent the bundle via base.apk only.
+                        val parentHasManifest = resolvedFile.parentFile?.let {
+                            File(it, BUNDLE_MANIFEST_FILE_NAME).exists()
+                        } == true
+                        if (parentHasManifest &&
+                            rec.components.isEmpty() &&
+                            !resolvedFile.name.equals("base.apk", ignoreCase = true)
+                        ) {
+                            runCatching { resolvedFile.canonicalPath }.getOrNull()?.let { seenCanonicalPaths.add(it) }
+                            continue
+                        }
+                        runCatching { resolvedFile.canonicalPath }.getOrNull()?.let { seenCanonicalPaths.add(it) }
+                        val expectedBaseSha = baseComponent?.sha256Checksum ?: rec.sha256Checksum
                         results.add(
-                            ReceivedApkInfo(
-                                id = rec.id,
-                                fileName = rec.fileName.substringAfterLast('/'),
-                                filePath = rec.localUri.orEmpty(),
-                                fileSizeBytes = rec.fileSizeBytes,
-                                packageName = rec.packageName,
-                                appLabel = rec.appName,
-                                versionName = rec.versionName,
-                                versionCode = rec.versionCode,
-                                expectedSha256 = baseComponent?.sha256Checksum ?: rec.sha256Checksum,
-                                actualSha256 = null,
-                                integrityStatus = ReceivedApkIntegrityStatus.FILE_MISSING,
-                                statusDetail = "Received APK file path is unavailable on disk.",
-                                receivedAtEpochMillis = rec.completedAtEpochMillis ?: rec.startedAtEpochMillis,
-                                peerDeviceName = rec.peerDeviceName
+                            verifyReceivedApkCached(
+                                apkFile = resolvedFile,
+                                expectedSha256 = expectedBaseSha,
+                                recordId = rec.id,
+                                peerDeviceName = rec.peerDeviceName,
+                                receivedAtEpochMillis = rec.completedAtEpochMillis ?: rec.startedAtEpochMillis
                             )
                         )
-                        continue
                     }
-                    // For legacy flat split APK rows, represent the bundle via base.apk only.
-                    val parentHasManifest = resolvedFile.parentFile?.let {
-                        File(it, BUNDLE_MANIFEST_FILE_NAME).exists()
-                    } == true
-                    if (parentHasManifest &&
-                        rec.components.isEmpty() &&
-                        !resolvedFile.name.equals("base.apk", ignoreCase = true)
-                    ) {
-                        runCatching { resolvedFile.canonicalPath }.getOrNull()?.let { seenCanonicalPaths.add(it) }
-                        continue
-                    }
-                    runCatching { resolvedFile.canonicalPath }.getOrNull()?.let { seenCanonicalPaths.add(it) }
-                    val expectedBaseSha = baseComponent?.sha256Checksum ?: rec.sha256Checksum
-                    results.add(
-                        verifyReceivedApkCached(
-                            apkFile = resolvedFile,
-                            expectedSha256 = expectedBaseSha,
-                            recordId = rec.id,
-                            peerDeviceName = rec.peerDeviceName,
-                            receivedAtEpochMillis = rec.completedAtEpochMillis ?: rec.startedAtEpochMillis
-                        )
-                    )
-                }
 
-                // Also inspect any .apk files physically stored inside the ShareFlow receive root
-                // that are not yet linked to a history record (never marked VERIFIED_INSTALLABLE without checksum).
-                val receiveRoot = receiveRootProvider()
-                if (receiveRoot.exists() && receiveRoot.isDirectory) {
-                    receiveRoot.walkTopDown()
-                        .maxDepth(3)
-                        .filter { file ->
-                            if (!file.isFile || !file.extension.equals("apk", ignoreCase = true)) return@filter false
-                            if (file.absolutePath.contains(".shareflow_staging")) return@filter false
-                            val parentHasManifest = file.parentFile?.let {
-                                File(it, BUNDLE_MANIFEST_FILE_NAME).exists()
-                            } == true
-                            if (parentHasManifest && !file.name.equals("base.apk", ignoreCase = true)) {
-                                return@filter false
-                            }
-                            true
-                        }
-                        .forEach { file ->
-                            val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
-                            if (seenCanonicalPaths.add(canonical)) {
-                                results.add(
-                                    verifyReceivedApkCached(
-                                        apkFile = file,
-                                        expectedSha256 = null,
-                                        recordId = "disk_${canonical.hashCode()}",
-                                        peerDeviceName = null,
-                                        receivedAtEpochMillis = file.lastModified()
-                                    )
+                    // Also inspect any .apk files physically stored inside the ShareFlow receive root
+                    // that are not yet linked to a history record (never marked VERIFIED_INSTALLABLE without checksum).
+                    val diskApks = listDiskReceiveRootApks(receiveRootProvider())
+                    for ((canonical, file) in diskApks) {
+                        if (seenCanonicalPaths.add(canonical)) {
+                            results.add(
+                                verifyReceivedApkCached(
+                                    apkFile = file,
+                                    expectedSha256 = null,
+                                    recordId = "disk_${canonical.hashCode()}",
+                                    peerDeviceName = null,
+                                    receivedAtEpochMillis = file.lastModified()
                                 )
-                            }
+                            )
                         }
-                }
+                    }
 
-                results.sortedByDescending { it.receivedAtEpochMillis }
+                    results.sortedByDescending { it.receivedAtEpochMillis }
+                }
             }
-        }.distinctUntilChanged()
+            .distinctUntilChanged()
+
+    private fun listDiskReceiveRootApks(receiveRoot: File): List<Pair<String, File>> {
+        if (!receiveRoot.exists() || !receiveRoot.isDirectory) return emptyList()
+        val rootPath = receiveRoot.absolutePath
+        val rootMtime = receiveRoot.lastModified()
+        val now = System.currentTimeMillis()
+        val existing = cachedDiskApkScan
+        if (existing != null &&
+            existing.rootPath == rootPath &&
+            existing.rootLastModified == rootMtime &&
+            (now - existing.capturedAtMs) < DISK_APK_SCAN_TTL_MS
+        ) {
+            return existing.canonicalFiles
+        }
+        val scanned = receiveRoot.walkTopDown()
+            .maxDepth(3)
+            .filter { file ->
+                if (!file.isFile || !file.extension.equals("apk", ignoreCase = true)) return@filter false
+                if (file.absolutePath.contains(".shareflow_staging")) return@filter false
+                val parentHasManifest = file.parentFile?.let {
+                    File(it, BUNDLE_MANIFEST_FILE_NAME).exists()
+                } == true
+                if (parentHasManifest && !file.name.equals("base.apk", ignoreCase = true)) {
+                    return@filter false
+                }
+                true
+            }
+            .map { file ->
+                val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+                canonical to file
+            }
+            .toList()
+        cachedDiskApkScan = DiskApkScanCache(
+            rootPath = rootPath,
+            rootLastModified = rootMtime,
+            capturedAtMs = now,
+            canonicalFiles = scanned
+        )
+        return scanned
+    }
 
     override suspend fun verifyReceivedApk(
         apkFile: File,
@@ -999,6 +1037,7 @@ class AndroidAppSharingRepository(
         const val BUNDLE_MANIFEST_FILE_NAME = "shareflow_app_manifest.json"
         private const val STREAM_BUFFER_BYTES = 128 * 1024
         private const val RECEIVED_APK_CACHE_ENTRIES = 128
+        private const val DISK_APK_SCAN_TTL_MS = 3_000L
         private const val EXPORT_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
     }
 }

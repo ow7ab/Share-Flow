@@ -60,8 +60,8 @@ object TransferNotificationBuilder {
     const val FOREGROUND_NOTIFICATION_ID = 42019
     const val COMPLETION_NOTIFICATION_ID = 42020
 
-    const val ACTION_START_OR_SYNC = "com.shareflow.action.TRANSFER_FGS_START_OR_SYNC"
-    const val ACTION_CANCEL_ALL_TRANSFERS = "com.shareflow.action.TRANSFER_FGS_CANCEL_ALL"
+    const val ACTION_START_OR_SYNC = "com.share.ow7ab.action.TRANSFER_FGS_START_OR_SYNC"
+    const val ACTION_CANCEL_ALL_TRANSFERS = "com.share.ow7ab.action.TRANSFER_FGS_CANCEL_ALL"
     const val ACTION_OPEN_TRANSFER_PROGRESS = "OPEN_SHAREFLOW_TRANSFER_PROGRESS"
 
     fun ensureNotificationChannels(context: Context) {

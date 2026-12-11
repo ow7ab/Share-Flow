@@ -170,8 +170,11 @@ class MediaCenterAndVaultUiTest {
         composeRule.onNodeWithTag("music_create_playlist_confirm").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithText("Focus Beats", useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("music_create_playlist_dialog", useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty() &&
+                viewModel.playlists.value.any { it.name == "Focus Beats" } &&
+                composeRule.onAllNodesWithText("Focus Beats", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
         }
         assertTrue(viewModel.playlists.value.any { it.name == "Focus Beats" })
     }

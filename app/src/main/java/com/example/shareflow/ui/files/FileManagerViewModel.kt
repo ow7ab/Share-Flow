@@ -129,6 +129,7 @@ class FileManagerViewModel(
     private val allAccessibleEntries = MutableStateFlow<List<LocalFileEntry>>(emptyList())
     private val directoryEntries = MutableStateFlow<List<LocalFileEntry>>(emptyList())
     private var activeRefreshJob: Job? = null
+    private var activeVisibleCountJob: Job? = null
 
     /**
      * Strictly minimal filter parameters that should trigger a new [Pager].
@@ -569,12 +570,12 @@ class FileManagerViewModel(
                 searchQuery = if (active) it.searchQuery else ""
             )
         }
-        updateVisibleCountForCurrentMode()
+        scheduleVisibleCountUpdate()
     }
 
     fun onSearchQueryChange(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
-        updateVisibleCountForCurrentMode()
+        scheduleVisibleCountUpdate()
     }
 
     fun toggleViewLayout() {
@@ -876,7 +877,39 @@ class FileManagerViewModel(
         )
     }
 
+    private fun scheduleVisibleCountUpdate() {
+        activeVisibleCountJob?.cancel()
+        val state = _uiState.value
+        val pool = currentPoolEntries()
+        val category = when (state.browseMode) {
+            FileBrowseMode.CATEGORY -> state.activeCategory
+            FileBrowseMode.OVERVIEW -> state.overviewCategoryFilter
+            FileBrowseMode.DIRECTORY -> null
+        }
+        val query = state.searchQuery
+        if (pool.size <= SYNC_COUNT_THRESHOLD) {
+            val count = FileSortAndFilter.countMatches(
+                entries = pool,
+                query = query,
+                categoryFilter = category
+            )
+            _uiState.update { it.copy(visibleEntriesCount = count) }
+            return
+        }
+        activeVisibleCountJob = viewModelScope.launch {
+            val count = withContext(defaultDispatcher) {
+                FileSortAndFilter.countMatches(
+                    entries = pool,
+                    query = query,
+                    categoryFilter = category
+                )
+            }
+            _uiState.update { it.copy(visibleEntriesCount = count) }
+        }
+    }
+
     private fun updateVisibleCountForCurrentMode() {
+        activeVisibleCountJob?.cancel()
         val state = _uiState.value
         val category = when (state.browseMode) {
             FileBrowseMode.CATEGORY -> state.activeCategory
@@ -953,5 +986,6 @@ class FileManagerViewModel(
         const val PREFETCH_DISTANCE = 20
         const val STORAGE_CHANGE_DEBOUNCE_MS = 450L
         const val SEARCH_DEBOUNCE_MS = 120L
+        private const val SYNC_COUNT_THRESHOLD = 500
     }
 }

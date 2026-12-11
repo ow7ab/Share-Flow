@@ -356,10 +356,14 @@ class ShareFlowFullAuditVerificationTest {
     }
 
     @Test
-    fun `unified numeric version 30 and legacy tag normalization work seamlessly with versionCode precedence`() {
-        assertEquals(30, BuildConfig.VERSION_CODE)
-        assertEquals("30", BuildConfig.VERSION_NAME)
-        assertTrue(GitHubReleasesParser.isUnifiedNumericVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+    fun `official semantic version V0_0_1 and legacy tag normalization work seamlessly with versionCode precedence`() {
+        assertEquals("com.share.ow7ab", BuildConfig.APPLICATION_ID)
+        assertEquals(1, BuildConfig.VERSION_CODE)
+        assertEquals("0.0.1", BuildConfig.VERSION_NAME)
+        assertEquals("0.0.1", GitHubReleasesParser.normalizeVersionName("V0.0.1"))
+        assertEquals("0.0.1", GitHubReleasesParser.normalizeVersionName("v0.0.1"))
+        assertEquals("v0.0.1", GitHubReleasesParser.formatVersionToken("0.0.1"))
+        assertTrue(GitHubReleasesParser.isUnifiedNumericVersion("30", 30))
         assertEquals("28", GitHubReleasesParser.normalizeVersionName("28"))
         assertEquals("28", GitHubReleasesParser.normalizeVersionName("v28"))
         assertEquals("28", GitHubReleasesParser.normalizeVersionName("V28"))

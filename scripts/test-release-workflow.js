@@ -108,15 +108,20 @@ test("release_helpers validate-prebuild succeeds on current app/build.gradle.kts
     assert.ok(verMatch && codeMatch);
     const currentVersionName = verMatch[1];
     const currentCode = Number(codeMatch[1]);
-    assert.equal(currentVersionName, String(currentCode), "Unified versionName must equal versionCode");
-    const currentTag = /^[1-9][0-9]*$/.test(currentVersionName)
+    const isNumeric = /^[1-9][0-9]*$/.test(currentVersionName);
+    if (isNumeric) {
+      assert.equal(currentVersionName, String(currentCode), "Unified versionName must equal versionCode");
+    } else {
+      assert.match(currentVersionName, /^[0-9]+\.[0-9]+\.[0-9]+$/, "Semantic versionName must follow X.Y.Z format");
+    }
+    const currentTag = isNumeric
       ? currentVersionName
       : `v${currentVersionName}`;
 
     // Ensure previous versionCode is strictly lower than current Gradle versionCode
     fs.writeFileSync(
       prevManifest,
-      JSON.stringify({ versionCode: currentCode - 1, versionName: "1.1.4" }),
+      JSON.stringify({ versionCode: currentCode - 1, versionName: "0.0.0" }),
       "utf8"
     );
 
@@ -215,7 +220,7 @@ test("release_helpers validate-prebuild blocks equal/downgraded versionCode, tag
     const badGradle = path.join(tmp, "bad.build.gradle.kts");
     fs.writeFileSync(
       badGradle,
-      gradleText.replace("com.shareflow", "com.evil.otherapp")
+      gradleText.replace("com.share.ow7ab", "com.evil.otherapp")
     );
     assert.throws(() =>
       runHelper([

@@ -32,9 +32,32 @@ class SmartConnectionUiRobolectricTest {
         }
     }
 
+    private fun enterHomeDashboard() {
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            val hasOnboarding = composeTestRule
+                .onAllNodesWithTag("onboarding_skip_button", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+            val hasHome = composeTestRule
+                .onAllNodesWithTag("home_receive_button", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+            hasOnboarding || hasHome
+        }
+        if (
+            composeTestRule
+                .onAllNodesWithTag("onboarding_skip_button", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        ) {
+            composeTestRule.onNodeWithTag("onboarding_skip_button").performClick()
+        }
+        waitForTag("home_receive_button")
+    }
+
     @Test
     fun `receive screen hides premature smart QR and opens diagnostics screen cleanly`() {
-        waitForTag("home_receive_button")
+        enterHomeDashboard()
         composeTestRule.onNodeWithTag("home_receive_button").performClick()
         waitForTag("receive_screen_list")
         composeTestRule.waitForIdle()
@@ -69,7 +92,7 @@ class SmartConnectionUiRobolectricTest {
 
     @Test
     fun `unified receive keeps QR inline and tools omits removed utilities`() {
-        waitForTag("home_receive_button")
+        enterHomeDashboard()
         composeTestRule.onNodeWithTag("home_receive_button").performClick()
         waitForTag("receive_screen_list")
         composeTestRule.waitForIdle()
@@ -112,7 +135,7 @@ class SmartConnectionUiRobolectricTest {
 
     @Test
     fun `receive shows quick pairing guide and settings places app update cleanly inside about card`() {
-        waitForTag("home_receive_button")
+        enterHomeDashboard()
         composeTestRule.onNodeWithTag("home_receive_button").performClick()
         waitForTag("receive_screen_list")
         composeTestRule.waitForIdle()

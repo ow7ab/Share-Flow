@@ -20,8 +20,8 @@
 
 - **هوية التطبيق المحفوظة دون أي تعديل:**
   - `namespace`: `com.example`
-  - `applicationId`: `com.shareflow`
-  - `versionName`: `1.1.1` | `versionCode`: `24`
+  - `applicationId`: `com.share.ow7ab`
+  - `versionName`: `0.0.1` (`V0.0.1`) | `versionCode`: `1`
   - `minSdk`: `24` | `targetSdk`: `36`
 
 ---
@@ -68,7 +68,7 @@
 3. **التشغيل اليدوي (`workflow_dispatch`):** مع دعم `dry_run: true` للاختبار الآمن دون نشر.
 
 ### خطوات التحقق الذرّي داخل `release.yml`:
-1. فحص قبل البناء (`validate-prebuild`): التحقق من عدم تكرار الإصدار (بغض النظر عن حالة الأحرف `v`/`V`)، ثبات `applicationId = com.shareflow`، تطابق `versionName`، وزيادة `versionCode` بصرامة.
+1. فحص قبل البناء (`validate-prebuild`): التحقق من عدم تكرار الإصدار (بغض النظر عن حالة الأحرف `v`/`V`)، ثبات `applicationId = com.share.ow7ab`، تطابق `versionName`، وزيادة `versionCode` بصرامة.
 2. تشغيل اختبارات الموقع وسير العمل (`test-portal.js`, `test-release-workflow.js`, `sync-public-docs.sh --dry-run`) واختبارات Android (`:app:testDebugUnitTest`).
 3. بناء وتوقيع `Release APK` و`AAB` والتحقق الصارم عبر `apksigner`، `zipalign`، `aapt2`، `jarsigner`، و`verify-postbuild`.
 4. نشر ذرّي (`Draft → Asset Size & Presence Verify → Promote to Latest`) مع تراجع تلقائي (`trap cleanup_failed_draft ERR`) عند أي خطأ.
@@ -93,5 +93,5 @@
 
 لضمان الترقية المباشرة دون فقدان بيانات المستخدمين:
 1. الحفاظ الدائم على شهادة التوقيع (`ANDROID_KEYSTORE_BASE64` + `EXPECTED_CERT_SHA256`).
-2. الحفاظ الدائم على `applicationId = "com.shareflow"`.
+2. الحفاظ الدائم على `applicationId = "com.share.ow7ab"`.
 3. زيادة `versionCode` و`versionName` في `app/build.gradle.kts` مع كل إصدار جديد.

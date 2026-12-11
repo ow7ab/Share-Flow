@@ -2,6 +2,7 @@ package com.example.shareflow.ui.common
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.util.LruCache
@@ -65,8 +66,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import com.example.R
 import com.example.shareflow.core.designsystem.theme.ShareFlowBrandGradients
+import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors
 import com.example.shareflow.domain.model.FileCategory
 import com.example.shareflow.domain.model.FileSource
@@ -631,11 +635,18 @@ fun TransferItemVisualAvatar(
                 }
 
                 mediaModel != null -> {
-                    val imageRequest = remember(context, mediaModel) {
+                    val crossfadeMs = ShareFlowDesign.performanceProfile.thumbnailCrossfadeMs
+                    val imageRequest = remember(context, mediaModel, crossfadeMs) {
                         ImageRequest.Builder(context)
                             .data(mediaModel)
-                            .crossfade(true)
-                            .size(160)
+                            .size(160, 160)
+                            .scale(Scale.FILL)
+                            .precision(Precision.INEXACT)
+                            .bitmapConfig(Bitmap.Config.RGB_565)
+                            .allowHardware(true)
+                            .apply {
+                                if (crossfadeMs > 0) crossfade(crossfadeMs) else crossfade(false)
+                            }
                             .build()
                     }
                     AsyncImage(
@@ -783,11 +794,18 @@ fun ReceivedHistoryAppIcon(
     )
     val glowPrimary = ShareFlowMarpleColors.Coral
     val glowSecondary = ShareFlowMarpleColors.Peach
+    val animateEntrance = !ShareFlowDesign.reducedMotion &&
+        ShareFlowDesign.performanceProfile.allowPressScaleMicroAnimations
 
-    val scaleAnim = remember(recordKey) { Animatable(0.76f) }
-    val glowAlphaAnim = remember(recordKey) { Animatable(0f) }
+    val scaleAnim = remember(recordKey, animateEntrance) {
+        Animatable(if (animateEntrance) 0.76f else 1.0f)
+    }
+    val glowAlphaAnim = remember(recordKey, animateEntrance) {
+        Animatable(if (animateEntrance) 0f else 0.18f)
+    }
 
-    LaunchedEffect(recordKey) {
+    LaunchedEffect(recordKey, animateEntrance) {
+        if (!animateEntrance) return@LaunchedEffect
         launch {
             scaleAnim.animateTo(
                 targetValue = 1.0f,
@@ -809,13 +827,16 @@ fun ReceivedHistoryAppIcon(
         }
     }
 
-    val isDark = com.example.shareflow.core.designsystem.theme.ShareFlowDesign.glass.isDark
+    val isDark = ShareFlowDesign.glass.isDark
     val glowColors = remember(glowPrimary, glowSecondary) {
         listOf(
             glowPrimary,
             glowSecondary.copy(alpha = 0.42f),
             Color.Transparent
         )
+    }
+    val surfaceBorder = remember(glowPrimary) {
+        BorderStroke(width = 1.dp, color = glowPrimary.copy(alpha = 0.28f))
     }
     Box(
         contentAlignment = Alignment.Center,
@@ -853,10 +874,7 @@ fun ReceivedHistoryAppIcon(
             Surface(
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = glowPrimary.copy(alpha = (glowAlphaAnim.value * 1.15f).coerceIn(0.16f, 0.52f))
-                ),
+                border = surfaceBorder,
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(contentAlignment = Alignment.Center) {

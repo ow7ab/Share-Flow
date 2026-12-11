@@ -126,7 +126,7 @@ class FileManagerRepositoryAndPagingTest {
             dispatchers = testDispatchers(dispatcher)
         )
 
-        val missingUri = "content://com.shareflow.nonexistent.provider/document/missing_404"
+        val missingUri = "content://com.share.ow7ab.nonexistent.provider/document/missing_404"
 
         val textPreview = repository.readTextPreview(missingUri)
         assertTrue(textPreview is AppResult.Failure)
@@ -144,7 +144,7 @@ class FileManagerRepositoryAndPagingTest {
 
         val copyResult = repository.copyFiles(
             sourceUris = listOf(missingUri),
-            targetDirectoryUriString = "content://com.shareflow.nonexistent.provider/tree/missing_dir"
+            targetDirectoryUriString = "content://com.share.ow7ab.nonexistent.provider/tree/missing_dir"
         )
         assertTrue(copyResult is AppResult.Failure)
     }
