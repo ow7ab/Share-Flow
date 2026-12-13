@@ -415,4 +415,44 @@ class PrivateVaultSecurityTest {
         assertNotNull(db.vaultConfigDao().getConfig())
         assertTrue(db.vaultItemDao().observeAll().first().isEmpty())
     }
+
+    @Test
+    fun `stream SecurityException maps cleanly to PermissionDenied and corrupted Base64 returns IntegrityMismatch`() = runTest {
+        val manager = newVaultManager()
+        assertTrue(manager.createVault("654321", enableBiometric = false) is AppResult.Success)
+
+        val deniedImport = manager.importFile(
+            displayName = "revoked_uri.pdf",
+            mimeType = "application/pdf",
+            openInputStream = { throw SecurityException("Permission revoked by user") }
+        )
+        assertTrue(deniedImport is AppResult.Failure && deniedImport.error is AppError.PermissionDenied)
+        assertTrue(db.vaultItemDao().observeAll().first().isEmpty())
+        assertTrue(blobDir.listFiles().orEmpty().isEmpty())
+
+        val validItem = (manager.importFile(
+            displayName = "valid.txt",
+            mimeType = "text/plain",
+            openInputStream = { ByteArrayInputStream("hello".toByteArray()) }
+        ) as AppResult.Success).data
+
+        val deniedExport = manager.exportFile(validItem.id) {
+            throw SecurityException("SAF write URI revoked")
+        }
+        assertTrue(deniedExport is AppResult.Failure && deniedExport.error is AppError.PermissionDenied)
+
+        // Corrupt persisted Base64 nonce/verifier fields -> must return IntegrityMismatch instead of IllegalArgumentException
+        val corruptedEntity = db.vaultItemDao().findById(validItem.id)!!.copy(
+            fileNoncePrefixB64 = "abcde"
+        )
+        db.vaultItemDao().upsert(corruptedEntity)
+        val corruptExport = manager.exportFile(validItem.id) { ByteArrayOutputStream() }
+        assertTrue(corruptExport is AppResult.Failure && corruptExport.error is AppError.IntegrityMismatch)
+
+        manager.lock()
+        val corruptedConfig = db.vaultConfigDao().getConfig()!!.copy(pinSaltB64 = "abcde")
+        db.vaultConfigDao().upsertConfig(corruptedConfig)
+        val corruptUnlock = manager.unlockWithPin("654321")
+        assertTrue(corruptUnlock is AppResult.Failure && corruptUnlock.error is AppError.IntegrityMismatch)
+    }
 }

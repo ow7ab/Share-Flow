@@ -443,7 +443,15 @@ object RemoteApkManifestReader {
         entry: ZipManifestEntry
     ): ByteArray? {
         return when (entry.compressionMethod) {
-            ZIP_METHOD_STORED -> compressedBytes
+            ZIP_METHOD_STORED -> {
+                if (entry.uncompressedSize !in 1..MAX_MANIFEST_UNCOMPRESSED_BYTES ||
+                    compressedBytes.size != entry.uncompressedSize
+                ) {
+                    null
+                } else {
+                    compressedBytes
+                }
+            }
             ZIP_METHOD_DEFLATED -> {
                 val inflater = Inflater(true)
                 try {

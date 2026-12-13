@@ -35,11 +35,14 @@ import com.example.shareflow.network.strategy.WifiJoinOutcome
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -638,6 +641,7 @@ class SmartConnectionCoordinator(
 
                 outer@ for (attempt in 0 until 2) {
                     for (host in candidateHosts) {
+                        currentCoroutineContext().ensureActive()
                         val isCrossSubnetTarget = LocalNetworkAddressResolver.isCrossSubnetMismatch(
                             localIpv4 = boundHandle?.localIpv4Address,
                             remoteIpv4 = host
@@ -667,8 +671,9 @@ class SmartConnectionCoordinator(
                                 connectTimeoutMs
                             )
                             socketToConnect
-                        }.onFailure {
+                        }.onFailure { err ->
                             runCatching { created?.close() }
+                            if (err is CancellationException) throw err
                         }
                         if (candidateSocket.isSuccess) {
                             connectedSocket = candidateSocket.getOrNull()

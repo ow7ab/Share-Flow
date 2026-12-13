@@ -23,6 +23,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.Arrays
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -217,8 +218,16 @@ class VaultManager(
             }
 
             val pinChars = pin.toCharArray()
-            val salt = b64Decode(config.pinSaltB64)
-            val expectedVerifier = b64Decode(config.pinVerifierB64)
+            val salt = b64DecodeOrNull(config.pinSaltB64)
+            val expectedVerifier = b64DecodeOrNull(config.pinVerifierB64)
+            val wrappedPinIv = b64DecodeOrNull(config.wrappedVmkPinIvB64)
+            val wrappedPinCt = b64DecodeOrNull(config.wrappedVmkPinCtB64)
+            if (salt == null || expectedVerifier == null || wrappedPinIv == null || wrappedPinCt == null) {
+                Arrays.fill(pinChars, '\u0000')
+                return@withContext AppResult.Failure(
+                    AppError.IntegrityMismatch("Vault configuration encoding is corrupted.", "", "")
+                )
+            }
             val derived = cryptoEngine.derivePinMaterial(pinChars, salt, config.pinIterations)
             Arrays.fill(pinChars, '\u0000')
 
@@ -253,8 +262,8 @@ class VaultManager(
             val unwrapRes = cryptoEngine.decryptAes256Gcm(
                 keyBytes = derived.kek,
                 box = AesGcmBox(
-                    iv = b64Decode(config.wrappedVmkPinIvB64),
-                    cipherText = b64Decode(config.wrappedVmkPinCtB64)
+                    iv = wrappedPinIv,
+                    cipherText = wrappedPinCt
                 ),
                 aad = AAD_VMK_PIN
             )
@@ -309,10 +318,17 @@ class VaultManager(
                 )
             }
 
+            val decodedKsIv = b64DecodeOrNull(ksIv)
+            val decodedKsCt = b64DecodeOrNull(ksCt)
+            if (decodedKsIv == null || decodedKsCt == null) {
+                return@withContext AppResult.Failure(
+                    AppError.IntegrityMismatch("Corrupted biometric vault key envelope.", "", "")
+                )
+            }
             when (
                 val unwrap = keystoreProvider.unwrapKey(
                     alias = config.keystoreKeyAlias,
-                    box = AesGcmBox(iv = b64Decode(ksIv), cipherText = b64Decode(ksCt)),
+                    box = AesGcmBox(iv = decodedKsIv, cipherText = decodedKsCt),
                     aad = AAD_VMK_KEYSTORE
                 )
             ) {
@@ -395,14 +411,24 @@ class VaultManager(
                 )
             }
 
+            val pinSalt = b64DecodeOrNull(config.pinSaltB64)
+            val expectedPinVerifier = b64DecodeOrNull(config.pinVerifierB64)
+            val wrappedPinIv = b64DecodeOrNull(config.wrappedVmkPinIvB64)
+            val wrappedPinCt = b64DecodeOrNull(config.wrappedVmkPinCtB64)
+            if (pinSalt == null || expectedPinVerifier == null || wrappedPinIv == null || wrappedPinCt == null) {
+                return@withContext AppResult.Failure(
+                    AppError.IntegrityMismatch("Corrupted vault security header.", "", "")
+                )
+            }
+
             val curChars = currentPin.toCharArray()
             val curMaterial = cryptoEngine.derivePinMaterial(
                 curChars,
-                b64Decode(config.pinSaltB64),
+                pinSalt,
                 config.pinIterations
             )
             Arrays.fill(curChars, '\u0000')
-            if (!cryptoEngine.constantTimeEquals(curMaterial.verifier, b64Decode(config.pinVerifierB64))) {
+            if (!cryptoEngine.constantTimeEquals(curMaterial.verifier, expectedPinVerifier)) {
                 curMaterial.zeroize()
                 val newFailed = config.failedAttempts + 1
                 val lockoutUntil = if (newFailed >= MAX_ATTEMPTS_BEFORE_LOCKOUT) {
@@ -433,8 +459,8 @@ class VaultManager(
             val vmkRes = cryptoEngine.decryptAes256Gcm(
                 keyBytes = curMaterial.kek,
                 box = AesGcmBox(
-                    iv = b64Decode(config.wrappedVmkPinIvB64),
-                    cipherText = b64Decode(config.wrappedVmkPinCtB64)
+                    iv = wrappedPinIv,
+                    cipherText = wrappedPinCt
                 ),
                 aad = AAD_VMK_PIN
             )
@@ -502,16 +528,25 @@ class VaultManager(
                     )
                 }
 
+                val recSalt = b64DecodeOrNull(config.recoverySaltB64)
+                val recIv = b64DecodeOrNull(config.wrappedVmkRecoveryIvB64)
+                val recCt = b64DecodeOrNull(config.wrappedVmkRecoveryCtB64)
+                if (recSalt == null || recIv == null || recCt == null) {
+                    return@withContext AppResult.Failure(
+                        AppError.IntegrityMismatch("Corrupted vault recovery envelope.", "", "")
+                    )
+                }
+
                 val recoveryKek = cryptoEngine.deriveRecoveryKek(
                     recoveryKey = recoveryKey,
-                    salt = b64Decode(config.recoverySaltB64),
+                    salt = recSalt,
                     iterations = config.pinIterations
                 )
                 val vmkRes = cryptoEngine.decryptAes256Gcm(
                     keyBytes = recoveryKek,
                     box = AesGcmBox(
-                        iv = b64Decode(config.wrappedVmkRecoveryIvB64),
-                        cipherText = b64Decode(config.wrappedVmkRecoveryCtB64)
+                        iv = recIv,
+                        cipherText = recCt
                     ),
                     aad = AAD_VMK_RECOVERY
                 )
@@ -794,6 +829,15 @@ class VaultManager(
                 refreshDecryptedItemsLocked()
                 refreshStatusLocked()
                 AppResult.Success(decrypted)
+            } catch (ce: CancellationException) {
+                runCatching { cryptoEngine.secureDeleteFile(blobFile) }
+                throw ce
+            } catch (se: SecurityException) {
+                runCatching { cryptoEngine.secureDeleteFile(blobFile) }
+                AppResult.Failure(AppError.PermissionDenied("Permission denied reading selected file.", se))
+            } catch (t: Throwable) {
+                runCatching { cryptoEngine.secureDeleteFile(blobFile) }
+                AppResult.Failure(AppError.Storage("Failed to import file into vault: ${t.message ?: t.javaClass.simpleName}", t))
             } finally {
                 Arrays.fill(dek, 0)
             }
@@ -830,11 +874,15 @@ class VaultManager(
                         ?: return@withContext AppResult.Failure(
                             AppError.Security("Blocked unsafe vault blob path.")
                         )
+                    val expectedNonce = b64DecodeOrNull(entity.fileNoncePrefixB64)
+                        ?: return@withContext AppResult.Failure(
+                            AppError.IntegrityMismatch("Corrupted vault item nonce header.", "", "")
+                        )
                     val decRes = cryptoEngine.decryptStreamVerified(
                         itemId = entity.id,
                         dek = dek,
                         encryptedFile = blobFile,
-                        expectedNoncePrefix = b64Decode(entity.fileNoncePrefixB64),
+                        expectedNoncePrefix = expectedNonce,
                         expectedChunkCount = entity.chunkCount,
                         expectedSha256Hex = meta.sha256Checksum,
                         outputStream = out
@@ -874,12 +922,16 @@ class VaultManager(
                     ?: return@withContext AppResult.Failure(
                         AppError.Security("Blocked unsafe vault blob path.")
                     )
+                val expectedNonce = b64DecodeOrNull(entity.fileNoncePrefixB64)
+                    ?: return@withContext AppResult.Failure(
+                        AppError.IntegrityMismatch("Corrupted vault nonce metadata.", "", "")
+                    )
                 val decRes = openOutputStream().use { out ->
                     cryptoEngine.decryptStreamVerified(
                         itemId = entity.id,
                         dek = dek,
                         encryptedFile = blobFile,
-                        expectedNoncePrefix = b64Decode(entity.fileNoncePrefixB64),
+                        expectedNoncePrefix = expectedNonce,
                         expectedChunkCount = entity.chunkCount,
                         expectedSha256Hex = meta.sha256Checksum,
                         outputStream = out
@@ -889,6 +941,12 @@ class VaultManager(
                     lastActivityEpochMillis = clock.nowEpochMillis()
                 }
                 decRes
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (se: SecurityException) {
+                AppResult.Failure(AppError.PermissionDenied("Permission denied writing to export destination.", se))
+            } catch (t: Throwable) {
+                AppResult.Failure(AppError.Storage("Failed to export vault file: ${t.message ?: t.javaClass.simpleName}", t))
             } finally {
                 Arrays.fill(dek, 0)
             }
@@ -944,11 +1002,16 @@ class VaultManager(
         if (entity.wrappedDekB64.isBlank() || entity.dekIvB64.isBlank()) {
             return AppResult.Failure(AppError.IntegrityMismatch("Missing wrapped DEK for vault item.", "", ""))
         }
+        val iv = b64DecodeOrNull(entity.dekIvB64)
+        val ct = b64DecodeOrNull(entity.wrappedDekB64)
+        if (iv == null || ct == null) {
+            return AppResult.Failure(AppError.IntegrityMismatch("Corrupted wrapped DEK encoding for vault item.", "", ""))
+        }
         return cryptoEngine.decryptAes256Gcm(
             keyBytes = vmk,
             box = AesGcmBox(
-                iv = b64Decode(entity.dekIvB64),
-                cipherText = b64Decode(entity.wrappedDekB64)
+                iv = iv,
+                cipherText = ct
             ),
             aad = "DEK:${entity.id}".toByteArray(Charsets.UTF_8)
         )
@@ -958,11 +1021,13 @@ class VaultManager(
         if (entity.encryptedMetadataB64.isBlank() || entity.metadataIvB64.isBlank()) {
             return null
         }
+        val iv = b64DecodeOrNull(entity.metadataIvB64) ?: return null
+        val ct = b64DecodeOrNull(entity.encryptedMetadataB64) ?: return null
         val plainRes = cryptoEngine.decryptAes256Gcm(
             keyBytes = vmk,
             box = AesGcmBox(
-                iv = b64Decode(entity.metadataIvB64),
-                cipherText = b64Decode(entity.encryptedMetadataB64)
+                iv = iv,
+                cipherText = ct
             ),
             aad = "META:${entity.id}".toByteArray(Charsets.UTF_8)
         )
@@ -1036,6 +1101,9 @@ class VaultManager(
 
     private fun b64Decode(text: String): ByteArray =
         Base64.decode(text, Base64.NO_WRAP)
+
+    private fun b64DecodeOrNull(text: String): ByteArray? =
+        runCatching { Base64.decode(text, Base64.NO_WRAP) }.getOrNull()
 
     companion object {
         const val VAULT_BLOB_DIR_NAME = "shareflow_vault_blobs"

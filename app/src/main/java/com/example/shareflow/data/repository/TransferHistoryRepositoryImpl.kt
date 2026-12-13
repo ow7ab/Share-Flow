@@ -12,6 +12,7 @@ import com.example.shareflow.domain.model.TransferRecord
 import com.example.shareflow.domain.model.TransferStatus
 import com.example.shareflow.domain.repository.TransferHistoryPageCursor
 import com.example.shareflow.domain.repository.TransferHistoryRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -72,6 +73,7 @@ class TransferHistoryRepositoryImpl(
     ): Flow<Int> = when {
         direction != null && status == null -> dao.observeCountByDirection(direction.name)
         status != null && direction == null -> dao.observeCountByStatus(status.name)
+        direction != null && status != null -> dao.observeCountFiltered(direction.name, status.name)
         else -> dao.observeCount()
     }
 
@@ -82,7 +84,8 @@ class TransferHistoryRepositoryImpl(
                     limit = limit.coerceAtLeast(0),
                     offset = offset.coerceAtLeast(0)
                 ).map { it.toDomain() }
-            }.getOrDefault(emptyList())
+            }.onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(emptyList())
         }
 
     override suspend fun getRecordsPageBeforeCursor(
@@ -107,6 +110,13 @@ class TransferHistoryRepositoryImpl(
                     cursorId = cursor.id,
                     limit = safeLimit
                 )
+                direction != null && status != null -> dao.getPageFilteredBeforeCursorWithComponents(
+                    direction = direction.name,
+                    status = status.name,
+                    cursorTimestamp = cursor.startedAtEpochMillis,
+                    cursorId = cursor.id,
+                    limit = safeLimit
+                )
                 else -> dao.getPageBeforeCursorWithComponents(
                     cursorTimestamp = cursor.startedAtEpochMillis,
                     cursorId = cursor.id,
@@ -114,7 +124,8 @@ class TransferHistoryRepositoryImpl(
                 )
             }
             rows.map { it.toDomain() }
-        }.getOrDefault(emptyList())
+        }.onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
     }
 
     override suspend fun getRecordsPageByPeer(
@@ -128,7 +139,8 @@ class TransferHistoryRepositoryImpl(
                 limit = limit.coerceAtLeast(0),
                 offset = offset.coerceAtLeast(0)
             ).map { it.toDomain() }
-        }.getOrDefault(emptyList())
+        }.onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
     }
 
     override suspend fun getRecordsPageByFileType(
@@ -142,7 +154,8 @@ class TransferHistoryRepositoryImpl(
                 limit = limit.coerceAtLeast(0),
                 offset = offset.coerceAtLeast(0)
             ).map { it.toDomain() }
-        }.getOrDefault(emptyList())
+        }.onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
     }
 
     private fun escapeLikeWildcards(raw: String): String = raw
@@ -161,39 +174,43 @@ class TransferHistoryRepositoryImpl(
                 } else {
                     dao.upsert(record.toEntity())
                 }
-            }.fold(
-                onSuccess = { AppResult.Success(Unit) },
-                onFailure = { AppResult.Failure(AppError.Storage("Failed to save transfer record", it)) }
-            )
+            }.onFailure { if (it is CancellationException) throw it }
+                .fold(
+                    onSuccess = { AppResult.Success(Unit) },
+                    onFailure = { AppResult.Failure(AppError.Storage("Failed to save transfer record", it)) }
+                )
         }
 
     override suspend fun deleteRecordById(recordId: String): AppResult<Unit> =
         withContext(dispatchers.io) {
             runCatching {
                 dao.deleteById(recordId)
-            }.fold(
-                onSuccess = { AppResult.Success(Unit) },
-                onFailure = { AppResult.Failure(AppError.Storage("Failed to delete transfer record", it)) }
-            )
+            }.onFailure { if (it is CancellationException) throw it }
+                .fold(
+                    onSuccess = { AppResult.Success(Unit) },
+                    onFailure = { AppResult.Failure(AppError.Storage("Failed to delete transfer record", it)) }
+                )
         }
 
     override suspend fun pruneRecordsOlderThan(cutoffEpochMillis: Long): AppResult<Int> =
         withContext(dispatchers.io) {
             runCatching {
                 dao.deleteOlderThan(cutoffEpochMillis)
-            }.fold(
-                onSuccess = { AppResult.Success(it) },
-                onFailure = { AppResult.Failure(AppError.Storage("Failed to prune expired transfer history", it)) }
-            )
+            }.onFailure { if (it is CancellationException) throw it }
+                .fold(
+                    onSuccess = { AppResult.Success(it) },
+                    onFailure = { AppResult.Failure(AppError.Storage("Failed to prune expired transfer history", it)) }
+                )
         }
 
     override suspend fun clearAllRecords(): AppResult<Unit> =
         withContext(dispatchers.io) {
             runCatching {
                 dao.deleteAll()
-            }.fold(
-                onSuccess = { AppResult.Success(Unit) },
-                onFailure = { AppResult.Failure(AppError.Storage("Failed to clear transfer history", it)) }
-            )
+            }.onFailure { if (it is CancellationException) throw it }
+                .fold(
+                    onSuccess = { AppResult.Success(Unit) },
+                    onFailure = { AppResult.Failure(AppError.Storage("Failed to clear transfer history", it)) }
+                )
         }
 }

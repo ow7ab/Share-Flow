@@ -89,6 +89,18 @@ class UpdateManager(
     private val preferencesStore: UpdatePreferencesStore = InMemoryUpdatePreferencesStore(),
     private val clock: Clock = SystemClock()
 ) {
+    private val rangeHttpClient: OkHttpCloudUpdateHttpClient by lazy {
+        OkHttpCloudUpdateHttpClient(
+            dispatchers = object : com.example.shareflow.core.common.DispatcherProvider {
+                override val io = dispatcher
+                override val default = dispatcher
+                override val main = dispatcher
+            },
+            okHttpClient = okHttpClient,
+            maxRetryAttempts = MAX_RETRIES
+        )
+    }
+
     private val _detectedUpdate = MutableStateFlow<UpdateDetails?>(null)
     val detectedUpdate: StateFlow<UpdateDetails?> = _detectedUpdate.asStateFlow()
 
@@ -257,18 +269,9 @@ class UpdateManager(
             GitHubReleasesParser.extractVersionCodeFromText(latestStable.name) == null
 
         val remoteApkMetadata = if (needsApkProbe && latestStable.apkAsset != null) {
-            val rangeClient = OkHttpCloudUpdateHttpClient(
-                dispatchers = object : com.example.shareflow.core.common.DispatcherProvider {
-                    override val io = dispatcher
-                    override val default = dispatcher
-                    override val main = dispatcher
-                },
-                okHttpClient = okHttpClient,
-                maxRetryAttempts = MAX_RETRIES
-            )
             (RemoteApkManifestReader.readFromUrl(
                 apkUrl = latestStable.apkAsset.browserDownloadUrl,
-                httpClient = rangeClient,
+                httpClient = rangeHttpClient,
                 knownFileSizeBytes = latestStable.apkAsset.sizeBytes.takeIf { it > 0L }
             ) as? RemoteApkManifestResult.Success)?.metadata
         } else {

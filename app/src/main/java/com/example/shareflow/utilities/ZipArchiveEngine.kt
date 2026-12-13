@@ -83,9 +83,12 @@ class ZipArchiveEngine(
                         val rawName = resolveDisplayName(uri) ?: "file_${includedCount + 1}"
                         val safeName = deduplicateEntryName(sanitizeEntrySegment(rawName), usedEntryNames)
                         val inputStream = openUriInputStream(uri)
-                            ?: return@withContext AppResult.Failure(
-                                AppError.PermissionDenied("Unable to read selected file: $rawName")
-                            )
+                            ?: run {
+                                runCatching { tempFile.delete() }
+                                return@withContext AppResult.Failure(
+                                    AppError.PermissionDenied("Unable to read selected file: $rawName")
+                                )
+                            }
 
                         inputStream.use { stream ->
                             zos.putNextEntry(ZipEntry(safeName))
@@ -169,6 +172,8 @@ class ZipArchiveEngine(
                 }
             }
             entries
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
         }.fold(
             onSuccess = { AppResult.Success(it) },
             onFailure = { err ->
@@ -193,9 +198,6 @@ class ZipArchiveEngine(
         ),
         maxExtractedBytes: Long = DEFAULT_MAX_EXTRACTED_BYTES
     ): AppResult<ArchiveExtractResult> = withContext(dispatchers.io) {
-        val stream = openUriInputStream(archiveUri)
-            ?: return@withContext AppResult.Failure(AppError.NotFound("Selected archive cannot be opened."))
-
         destinationDirectory.mkdirs()
         val canonicalDestRoot = destinationDirectory.canonicalPath
         val extractedPaths = mutableListOf<String>()
@@ -205,6 +207,9 @@ class ZipArchiveEngine(
         val buffer = ByteArray(IO_BUFFER_BYTES)
 
         try {
+            val stream = openUriInputStream(archiveUri)
+                ?: return@withContext AppResult.Failure(AppError.NotFound("Selected archive cannot be opened."))
+
             ZipInputStream(BufferedInputStream(stream, IO_BUFFER_BYTES)).use { zis ->
                 while (true) {
                     ensureActive()
@@ -286,8 +291,10 @@ class ZipArchiveEngine(
                 )
             )
         } catch (ce: CancellationException) {
+            cleanupExtractedFiles(extractedPaths)
             throw ce
         } catch (t: Throwable) {
+            cleanupExtractedFiles(extractedPaths)
             AppResult.Failure(AppError.Storage("ZIP extraction failed: ${t.message ?: t.javaClass.simpleName}", t))
         }
     }

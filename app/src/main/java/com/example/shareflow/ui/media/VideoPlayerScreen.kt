@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -144,6 +145,7 @@ fun VideoPlayerScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val latestUiState by rememberUpdatedState(uiState)
     val spacing = ShareFlowDesign.spacing
     val locale = ShareFlowDesign.locale
 
@@ -186,18 +188,19 @@ fun VideoPlayerScreen(
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (!playing) {
-                    val active = uiState.currentVideo ?: return
+                    val snapshot = latestUiState
+                    val active = snapshot.currentVideo ?: return
                     viewModel.persistProgress(
                         mediaUri = active.uriString,
                         positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
                         durationMs = exoPlayer.duration.takeIf { it > 0L } ?: active.durationMs,
-                        speed = uiState.playbackSpeed
+                        speed = snapshot.playbackSpeed
                     )
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                val dur = exoPlayer.duration.takeIf { it > 0L } ?: (uiState.currentVideo?.durationMs ?: 0L)
+                val dur = exoPlayer.duration.takeIf { it > 0L } ?: (latestUiState.currentVideo?.durationMs ?: 0L)
                 durationMs = dur
                 positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             }
@@ -212,12 +215,13 @@ fun VideoPlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
-            uiState.currentVideo?.let { active ->
+            val snapshot = latestUiState
+            snapshot.currentVideo?.let { active ->
                 viewModel.persistProgress(
                     mediaUri = active.uriString,
                     positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
                     durationMs = exoPlayer.duration.takeIf { it > 0L } ?: active.durationMs,
-                    speed = uiState.playbackSpeed
+                    speed = snapshot.playbackSpeed
                 )
             }
             exoPlayer.removeListener(listener)
@@ -473,6 +477,10 @@ fun VideoPlayerScreen(
                             update = { view ->
                                 if (view.player !== exoPlayer) view.player = exoPlayer
                                 view.keepScreenOn = isPlaying
+                            },
+                            onRelease = { view ->
+                                view.keepScreenOn = false
+                                view.player = null
                             },
                             modifier = Modifier
                                 .fillMaxSize()

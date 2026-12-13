@@ -318,28 +318,44 @@ class VaultViewModel(
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             var imported = 0
             var failed = 0
-            for (uri in uris) {
-                val (name, mime) = resolveUriDisplayNameAndMime(uri, categoryOverride)
-                val res = vaultManager.importFile(
-                    displayName = name,
-                    mimeType = mime,
-                    categoryOverride = categoryOverride,
-                    openInputStream = {
-                        contentResolver.openInputStream(uri)
-                            ?: throw IOException("Unable to open selected file stream.")
+            var lastError: String? = null
+            try {
+                for (uri in uris) {
+                    val (name, mime) = resolveUriDisplayNameAndMime(uri, categoryOverride)
+                    when (
+                        val res = vaultManager.importFile(
+                            displayName = name,
+                            mimeType = mime,
+                            categoryOverride = categoryOverride,
+                            openInputStream = {
+                                contentResolver.openInputStream(uri)
+                                    ?: throw IOException("Unable to open selected file stream.")
+                            }
+                        )
+                    ) {
+                        is AppResult.Success -> imported++
+                        is AppResult.Failure -> {
+                            failed++
+                            lastError = res.error.message
+                        }
                     }
-                )
-                if (res is AppResult.Success) imported++ else failed++
-            }
-            _uiState.update {
-                it.copy(
-                    isBusy = false,
-                    statusMessage = when {
-                        failed == 0 -> "Encrypted $imported file(s) into Private Vault."
-                        imported > 0 -> "Encrypted $imported file(s); $failed failed."
-                        else -> "Failed to import selected file(s)."
-                    }
-                )
+                }
+            } finally {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = if (imported == 0 && failed > 0) {
+                            lastError ?: "Failed to import selected file(s)."
+                        } else {
+                            null
+                        },
+                        statusMessage = when {
+                            failed == 0 -> "Encrypted $imported file(s) into Private Vault."
+                            imported > 0 -> "Encrypted $imported file(s); $failed failed."
+                            else -> null
+                        }
+                    )
+                }
             }
         }
     }

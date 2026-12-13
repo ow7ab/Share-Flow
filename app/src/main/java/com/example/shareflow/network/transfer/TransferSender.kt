@@ -513,8 +513,13 @@ class TransferSender(
                         TransferWireProtocol.ControlMessage(session.sessionId, TransferWireProtocol.ControlCommand.PAUSE)
                     )
                 )
-                while (controlHandle.isPaused && !controlHandle.isCancelled) {
+                while (controlHandle.isPaused && !controlHandle.isCancelled && channel.isOpen) {
                     delay(100L)
+                }
+                if (!controlHandle.isCancelled && !channel.isOpen) {
+                    return@streamSourceChunksZeroCopy AppResult.Failure(
+                        AppError.Network("Connection lost while transfer was paused")
+                    )
                 }
                 if (!controlHandle.isCancelled) {
                     val resumeItem = mutableItems[itemIndex].copy(state = TransferState.TRANSFERRING)

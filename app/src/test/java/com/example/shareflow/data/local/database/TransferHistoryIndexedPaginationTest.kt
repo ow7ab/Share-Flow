@@ -179,6 +179,37 @@ class TransferHistoryIndexedPaginationTest {
         val expectedRxCount = repo.observeFilteredCount(direction = TransferDirection.RECEIVED).first()
         assertEquals(expectedRxCount, receivedIds.size)
         assertEquals(expectedRxCount, receivedIds.toSet().size)
+
+        // Verify combined (direction + status) filter count and cursor pagination work accurately with zero leakage
+        val combinedIds = mutableListOf<String>()
+        var combinedPage = repo.observeFilteredPage(
+            limit = 4,
+            direction = TransferDirection.RECEIVED,
+            status = TransferStatus.FAILED
+        ).first()
+        while (combinedPage.isNotEmpty()) {
+            assertTrue(
+                "Combined filter must strictly enforce BOTH direction and status",
+                combinedPage.all {
+                    it.direction == TransferDirection.RECEIVED && it.status == TransferStatus.FAILED
+                }
+            )
+            combinedIds.addAll(combinedPage.map { it.id })
+            val last = combinedPage.last()
+            combinedPage = repo.getRecordsPageBeforeCursor(
+                cursor = TransferHistoryPageCursor(last.startedAtEpochMillis, last.id),
+                limit = 4,
+                direction = TransferDirection.RECEIVED,
+                status = TransferStatus.FAILED
+            )
+        }
+        val expectedCombinedCount = repo.observeFilteredCount(
+            direction = TransferDirection.RECEIVED,
+            status = TransferStatus.FAILED
+        ).first()
+        assertTrue("Expected non-zero combined RECEIVED+FAILED records", expectedCombinedCount > 0)
+        assertEquals(expectedCombinedCount, combinedIds.size)
+        assertEquals(expectedCombinedCount, combinedIds.toSet().size)
     }
 
     @Test

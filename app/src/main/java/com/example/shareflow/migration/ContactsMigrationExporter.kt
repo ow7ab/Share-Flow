@@ -17,6 +17,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 data class ContactsExportArtifact(
@@ -75,6 +77,53 @@ class ContactsMigrationExporter(
 
         try {
             val resolver = appContext.contentResolver
+
+            val phonesByContactId = HashMap<String, MutableList<String>>()
+            resolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                null,
+                null,
+                null
+            )?.use { phoneCursor ->
+                val contactIdIdx = phoneCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                val numIdx = phoneCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (phoneCursor.moveToNext()) {
+                    ensureActive()
+                    val cid = if (contactIdIdx >= 0) phoneCursor.getString(contactIdIdx) else null
+                    val number = if (numIdx >= 0) phoneCursor.getString(numIdx)?.trim() else null
+                    if (!cid.isNullOrBlank() && !number.isNullOrBlank()) {
+                        phonesByContactId.getOrPut(cid) { mutableListOf() }.add(number)
+                    }
+                }
+            }
+
+            val emailsByContactId = HashMap<String, MutableList<String>>()
+            resolver.query(
+                ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Email.CONTACT_ID,
+                    ContactsContract.CommonDataKinds.Email.ADDRESS
+                ),
+                null,
+                null,
+                null
+            )?.use { emailCursor ->
+                val contactIdIdx = emailCursor.getColumnIndex(ContactsContract.CommonDataKinds.Email.CONTACT_ID)
+                val addrIdx = emailCursor.getColumnIndex(ContactsContract.CommonDataKinds.Email.ADDRESS)
+                while (emailCursor.moveToNext()) {
+                    ensureActive()
+                    val cid = if (contactIdIdx >= 0) emailCursor.getString(contactIdIdx) else null
+                    val email = if (addrIdx >= 0) emailCursor.getString(addrIdx)?.trim() else null
+                    if (!cid.isNullOrBlank() && !email.isNullOrBlank()) {
+                        emailsByContactId.getOrPut(cid) { mutableListOf() }.add(email)
+                    }
+                }
+            }
+
             BufferedWriter(OutputStreamWriter(FileOutputStream(vcfFile), Charsets.UTF_8)).use { writer ->
                 resolver.query(
                     ContactsContract.Contacts.CONTENT_URI,
@@ -89,7 +138,9 @@ class ContactsMigrationExporter(
                     val idIdx = cursor.getColumnIndex(ContactsContract.Contacts._ID)
                     val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
                     while (cursor.moveToNext()) {
+                        ensureActive()
                         val id = if (idIdx >= 0) cursor.getString(idIdx) else continue
+                        if (id.isNullOrBlank()) continue
                         val name = (if (nameIdx >= 0) cursor.getString(nameIdx) else null)
                             ?.trim()
                             .orEmpty()
@@ -99,36 +150,11 @@ class ContactsMigrationExporter(
                         writer.write("VERSION:3.0\r\n")
                         writer.write("FN:${escapeVCardValue(name)}\r\n")
 
-                        resolver.query(
-                            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-                            "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-                            arrayOf(id),
-                            null
-                        )?.use { phoneCursor ->
-                            val numIdx = phoneCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                            while (phoneCursor.moveToNext()) {
-                                val number = if (numIdx >= 0) phoneCursor.getString(numIdx)?.trim() else null
-                                if (!number.isNullOrBlank()) {
-                                    writer.write("TEL:${escapeVCardValue(number)}\r\n")
-                                }
-                            }
+                        phonesByContactId[id]?.forEach { number ->
+                            writer.write("TEL:${escapeVCardValue(number)}\r\n")
                         }
-
-                        resolver.query(
-                            ContactsContract.CommonDataKinds.Email.CONTENT_URI,
-                            arrayOf(ContactsContract.CommonDataKinds.Email.ADDRESS),
-                            "${ContactsContract.CommonDataKinds.Email.CONTACT_ID} = ?",
-                            arrayOf(id),
-                            null
-                        )?.use { emailCursor ->
-                            val addrIdx = emailCursor.getColumnIndex(ContactsContract.CommonDataKinds.Email.ADDRESS)
-                            while (emailCursor.moveToNext()) {
-                                val email = if (addrIdx >= 0) emailCursor.getString(addrIdx)?.trim() else null
-                                if (!email.isNullOrBlank()) {
-                                    writer.write("EMAIL:${escapeVCardValue(email)}\r\n")
-                                }
-                            }
+                        emailsByContactId[id]?.forEach { email ->
+                            writer.write("EMAIL:${escapeVCardValue(email)}\r\n")
                         }
 
                         writer.write("END:VCARD\r\n")
@@ -163,6 +189,9 @@ class ContactsMigrationExporter(
                     transferSourceItem = sourceItem
                 )
             )
+        } catch (ce: CancellationException) {
+            runCatching { vcfFile.delete() }
+            throw ce
         } catch (t: Throwable) {
             runCatching { vcfFile.delete() }
             AppResult.Failure(AppError.Storage("Failed to export contacts: ${t.message}", t))

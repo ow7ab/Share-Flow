@@ -149,6 +149,26 @@ interface TransferHistoryDao {
         offset: Int
     ): List<TransferHistoryWithComponents>
 
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM transfer_history
+        WHERE (:direction IS NULL OR direction = :direction)
+          AND (:status IS NULL OR status = :status)
+          AND started_at_epoch_millis <= :cursorTimestamp
+          AND (started_at_epoch_millis < :cursorTimestamp OR id < :cursorId)
+        ORDER BY started_at_epoch_millis DESC, id DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getPageFilteredBeforeCursorWithComponents(
+        direction: String?,
+        status: String?,
+        cursorTimestamp: Long,
+        cursorId: String,
+        limit: Int
+    ): List<TransferHistoryWithComponents>
+
     @Query("SELECT COUNT(*) FROM transfer_history")
     fun observeCount(): Flow<Int>
 
@@ -157,6 +177,15 @@ interface TransferHistoryDao {
 
     @Query("SELECT COUNT(*) FROM transfer_history WHERE status = :status")
     fun observeCountByStatus(status: String): Flow<Int>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM transfer_history
+        WHERE (:direction IS NULL OR direction = :direction)
+          AND (:status IS NULL OR status = :status)
+        """
+    )
+    fun observeCountFiltered(direction: String?, status: String?): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: TransferHistoryEntity)

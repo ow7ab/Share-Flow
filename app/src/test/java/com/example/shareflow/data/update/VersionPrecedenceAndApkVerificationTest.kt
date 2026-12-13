@@ -747,5 +747,35 @@ class VersionPrecedenceAndApkVerificationTest {
             badFile.delete()
         }
     }
+
+    @Test
+    fun `RemoteApkManifestReader rejects STORED AndroidManifest entry with mismatched uncompressed size`() {
+        val baos = java.io.ByteArrayOutputStream()
+        val manifestPayload = "AXML_MISMATCH_PAYLOAD".toByteArray(Charsets.UTF_8)
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            zos.setMethod(java.util.zip.ZipOutputStream.STORED)
+            val entry = java.util.zip.ZipEntry("AndroidManifest.xml").apply {
+                size = manifestPayload.size.toLong()
+                compressedSize = manifestPayload.size.toLong()
+                crc = java.util.zip.CRC32().apply { update(manifestPayload) }.value
+            }
+            zos.putNextEntry(entry)
+            zos.write(manifestPayload)
+            zos.closeEntry()
+        }
+        val zipBytes = baos.toByteArray()
+        // Corrupt the Central Directory uncompressedSize field (+24 from 'PK\x01\x02')
+        val cdSig = byteArrayOf(0x50, 0x4b, 0x01, 0x02)
+        val cdIdx = (0..(zipBytes.size - 4)).first { idx ->
+            zipBytes[idx] == cdSig[0] &&
+                zipBytes[idx + 1] == cdSig[1] &&
+                zipBytes[idx + 2] == cdSig[2] &&
+                zipBytes[idx + 3] == cdSig[3]
+        }
+        zipBytes[cdIdx + 24] = (zipBytes[cdIdx + 24].toInt() xor 0x05).toByte()
+
+        val result = RemoteApkManifestReader.parseApkBytes(zipBytes)
+        assertTrue("Mismatched STORED sizes must return Failure, got $result", result is RemoteApkManifestResult.Failure)
+    }
 }
 

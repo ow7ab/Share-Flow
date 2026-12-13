@@ -1,7 +1,14 @@
 package com.example.shareflow.utilities
 
+import android.Manifest
+import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
+import android.provider.ContactsContract
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.shareflow.core.common.AppError
@@ -34,7 +41,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -182,6 +191,38 @@ class UtilitiesEnginesTest {
             maxExtractedBytes = 4 * 1024L
         )
         assertTrue(bombResult is AppResult.Failure && bombResult.error is AppError.Security)
+
+        // 3. Compressing missing source URI deletes partial temp archive cleanly
+        val emptyArchiveDir = File(tempRoot, "cleanup_archives").apply { mkdirs() }
+        val missingUri = Uri.fromFile(File(tempRoot, "nonexistent_source.bin"))
+        val failedCompress = engine.compressToZip(
+            sourceUris = listOf(missingUri),
+            archiveBaseName = "should_cleanup",
+            outputDirectory = emptyArchiveDir
+        )
+        assertTrue(failedCompress is AppResult.Failure)
+        assertTrue(
+            "No .tmp or .zip files should linger after failed compression",
+            emptyArchiveDir.listFiles().orEmpty().isEmpty()
+        )
+
+        // 4. Zip-Slip mid-archive rolls back previously extracted files
+        val mixedEvilZip = File(tempRoot, "mixed_evil.zip")
+        ZipOutputStream(FileOutputStream(mixedEvilZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("safe_first.txt"))
+            zos.write("SAFE".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("../escape_after.txt"))
+            zos.write("EVIL".toByteArray())
+            zos.closeEntry()
+        }
+        val rollbackTarget = File(tempRoot, "rollback_target")
+        val mixedRes = engine.extractZip(Uri.fromFile(mixedEvilZip), rollbackTarget)
+        assertTrue(mixedRes is AppResult.Failure && mixedRes.error is AppError.Security)
+        assertFalse(
+            "Partial extracted safe_first.txt must be rolled back on Zip-Slip failure",
+            File(rollbackTarget, "safe_first.txt").exists()
+        )
     }
 
     @Test
@@ -254,6 +295,75 @@ class UtilitiesEnginesTest {
         assertTrue(countResult is AppResult.Failure && countResult.error is AppError.PermissionDenied)
         val exportResult = exporter.exportContactsToVcf()
         assertTrue(exportResult is AppResult.Failure && exportResult.error is AppError.PermissionDenied)
+    }
+
+    @Test
+    fun `contacts migration exporter batches phone and email lookups into valid vCard 3_0 output`() = runBlocking {
+        Shadows.shadowOf(context.applicationContext as Application).grantPermissions(Manifest.permission.READ_CONTACTS)
+        Robolectric.buildContentProvider(FakeContactsProvider::class.java)
+            .create(ContactsContract.AUTHORITY)
+
+        val exporter = ContactsMigrationExporter(context, checksumVerifier, testDispatchers)
+        assertTrue(exporter.hasContactsPermission())
+        assertEquals(AppResult.Success(2), exporter.countContacts())
+
+        val exportRes = exporter.exportContactsToVcf()
+        assertTrue("Expected successful vCard export, got $exportRes", exportRes is AppResult.Success)
+        val artifact = (exportRes as AppResult.Success).data
+        try {
+            assertEquals(2, artifact.contactCount)
+            assertTrue(artifact.sha256Hex.length == 64)
+            val content = artifact.vcfFile.readText(Charsets.UTF_8)
+            assertTrue(content.contains("FN:Alice\\, Dev"))
+            assertTrue(content.contains("TEL:+201001234567"))
+            assertTrue(content.contains("EMAIL:alice@example.com"))
+            assertTrue(content.contains("FN:Bob"))
+            assertTrue(content.contains("TEL:+201119876543"))
+        } finally {
+            artifact.vcfFile.delete()
+        }
+    }
+
+    private class FakeContactsProvider : ContentProvider() {
+        override fun onCreate(): Boolean = true
+
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?
+        ): Cursor? = when (uri) {
+            ContactsContract.Contacts.CONTENT_URI -> MatrixCursor(
+                arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
+            ).apply {
+                addRow(arrayOf("1", "Alice, Dev"))
+                addRow(arrayOf("2", "Bob"))
+            }
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI -> MatrixCursor(
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                )
+            ).apply {
+                addRow(arrayOf("1", "+201001234567"))
+                addRow(arrayOf("2", "+201119876543"))
+            }
+            ContactsContract.CommonDataKinds.Email.CONTENT_URI -> MatrixCursor(
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Email.CONTACT_ID,
+                    ContactsContract.CommonDataKinds.Email.ADDRESS
+                )
+            ).apply {
+                addRow(arrayOf("1", "alice@example.com"))
+            }
+            else -> null
+        }
+
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
     }
 
     private fun toEntry(file: File, category: FileCategory): LocalFileEntry =
