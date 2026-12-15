@@ -240,8 +240,7 @@ host = os.environ["PLESK_FTP_HOST"]
 port = int(os.environ["PLESK_FTP_PORT"])
 
 try:
-    plesk_ips = sorted({r[4][0] for r in socket.getaddrinfo("plesk.sudani.sd", None, socket.AF_INET)})
-    print(f"Resolved plesk.sudani.sd -> {', '.join(plesk_ips)}")
+    print(f"Testing configured FTP endpoint {host}:{port}")
 except Exception as exc:
     print(f"Could not resolve plesk.sudani.sd: {exc}")
 
@@ -352,8 +351,7 @@ host = os.environ["PLESK_FTP_HOST"]
 port = int(os.environ["PLESK_FTP_PORT"])
 
 try:
-    plesk_ips = sorted({r[4][0] for r in socket.getaddrinfo("plesk.sudani.sd", None, socket.AF_INET)})
-    print(f"Resolved plesk.sudani.sd -> {', '.join(plesk_ips)}")
+    print(f"Testing configured FTP endpoint {host}:{port}")
 except Exception as exc:
     print(f"Could not resolve plesk.sudani.sd: {exc}")
 
