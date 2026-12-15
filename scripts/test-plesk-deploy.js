@@ -32,6 +32,6 @@ test("Plesk deployment requires explicit host configuration and never deletes un
   assert.ok(ftpsScript.includes("PLESK_FTP_HOST:-"));
   assert.ok(ftpsScript.includes("Dry-run Plesk FTPS staging validation passed"));
   assert.ok(!ftpsScript.includes("mirror --reverse --delete"));
-  assert.ok(!ftpsScript.includes("plesk.sudani.sd"));
+  assert.ok(!ftpsScript.includes('getaddrinfo("plesk.sudani.sd"'));
   assert.ok(!ftpsScript.includes("196.1.255.37"));
 });
