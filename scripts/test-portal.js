@@ -509,5 +509,261 @@ test("gallery enforces per-image low-priority lazy loading and smooth GPU-compos
   assert.ok(js.includes("revealLightboxImage") && js.includes('modal.classList.add("is-open")'), "Expected smooth animated Lightbox open orchestration in docs/app.js");
 });
 
+test("docs/index.html displays dynamic version placeholders and Previous Version card with zero hardcoded release versions", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "docs", "index.html"), "utf8");
+  assert.ok(html.includes('id="meta-prev-version-card"'), "Expected meta-prev-version-card in docs/index.html");
+  assert.ok(html.includes('id="meta-prev-version-label"'), "Expected meta-prev-version-label in docs/index.html");
+  assert.ok(html.includes('id="meta-prev-version-value"'), "Expected meta-prev-version-value in docs/index.html");
+
+  const versionMatch = html.match(/id="meta-version-value">([^<]+)</);
+  assert.ok(versionMatch && versionMatch[1].trim() === "…", "meta-version-value must not hardcode any release version");
+});
+
+test("excludes drafts and prereleases strictly and tracks v0.0.2 latest with v0.0.1 previous version", () => {
+  const sha002 = "c".repeat(64);
+  const sha001 = "d".repeat(64);
+
+  // Only prereleases/drafts -> must return unavailable (never expose prereleases or drafts)
+  const onlyNonStable = portal.resolveReleasesList([
+    {
+      draft: true,
+      prerelease: false,
+      tag_name: "v0.0.4",
+      assets: [{ name: "Share-Flow.apk", browser_download_url: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.4/Share-Flow.apk`, size: 1000 }]
+    },
+    {
+      draft: false,
+      prerelease: true,
+      tag_name: "v0.0.3-rc1",
+      assets: [{ name: "Share-Flow.apk", browser_download_url: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.3-rc1/Share-Flow.apk`, size: 1000 }]
+    }
+  ], "Share-Flow.apk");
+  assert.equal(onlyNonStable.status, "unavailable");
+
+  const releases = [
+    {
+      draft: true,
+      prerelease: false,
+      tag_name: "v0.0.4",
+      published_at: "2026-12-16T00:00:00Z",
+      assets: [{ name: "Share-Flow.apk", browser_download_url: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.4/Share-Flow.apk`, size: 22000000 }]
+    },
+    {
+      draft: false,
+      prerelease: true,
+      tag_name: "v0.0.3-beta",
+      published_at: "2026-12-15T00:00:00Z",
+      assets: [{ name: "Share-Flow.apk", browser_download_url: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.3-beta/Share-Flow.apk`, size: 22000000 }]
+    },
+    {
+      draft: false,
+      prerelease: false,
+      name: "Share Flow v0.0.2 (Build 2)",
+      tag_name: "v0.0.2",
+      published_at: "2026-12-14T12:00:00Z",
+      body: "### Changelog\n- Automatic release sync\n- Direct APK stability fixes",
+      assets: [
+        {
+          name: "Share-Flow.apk",
+          browser_download_url: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.2/Share-Flow.apk`,
+          size: 21500000,
+          digest: `sha256:${sha002}`
+        }
+      ]
+    },
+    {
+      draft: false,
+      prerelease: false,
+      name: "Share Flow v0.0.1 (Build 1)",
+      tag_name: "v0.0.1",
+      published_at: "2026-12-01T10:00:00Z",
+      body: `SHA-256: ${sha001}`,
+      assets: [
+        {
+          name: "Share-Flow.apk",
+          browser_download_url: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.1/Share-Flow.apk`,
+          size: 20500000
+        }
+      ]
+    }
+  ];
+
+  const resolved = portal.resolveLatestAndHistory(releases[2], releases, "Share-Flow.apk", DIRECT_LATEST_APK);
+  assert.equal(resolved.status, "ready");
+  assert.equal(resolved.data.tagName, "v0.0.2");
+  assert.equal(resolved.data.versionNumber, "v0.0.2");
+  assert.equal(resolved.data.previousVersion, "v0.0.1");
+  assert.equal(resolved.data.sha256, sha002);
+  assert.equal(
+    resolved.data.perTagApkUrl,
+    `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.2/Share-Flow.apk`
+  );
+  assert.equal(resolved.history.length, 1);
+  assert.equal(resolved.history[0].tagName, "v0.0.1");
+
+  const resolvedFromList = portal.resolveReleasesList(releases, "Share-Flow.apk", DIRECT_LATEST_APK);
+  assert.equal(resolvedFromList.status, "ready");
+  assert.equal(resolvedFromList.data.tagName, "v0.0.2");
+  assert.equal(resolvedFromList.data.previousVersion, "v0.0.1");
+  assert.equal(resolvedFromList.history.length, 1);
+});
+
+test("normalizeCustomManifest resolves previousVersion and previousReleases history for fallback display", () => {
+  const manifest = {
+    versionCode: 2,
+    versionName: "0.0.2",
+    releaseTag: "v0.0.2",
+    downloadUrl: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.2/Share-Flow.apk`,
+    latestApkDownloadUrl: DIRECT_LATEST_APK,
+    sha256: "a".repeat(64),
+    fileSizeBytes: 21500000,
+    publishedAt: "2026-12-14T12:00:00Z",
+    releaseNotes: ["Transfer stability improvements", "Automatic website version sync"],
+    previousVersion: "v0.0.1",
+    previousReleases: [
+      {
+        releaseTag: "v0.0.1",
+        versionName: "0.0.1",
+        versionCode: 1,
+        downloadUrl: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.1/Share-Flow.apk`,
+        fileSizeBytes: 20500000,
+        publishedAt: "2026-12-01T10:00:00Z"
+      },
+      {
+        releaseTag: "v0.0.0",
+        downloadUrl: "http://insecure.example/Share-Flow.zip"
+      }
+    ]
+  };
+
+  const normalized = portal.normalizeCustomManifest(manifest);
+  assert.equal(normalized.status, "ready");
+  assert.equal(normalized.data.versionNumber, "v0.0.2");
+  assert.equal(normalized.data.previousVersion, "v0.0.1");
+  assert.equal(
+    normalized.data.perTagApkUrl,
+    `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.2/Share-Flow.apk`
+  );
+  assert.equal(normalized.history.length, 1);
+  assert.equal(normalized.history[0].tagName, "v0.0.1");
+  assert.equal(normalized.history[0].versionNumber, "v0.0.1");
+});
+
+test("renderReleaseState updates latest version, previous version card, direct APK href, release date, and changelog safely", () => {
+  function createMockElement(tagName) {
+    const classes = new Set();
+    const attrs = new Map();
+    return {
+      tagName: tagName.toUpperCase(),
+      textContent: "",
+      children: [],
+      className: "",
+      classList: {
+        add: (...names) => names.forEach((n) => classes.add(n)),
+        remove: (...names) => names.forEach((n) => classes.delete(n)),
+        contains: (n) => classes.has(n)
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      removeAttribute: (k) => attrs.delete(k),
+      appendChild(child) {
+        this.children.push(child);
+        return child;
+      },
+      removeChild(child) {
+        const idx = this.children.indexOf(child);
+        if (idx >= 0) this.children.splice(idx, 1);
+      },
+      get firstChild() {
+        return this.children[0] || null;
+      }
+    };
+  }
+
+  const ids = [
+    "status-banner",
+    "status-spinner",
+    "status-text",
+    "download-apk-btn",
+    "retry-btn",
+    "meta-version-value",
+    "meta-prev-version-card",
+    "meta-prev-version-value",
+    "meta-size-value",
+    "meta-updated-value",
+    "meta-sha-card",
+    "meta-sha-value",
+    "release-notes-card",
+    "release-notes-list",
+    "copy-sha-btn",
+    "private-hint",
+    "history-list"
+  ];
+  const elements = new Map(ids.map((id) => [id, createMockElement("div")]));
+  const prevDocument = global.document;
+  global.document = {
+    getElementById: (id) => elements.get(id) || null,
+    createElement: (tag) => createMockElement(tag)
+  };
+
+  try {
+    const resolvedWithPrev = portal.normalizeCustomManifest({
+      versionCode: 2,
+      versionName: "0.0.2",
+      releaseTag: "v0.0.2",
+      downloadUrl: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.2/Share-Flow.apk`,
+      latestApkDownloadUrl: DIRECT_LATEST_APK,
+      sha256: "e".repeat(64),
+      fileSizeBytes: 21500000,
+      publishedAt: "2026-12-14T12:00:00Z",
+      releaseNotes: ["Faster transfer handshake", "Automatic website version sync"],
+      previousVersion: "v0.0.1",
+      previousReleases: [
+        {
+          releaseTag: "v0.0.1",
+          versionName: "0.0.1",
+          versionCode: 1,
+          downloadUrl: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.1/Share-Flow.apk`,
+          fileSizeBytes: 20500000,
+          publishedAt: "2026-12-01T10:00:00Z"
+        }
+      ]
+    });
+
+    portal.renderReleaseState(resolvedWithPrev);
+
+    assert.equal(elements.get("meta-version-value").textContent, "v0.0.2 (Build 2)");
+    assert.equal(elements.get("meta-prev-version-value").textContent, "v0.0.1");
+    assert.equal(elements.get("meta-prev-version-card").classList.contains("hidden"), false);
+    assert.equal(
+      elements.get("download-apk-btn").getAttribute("href"),
+      `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.2/Share-Flow.apk`
+    );
+    assert.ok(elements.get("download-apk-btn").textContent.includes("v0.0.2"));
+    assert.notEqual(elements.get("meta-updated-value").textContent, "—");
+    assert.equal(elements.get("release-notes-card").classList.contains("hidden"), false);
+    assert.equal(elements.get("release-notes-list").children.length, 2);
+    assert.equal(elements.get("history-list").children.length, 1);
+
+    const singleRelease = portal.normalizeCustomManifest({
+      versionCode: 1,
+      versionName: "0.0.1",
+      releaseTag: "v0.0.1",
+      downloadUrl: `https://github.com/${PUBLIC_REPO}/releases/download/v0.0.1/Share-Flow.apk`,
+      fileSizeBytes: 20500000,
+      publishedAt: "2026-12-01T10:00:00Z",
+      releaseNotes: ["Initial release"]
+    });
+    portal.renderReleaseState(singleRelease);
+
+    assert.equal(elements.get("meta-prev-version-card").classList.contains("hidden"), true);
+    assert.equal(elements.get("meta-prev-version-value").textContent, "—");
+  } finally {
+    global.document = prevDocument;
+  }
+});
+
+
+
 
 

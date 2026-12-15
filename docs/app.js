@@ -58,6 +58,7 @@
       copyShaBtn: "نسخ SHA-256",
       copiedShaBtn: "تم نسخ SHA-256",
       metaVersion: "رقم الإصدار",
+      metaPrevVersion: "الإصدار السابق",
       metaSize: "حجم الملف",
       metaUpdated: "تاريخ آخر تحديث",
       metaPackage: "صيغة التثبيت",
@@ -199,6 +200,7 @@
       copyShaBtn: "Copy SHA-256",
       copiedShaBtn: "SHA-256 Copied",
       metaVersion: "Version",
+      metaPrevVersion: "Previous Version",
       metaSize: "File Size",
       metaUpdated: "Last Updated",
       metaPackage: "Install Format",
@@ -528,8 +530,44 @@
     );
   }
 
+  function normalizeTagKey(tag) {
+    return String(tag || "").trim().replace(/^[vV]\s*/, "").toLowerCase();
+  }
+
+  function extractVersionDisplay(tagName, versionName, versionCode) {
+    const cleanTag = String(tagName || "").trim();
+    const cleanVer = String(versionName || "").trim().replace(/^[vV]\s*/, "");
+    if (cleanTag) {
+      if (/^[vV]\d+\.\d+\.\d+/.test(cleanTag)) {
+        return `v${cleanTag.slice(1)}`;
+      }
+      if (/^\d+\.\d+\.\d+$/.test(cleanTag)) {
+        return `v${cleanTag}`;
+      }
+      if (/^[vV]?[1-9]\d*$/.test(cleanTag)) {
+        return `Version ${cleanTag.replace(/^[vV]/, "")}`;
+      }
+      return cleanTag;
+    }
+    if (cleanVer && /^[1-9]\d*$/.test(cleanVer) && (!versionCode || Number(cleanVer) === Number(versionCode))) {
+      return `Version ${cleanVer}`;
+    }
+    if (cleanVer) {
+      return `v${cleanVer}`;
+    }
+    return versionCode ? `Build ${versionCode}` : "";
+  }
+
+  function extractShaFromReleaseAsset(apkAsset, body) {
+    const rawDigest = apkAsset && typeof apkAsset.digest === "string" ? apkAsset.digest.trim() : "";
+    const digestMatch = rawDigest.match(/^(?:sha256:)?([0-9a-fA-F]{64})$/i);
+    if (digestMatch) return digestMatch[1].toLowerCase();
+    return extractShaFromNotes(body);
+  }
+
   function mapGithubRelease(release, preferredFileName, canonicalLatestUrl) {
-    if (!release || release.draft) return null;
+    if (!release || release.draft || release.prerelease) return null;
+    if (typeof release.tag_name !== "string" || !release.tag_name.trim()) return null;
     const expectedName = preferredFileName || CONFIG.assetFileName || "Share-Flow.apk";
     const apkAsset = selectApkAsset(release.assets, expectedName);
     if (!apkAsset) return null;
@@ -540,38 +578,71 @@
       isSafeDirectApkUrl(canonicalLatestUrl);
 
     const buildNumber = extractBuildNumber(release.name, release.body, release.tag_name);
-    const baseLabel = release.name || release.tag_name || "Latest";
+    const tagName = release.tag_name.trim();
+    const versionNumber = extractVersionDisplay(tagName, "", buildNumber);
+    const baseLabel = release.name || tagName || "Latest";
     return {
       versionLabel: baseLabel,
-      tagName: release.tag_name || "",
+      versionNumber: versionNumber || baseLabel,
+      tagName,
       buildNumber,
-      prerelease: Boolean(release.prerelease),
+      prerelease: false,
       apkUrl: useCanonicalLatest ? canonicalLatestUrl.trim() : apkAsset.browser_download_url,
       perTagApkUrl: apkAsset.browser_download_url,
       fileSizeBytes: Number(apkAsset.size) || 0,
       publishedAt: release.published_at || apkAsset.updated_at || "",
-      sha256: extractShaFromNotes(release.body),
-      releaseNotes: formatReleaseNotes(release.body)
+      sha256: extractShaFromReleaseAsset(apkAsset, release.body),
+      releaseNotes: formatReleaseNotes(release.body),
+      previousVersion: "",
+      previousRelease: null
     };
   }
 
-  function resolveReleasesList(releases, preferredFileName) {
+  function sortReleasesNewestFirst(items) {
+    return items
+      .map((item, idx) => ({ item, idx }))
+      .sort((a, b) => {
+        const timeA = Date.parse(a.item.publishedAt || "");
+        const timeB = Date.parse(b.item.publishedAt || "");
+        const validA = Number.isFinite(timeA);
+        const validB = Number.isFinite(timeB);
+        if (validA && validB && timeA !== timeB) {
+          return timeB - timeA;
+        }
+        return a.idx - b.idx;
+      })
+      .map((entry) => entry.item);
+  }
+
+  function resolveReleasesList(releases, preferredFileName, directLatestApkUrl) {
     if (!Array.isArray(releases) || releases.length === 0) {
       return { status: "unavailable", data: null, history: [] };
     }
 
-    const mapped = releases
-      .map((r) => mapGithubRelease(r, preferredFileName, ""))
-      .filter(Boolean);
+    const mapped = sortReleasesNewestFirst(
+      releases
+        .map((r) => mapGithubRelease(r, preferredFileName, ""))
+        .filter(Boolean)
+    );
 
     if (mapped.length === 0) {
       return { status: "unavailable", data: null, history: [] };
     }
 
-    const stableIndex = mapped.findIndex((r) => !r.prerelease);
-    const primaryIndex = stableIndex >= 0 ? stableIndex : 0;
-    const primary = mapped[primaryIndex];
-    const history = mapped.filter((_, idx) => idx !== primaryIndex);
+    const primary = Object.assign({}, mapped[0]);
+    if (
+      directLatestApkUrl &&
+      isSafeDirectApkUrl(directLatestApkUrl) &&
+      primary.perTagApkUrl &&
+      primary.perTagApkUrl.endsWith(`/${preferredFileName || CONFIG.assetFileName || "Share-Flow.apk"}`)
+    ) {
+      primary.apkUrl = directLatestApkUrl.trim();
+    }
+    const history = mapped.slice(1);
+    if (history.length > 0) {
+      primary.previousRelease = history[0];
+      primary.previousVersion = history[0].versionNumber || history[0].tagName || history[0].versionLabel;
+    }
 
     return {
       status: "ready",
@@ -588,17 +659,26 @@
     );
 
     const mappedList = Array.isArray(allReleases)
-      ? allReleases.map((r) => mapGithubRelease(r, preferredFileName, "")).filter(Boolean)
+      ? sortReleasesNewestFirst(
+          allReleases.map((r) => mapGithubRelease(r, preferredFileName, "")).filter(Boolean)
+        )
       : [];
 
     if (primaryFromLatest) {
-      const seenTags = new Set([primaryFromLatest.tagName]);
+      const primaryKey = normalizeTagKey(primaryFromLatest.tagName);
+      const seenKeys = new Set(primaryKey ? [primaryKey] : []);
       const history = mappedList.filter((item) => {
-        if (!item.tagName) return item.apkUrl !== primaryFromLatest.perTagApkUrl;
-        if (seenTags.has(item.tagName)) return false;
-        seenTags.add(item.tagName);
+        const key = normalizeTagKey(item.tagName);
+        if (!key) return item.apkUrl !== primaryFromLatest.perTagApkUrl;
+        if (seenKeys.has(key)) return false;
+        seenKeys.add(key);
         return true;
       });
+      if (history.length > 0) {
+        primaryFromLatest.previousRelease = history[0];
+        primaryFromLatest.previousVersion =
+          history[0].versionNumber || history[0].tagName || history[0].versionLabel;
+      }
       return {
         status: "ready",
         data: primaryFromLatest,
@@ -606,21 +686,71 @@
       };
     }
 
-    return resolveReleasesList(allReleases, preferredFileName);
+    return resolveReleasesList(allReleases, preferredFileName, directLatestApkUrl);
+  }
+
+  function normalizeHistoryEntry(entry) {
+    if (!entry || typeof entry !== "object") return null;
+    const candidateUrl =
+      typeof entry.downloadUrl === "string" && isSafeDirectApkUrl(entry.downloadUrl)
+        ? entry.downloadUrl.trim()
+        : typeof entry.apkDownloadUrl === "string" && isSafeDirectApkUrl(entry.apkDownloadUrl)
+          ? entry.apkDownloadUrl.trim()
+          : typeof entry.apkUrl === "string" && isSafeDirectApkUrl(entry.apkUrl)
+            ? entry.apkUrl.trim()
+            : "";
+    if (!candidateUrl) return null;
+
+    const tagName = typeof entry.releaseTag === "string"
+      ? entry.releaseTag.trim()
+      : typeof entry.tagName === "string"
+        ? entry.tagName.trim()
+        : "";
+    const versionCode = Number(entry.versionCode) > 0 ? Number(entry.versionCode) : null;
+    const rawVer = typeof entry.versionName === "string" ? entry.versionName.trim().replace(/^[vV]\s*/, "") : "";
+    const versionNumber = extractVersionDisplay(tagName, rawVer, versionCode);
+    const isUnifiedNumeric =
+      versionCode !== null &&
+      /^[1-9]\d*$/.test(rawVer) &&
+      Number(rawVer) === versionCode;
+    const versionLabel = isUnifiedNumeric
+      ? `Version ${rawVer}`
+      : rawVer && versionCode
+        ? `v${rawVer} (Build ${versionCode})`
+        : versionNumber || tagName || "Release";
+
+    return {
+      versionLabel,
+      versionNumber: versionNumber || versionLabel,
+      tagName,
+      buildNumber: versionCode,
+      prerelease: false,
+      apkUrl: candidateUrl,
+      perTagApkUrl: candidateUrl,
+      fileSizeBytes: Number(entry.fileSizeBytes) || 0,
+      publishedAt: typeof entry.publishedAt === "string" ? entry.publishedAt : "",
+      sha256:
+        typeof entry.sha256 === "string" && /^[0-9a-fA-F]{64}$/.test(entry.sha256.trim())
+          ? entry.sha256.trim().toLowerCase()
+          : "",
+      releaseNotes: formatReleaseNotes(entry.releaseNotes || "")
+    };
   }
 
   function normalizeCustomManifest(data) {
     if (!data || typeof data !== "object") {
       return { status: "unavailable", data: null, history: [] };
     }
+    const perTagCandidate =
+      typeof data.downloadUrl === "string" && isSafeDirectApkUrl(data.downloadUrl)
+        ? data.downloadUrl.trim()
+        : typeof data.apkDownloadUrl === "string" && isSafeDirectApkUrl(data.apkDownloadUrl)
+          ? data.apkDownloadUrl.trim()
+          : "";
     const candidateUrl =
       typeof data.latestApkDownloadUrl === "string" && isSafeDirectApkUrl(data.latestApkDownloadUrl)
         ? data.latestApkDownloadUrl
-        : typeof data.downloadUrl === "string" && isSafeDirectApkUrl(data.downloadUrl)
-          ? data.downloadUrl
-          : typeof data.apkDownloadUrl === "string" && isSafeDirectApkUrl(data.apkDownloadUrl)
-            ? data.apkDownloadUrl
-            : data.apkUrl;
+        : perTagCandidate || data.apkUrl;
     if (!isSafeDirectApkUrl(candidateUrl)) {
       return { status: "unavailable", data: null, history: [] };
     }
@@ -639,6 +769,8 @@
       : versionCode
         ? `v${versionName} (Build ${versionCode})`
         : `v${versionName}`;
+    const tagName = typeof data.releaseTag === "string" ? data.releaseTag.trim() : "";
+    const versionNumber = extractVersionDisplay(tagName, versionName, versionCode) || label;
     const notesAr = typeof data.releaseNotesAr === "string" ? data.releaseNotesAr.trim() : "";
     const notesEn = typeof data.releaseNotesEn === "string" ? data.releaseNotesEn.trim() : "";
     const genericNotes = Array.isArray(data.releaseNotes)
@@ -649,15 +781,46 @@
     const isMandatory = Boolean(
       typeof data.isMandatory === "boolean" ? data.isMandatory : data.mandatory
     );
+
+    const currentKey = normalizeTagKey(tagName || versionName);
+    const seenHistoryKeys = new Set(currentKey ? [currentKey] : []);
+    const historyCandidates = [];
+    if (Array.isArray(data.previousReleases)) {
+      historyCandidates.push(...data.previousReleases);
+    } else if (data.previousRelease && typeof data.previousRelease === "object") {
+      historyCandidates.push(data.previousRelease);
+    }
+
+    const history = [];
+    for (const rawEntry of historyCandidates) {
+      const normalizedEntry = normalizeHistoryEntry(rawEntry);
+      if (!normalizedEntry) continue;
+      const key = normalizeTagKey(normalizedEntry.tagName || normalizedEntry.versionNumber);
+      if (key && seenHistoryKeys.has(key)) continue;
+      if (key) seenHistoryKeys.add(key);
+      history.push(normalizedEntry);
+    }
+
+    const rawPrevVersion =
+      typeof data.previousVersion === "string" && data.previousVersion.trim()
+        ? data.previousVersion.trim()
+        : typeof data.previousReleaseTag === "string" && data.previousReleaseTag.trim()
+          ? extractVersionDisplay(data.previousReleaseTag.trim(), "", Number(data.previousVersionCode) || null)
+          : history[0]
+            ? history[0].versionNumber
+            : "";
+
     return {
       status: "ready",
       data: {
         versionLabel: label,
-        tagName: typeof data.releaseTag === "string" ? data.releaseTag : "",
+        versionNumber,
+        tagName,
         buildNumber: versionCode,
         isMandatory,
         prerelease: false,
         apkUrl: candidateUrl.trim(),
+        perTagApkUrl: perTagCandidate || candidateUrl.trim(),
         fileSizeBytes: Number(data.fileSizeBytes) || 0,
         publishedAt: typeof data.publishedAt === "string" ? data.publishedAt : "",
         sha256:
@@ -666,9 +829,11 @@
             : "",
         releaseNotes: formatReleaseNotes(genericNotes || notesAr || notesEn),
         releaseNotesAr: formatReleaseNotes(notesAr || genericNotes),
-        releaseNotesEn: formatReleaseNotes(notesEn || genericNotes)
+        releaseNotesEn: formatReleaseNotes(notesEn || genericNotes),
+        previousVersion: rawPrevVersion,
+        previousRelease: history[0] || null
       },
-      history: []
+      history
     };
   }
 
@@ -707,6 +872,7 @@
     setText("retry-btn", t.retryBtn);
     setText("copy-sha-btn", t.copyShaBtn);
     setText("meta-version-label", t.metaVersion);
+    setText("meta-prev-version-label", t.metaPrevVersion);
     setText("meta-size-label", t.metaSize);
     setText("meta-updated-label", t.metaUpdated);
     setText("meta-package-label", t.metaPackage);
@@ -1192,13 +1358,15 @@
     openLightbox(nextIdx);
   }
 
-  function renderReleaseState() {
+  function renderReleaseState(overrideState) {
+    const state = overrideState || latestReleaseState;
     const t = I18N[currentLang];
     const banner = document.getElementById("status-banner");
     const spinner = document.getElementById("status-spinner");
     const statusText = document.getElementById("status-text");
     const downloadBtn = document.getElementById("download-apk-btn");
     const retryBtn = document.getElementById("retry-btn");
+    const prevVersionCard = document.getElementById("meta-prev-version-card");
     const shaCard = document.getElementById("meta-sha-card");
     const notesCard = document.getElementById("release-notes-card");
     const notesList = document.getElementById("release-notes-list");
@@ -1208,7 +1376,7 @@
     banner.className = "status-banner";
     privateNote.classList.add("hidden");
 
-    if (latestReleaseState.status === "loading") {
+    if (state.status === "loading") {
       banner.classList.add("status-loading");
       spinner.classList.remove("hidden");
       statusText.textContent = t.loadingStatus;
@@ -1216,24 +1384,49 @@
       downloadBtn.removeAttribute("href");
       downloadBtn.setAttribute("aria-disabled", "true");
       retryBtn.classList.add("hidden");
+      if (prevVersionCard) prevVersionCard.classList.add("hidden");
       shaCard.classList.add("hidden");
       if (notesCard) notesCard.classList.add("hidden");
       copyShaBtn.classList.add("hidden");
       setText("meta-version-value", "…");
+      setText("meta-prev-version-value", "—");
       setText("meta-size-value", "…");
       setText("meta-updated-value", "…");
-    } else if (latestReleaseState.status === "ready" && latestReleaseState.data) {
-      const rel = latestReleaseState.data;
+    } else if (state.status === "ready" && state.data) {
+      const rel = state.data;
+      const targetDownloadUrl = isSafeDirectApkUrl(rel.perTagApkUrl)
+        ? rel.perTagApkUrl
+        : isSafeDirectApkUrl(rel.apkUrl)
+          ? rel.apkUrl
+          : "";
       banner.classList.add("status-ready");
       spinner.classList.add("hidden");
       statusText.textContent = t.readyStatus;
-      downloadBtn.textContent = `${t.downloadDirect} (${rel.versionLabel})`;
-      downloadBtn.setAttribute("href", rel.apkUrl);
-      downloadBtn.setAttribute("download", CONFIG.assetFileName || "Share-Flow.apk");
-      downloadBtn.removeAttribute("aria-disabled");
+      downloadBtn.textContent = `${t.downloadDirect} (${rel.versionNumber || rel.versionLabel})`;
+      if (targetDownloadUrl) {
+        downloadBtn.setAttribute("href", targetDownloadUrl);
+        downloadBtn.setAttribute("download", CONFIG.assetFileName || "Share-Flow.apk");
+        downloadBtn.removeAttribute("aria-disabled");
+      } else {
+        downloadBtn.removeAttribute("href");
+        downloadBtn.setAttribute("aria-disabled", "true");
+      }
       retryBtn.classList.add("hidden");
 
       setText("meta-version-value", rel.versionLabel);
+      const firstPrev = (state.history && state.history[0]) || null;
+      const prevVersionText =
+        rel.previousVersion ||
+        (firstPrev && (firstPrev.versionNumber || firstPrev.tagName || firstPrev.versionLabel)) ||
+        "";
+      if (prevVersionCard && prevVersionText) {
+        setText("meta-prev-version-value", prevVersionText);
+        prevVersionCard.classList.remove("hidden");
+      } else if (prevVersionCard) {
+        setText("meta-prev-version-value", "—");
+        prevVersionCard.classList.add("hidden");
+      }
+
       setText("meta-size-value", formatBytes(rel.fileSizeBytes, currentLang));
       setText("meta-updated-value", formatDate(rel.publishedAt, currentLang));
 
@@ -1262,7 +1455,7 @@
       } else if (notesCard) {
         notesCard.classList.add("hidden");
       }
-    } else if (latestReleaseState.status === "unavailable") {
+    } else if (state.status === "unavailable") {
       banner.classList.add("status-unavailable");
       spinner.classList.add("hidden");
       statusText.textContent = t.unavailableStatus;
@@ -1272,33 +1465,38 @@
       downloadBtn.removeAttribute("href");
       downloadBtn.setAttribute("aria-disabled", "true");
       retryBtn.classList.remove("hidden");
+      if (prevVersionCard) prevVersionCard.classList.add("hidden");
       shaCard.classList.add("hidden");
       if (notesCard) notesCard.classList.add("hidden");
       copyShaBtn.classList.add("hidden");
       setText("meta-version-value", "—");
+      setText("meta-prev-version-value", "—");
       setText("meta-size-value", "—");
       setText("meta-updated-value", "—");
     } else {
       banner.classList.add("status-error");
       spinner.classList.add("hidden");
       statusText.textContent =
-        latestReleaseState.status === "rate_limited" ? t.rateLimitStatus : t.errorStatus;
+        state.status === "rate_limited" ? t.rateLimitStatus : t.errorStatus;
       downloadBtn.textContent = t.downloadUnavailable;
       downloadBtn.removeAttribute("href");
       downloadBtn.setAttribute("aria-disabled", "true");
       retryBtn.classList.remove("hidden");
+      if (prevVersionCard) prevVersionCard.classList.add("hidden");
       shaCard.classList.add("hidden");
       if (notesCard) notesCard.classList.add("hidden");
       copyShaBtn.classList.add("hidden");
       setText("meta-version-value", "—");
+      setText("meta-prev-version-value", "—");
       setText("meta-size-value", "—");
       setText("meta-updated-value", "—");
     }
 
-    renderHistory();
+    renderHistory(state);
   }
 
-  function renderHistory() {
+  function renderHistory(overrideState) {
+    const state = overrideState || latestReleaseState;
     const t = I18N[currentLang];
     const container = document.getElementById("history-list");
     if (!container) return;
@@ -1306,7 +1504,7 @@
       container.removeChild(container.firstChild);
     }
 
-    const items = latestReleaseState.history || [];
+    const items = state.history || [];
     if (items.length === 0) {
       const empty = document.createElement("p");
       empty.className = "section-subcopy";
@@ -1384,6 +1582,43 @@
     return null;
   }
 
+  function enrichResolvedFromManifest(resolved, sameOriginManifest) {
+    if (!resolved || resolved.status !== "ready" || !resolved.data) return resolved;
+    if (!sameOriginManifest || sameOriginManifest.status !== "ready" || !sameOriginManifest.data) {
+      return resolved;
+    }
+
+    const resolvedKey = normalizeTagKey(resolved.data.tagName);
+    const manifestKey = normalizeTagKey(sameOriginManifest.data.tagName);
+    const tagsMatch = !manifestKey || !resolvedKey || manifestKey === resolvedKey;
+
+    if (tagsMatch) {
+      resolved.data.sha256 = resolved.data.sha256 || sameOriginManifest.data.sha256;
+      resolved.data.releaseNotesAr =
+        sameOriginManifest.data.releaseNotesAr || resolved.data.releaseNotes;
+      resolved.data.releaseNotesEn =
+        sameOriginManifest.data.releaseNotesEn || resolved.data.releaseNotes;
+      if (!resolved.data.previousVersion && sameOriginManifest.data.previousVersion) {
+        resolved.data.previousVersion = sameOriginManifest.data.previousVersion;
+      }
+    }
+
+    if ((!resolved.history || resolved.history.length === 0) && Array.isArray(sameOriginManifest.history)) {
+      const filtered = sameOriginManifest.history.filter(
+        (item) => !resolvedKey || normalizeTagKey(item.tagName || item.versionNumber) !== resolvedKey
+      );
+      if (filtered.length > 0) {
+        resolved.history = filtered;
+        if (!resolved.data.previousVersion) {
+          resolved.data.previousRelease = filtered[0];
+          resolved.data.previousVersion =
+            filtered[0].versionNumber || filtered[0].tagName || filtered[0].versionLabel;
+        }
+      }
+    }
+    return resolved;
+  }
+
   async function fetchLatestRelease() {
     latestReleaseState = { status: "loading", data: null, history: [] };
     renderReleaseState();
@@ -1397,7 +1632,7 @@
 
       const repo = CONFIG.releasesRepo || "ow7ab/Share-Flow";
       const latestUrl = `https://api.github.com/repos/${repo}/releases/latest`;
-      const listUrl = `https://api.github.com/repos/${repo}/releases?per_page=10`;
+      const listUrl = `https://api.github.com/repos/${repo}/releases?per_page=30`;
       const headers = { Accept: "application/vnd.github+json" };
 
       const [sameOriginManifest, latestRes, listRes] = await Promise.all([
@@ -1406,9 +1641,11 @@
         fetchJsonWithTimeout(listUrl, headers, 12000).catch(() => null)
       ]);
 
+      const allReleases =
+        listRes && listRes.ok ? await listRes.json().catch(() => []) : [];
+
       if (latestRes && latestRes.ok) {
-        const latestRelease = await latestRes.json();
-        const allReleases = listRes && listRes.ok ? await listRes.json() : [];
+        const latestRelease = await latestRes.json().catch(() => null);
         const resolved = resolveLatestAndHistory(
           latestRelease,
           allReleases,
@@ -1416,49 +1653,41 @@
           CONFIG.directLatestApkUrl
         );
         if (resolved.status === "ready") {
-          // Enrich with localized notes / sha256 from unified version.json when tags match
-          if (
-            sameOriginManifest &&
-            sameOriginManifest.data &&
-            (!sameOriginManifest.data.tagName || sameOriginManifest.data.tagName === resolved.data.tagName)
-          ) {
-            resolved.data.sha256 = resolved.data.sha256 || sameOriginManifest.data.sha256;
-            resolved.data.releaseNotesAr = sameOriginManifest.data.releaseNotesAr || resolved.data.releaseNotes;
-            resolved.data.releaseNotesEn = sameOriginManifest.data.releaseNotesEn || resolved.data.releaseNotes;
-          }
-          latestReleaseState = resolved;
+          latestReleaseState = enrichResolvedFromManifest(resolved, sameOriginManifest);
+          renderReleaseState();
+          return;
+        }
+      }
+
+      if (Array.isArray(allReleases) && allReleases.length > 0) {
+        const resolvedFromList = resolveReleasesList(
+          allReleases,
+          CONFIG.assetFileName,
+          CONFIG.directLatestApkUrl
+        );
+        if (resolvedFromList.status === "ready") {
+          latestReleaseState = enrichResolvedFromManifest(resolvedFromList, sameOriginManifest);
           renderReleaseState();
           return;
         }
       }
 
       if (sameOriginManifest) {
-        const allReleases = listRes && listRes.ok ? await listRes.json().catch(() => []) : [];
-        const fromList = resolveReleasesList(allReleases, CONFIG.assetFileName);
-        if (fromList.status === "ready" && fromList.history.length > 0) {
-          sameOriginManifest.history = fromList.history;
-        }
         latestReleaseState = sameOriginManifest;
         renderReleaseState();
         return;
       }
 
-      if (latestRes && (latestRes.status === 403 || latestRes.status === 429)) {
+      if (
+        (latestRes && (latestRes.status === 403 || latestRes.status === 429)) ||
+        (listRes && (listRes.status === 403 || listRes.status === 429))
+      ) {
         latestReleaseState = { status: "rate_limited", data: null, history: [] };
         renderReleaseState();
         return;
       }
 
-      if (latestRes && latestRes.status === 404) {
-        if (listRes && listRes.ok) {
-          const allReleases = await listRes.json();
-          const resolvedFromList = resolveReleasesList(allReleases, CONFIG.assetFileName);
-          if (resolvedFromList.status === "ready") {
-            latestReleaseState = resolvedFromList;
-            renderReleaseState();
-            return;
-          }
-        }
+      if ((latestRes && latestRes.status === 404) || (listRes && listRes.ok)) {
         latestReleaseState = { status: "unavailable", data: null, history: [] };
         renderReleaseState();
         return;
@@ -1561,10 +1790,15 @@
       formatReleaseNotes,
       toChangelogLines,
       extractShaFromNotes,
+      extractShaFromReleaseAsset,
       extractBuildNumber,
+      extractVersionDisplay,
+      normalizeTagKey,
       resolveReleasesList,
       resolveLatestAndHistory,
       normalizeCustomManifest,
+      enrichResolvedFromManifest,
+      renderReleaseState,
       calculateScrollProgress,
       resolveInitialTheme,
       getNextTheme,

@@ -7,9 +7,17 @@ on:
     paths:
       - "docs/**"
       - "scripts/sync-public-docs.sh"
+      - "scripts/sync_website_version.py"
       - "scripts/test-portal.js"
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
+      sync_from_latest_release:
+        description: "Sync docs/version.json from latest published stable GitHub Release"
+        required: false
+        type: boolean
+        default: true
       reason:
         description: "Optional manual verification note"
         required: false
@@ -19,29 +27,89 @@ concurrency:
   group: shareflow-unified-website-validation
   cancel-in-progress: false
 
-# Least privilege: read-only checkout; GitHub Pages deploys directly from ow7ab/Share-Flow (main -> /docs).
+# Syncs verified stable GitHub Release metadata into ow7ab/Share-Flow (main -> /docs).
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate-unified-website:
-    name: Validate Unified Website in ow7ab/Share-Flow (/docs)
+    name: Validate & Sync Unified Website in ow7ab/Share-Flow (/docs)
+    if: ${{ github.event_name != 'release' || (github.event.release.draft == false && github.event.release.prerelease == false) }}
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout unified repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
+      - name: Sync website version manifests from latest published stable release (idempotent)
+        id: sync_release_version
+        if: ${{ (github.event_name == 'release' && github.event.release.draft == false && github.event.release.prerelease == false) || (github.event_name == 'workflow_dispatch' && inputs.sync_from_latest_release != false) }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_SLUG: ${{ github.repository }}
+          PORTAL_URL: ${{ vars.SHAREFLOW_PORTAL_URL || 'https://ow7ab.github.io/Share-Flow/' }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
+          TARGET_BRANCH: main
+        run: |
+          set -euo pipefail
+          GH_TOKEN="$(printf '%s' "${GH_TOKEN:-}" | tr -d '\r\n' | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
+          export GH_TOKEN
+
+          # Ensure a stable APK asset exists before syncing a release event
+          if [ "$EVENT_NAME" = "release" ] && [ -n "$EVENT_RELEASE_TAG" ]; then
+            HAS_APK=$(gh api "repos/${REPO_SLUG}/releases/tags/${EVENT_RELEASE_TAG}" --jq '([.assets[]? | select((.name | ascii_downcase) | endswith(".apk"))] | length) > 0' 2>/dev/null || echo "false")
+            if [ "$HAS_APK" != "true" ]; then
+              echo "Skipping website sync for release '${EVENT_RELEASE_TAG}': no APK asset attached."
+              exit 0
+            fi
+          fi
+
+          git fetch origin "$TARGET_BRANCH" >/dev/null 2>&1 || true
+          git checkout -B "$TARGET_BRANCH" "origin/${TARGET_BRANCH}" >/dev/null 2>&1 || true
+
+          SYNCED_MANIFEST="${RUNNER_TEMP}/synced-version.json"
+          SYNC_OUT="${RUNNER_TEMP}/sync-website-output.txt"
+          rm -f "$SYNCED_MANIFEST" "$SYNC_OUT"
+
+          SYNC_ARGS=(
+            --repo "$REPO_SLUG"
+            --docs-dir "./docs"
+            --portal-url "$PORTAL_URL"
+            --output-manifest "$SYNCED_MANIFEST"
+            --github-output "$SYNC_OUT"
+          )
+          if [ -n "$EVENT_RELEASE_TAG" ]; then
+            SYNC_ARGS+=(--expected-tag "$EVENT_RELEASE_TAG")
+          fi
+
+          python3 ./scripts/sync_website_version.py "${SYNC_ARGS[@]}"
+          cat "$SYNC_OUT" >> "$GITHUB_OUTPUT"
+
+          CHANGED=$(sed -nE 's/^changed=(true|false)$/\1/p' "$SYNC_OUT" | tail -n 1)
+          LATEST_TAG=$(sed -nE 's/^latest_tag=(.*)$/\1/p' "$SYNC_OUT" | tail -n 1)
+          if [ "$CHANGED" = "true" ]; then
+            LATEST_MANIFEST_FILE="$SYNCED_MANIFEST" \
+            SYNC_COMMIT_REASON="Sync website version (${LATEST_TAG}): update docs/version.json" \
+            bash ./scripts/sync-public-docs.sh --local-update
+            gh api -X POST "repos/${REPO_SLUG}/pages/builds" >/dev/null 2>&1 || true
+          else
+            echo "Website manifests are already synchronized (${LATEST_TAG}); skipping duplicate commit."
+          fi
+
       - name: Run portal unit tests & security allowlist check
         shell: bash
         run: |
           set -euo pipefail
-          node --test ./scripts/test-portal.js
+          node --test ./scripts/test-portal.js ./scripts/test-release-workflow.js ./scripts/test-plesk-deploy.js
           bash ./scripts/sync-public-docs.sh --dry-run
           bash ./scripts/deploy-plesk-ftps.sh --dry-run
 
@@ -55,6 +123,7 @@ jobs:
           PLESK_FTP_REMOTE_DIR: ${{ vars.PLESK_FTP_REMOTE_DIR || '/httpdocs' }}
           PLESK_FTP_SSL_FORCE: ${{ vars.PLESK_FTP_SSL_FORCE || 'true' }}
           PLESK_FTP_TLS_VERIFY: ${{ vars.PLESK_FTP_TLS_VERIFY || 'false' }}
+          LATEST_MANIFEST_FILE: ${{ steps.sync_release_version.outputs.synced_manifest_path || '' }}
         run: |
           set -euo pipefail
           if [ -n "$PLESK_FTP_PASSWORD" ]; then
@@ -66,4 +135,4 @@ jobs:
       - name: Clean temporary staging directory
         if: always()
         shell: bash
-        run: rm -rf "${RUNNER_TEMP}/shareflow-public-docs-sync"
+        run: rm -rf "${RUNNER_TEMP}/shareflow-public-docs-sync" "${RUNNER_TEMP}/synced-version.json" "${RUNNER_TEMP}/sync-website-output.txt"

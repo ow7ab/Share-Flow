@@ -284,6 +284,9 @@ def build_manifest(
     notes_en: str = "",
     git_notes: list[str] | None = None,
     mandatory: bool = False,
+    previous_version: str = "",
+    previous_release: dict[str, Any] | None = None,
+    previous_releases: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     sha_norm = sha256.strip().lower()
     cert_norm = re.sub(r"[:\s]", "", cert_sha256).lower()
@@ -319,7 +322,7 @@ def build_manifest(
     resolved_en = notes_en.strip() or ("\n".join(auto_lines) if auto_lines else default_en)
     notes_list = normalize_note_lines(resolved_ar) or [default_ar]
 
-    return {
+    manifest: dict[str, Any] = {
         "versionCode": int(version_code),
         "versionName": version_name.strip(),
         "downloadUrl": apk_download_url.strip(),
@@ -339,6 +342,13 @@ def build_manifest(
         "releaseTag": release_tag.strip(),
         "signingCertSha256": cert_norm,
     }
+    if previous_version.strip():
+        manifest["previousVersion"] = previous_version.strip()
+    if isinstance(previous_release, dict) and previous_release:
+        manifest["previousRelease"] = previous_release
+    if previous_releases:
+        manifest["previousReleases"] = previous_releases[:10]
+    return manifest
 
 
 def main() -> int:

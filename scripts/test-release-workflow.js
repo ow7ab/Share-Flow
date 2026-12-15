@@ -579,3 +579,223 @@ print("migrate_releases_unit_tests_ok")
   assert.match(out, /migrate_releases_unit_tests_ok/);
 });
 
+test("release.yml and sync-website.yml enforce post-publish stable-only website synchronization without [skip ci]", () => {
+  const releaseYml = fs.readFileSync(WORKFLOW_PATH, "utf8");
+  const syncWorkflowYml = fs.readFileSync(path.join(ROOT_DIR, ".github/workflows/sync-website.yml"), "utf8");
+  const syncDocsSh = fs.readFileSync(path.join(ROOT_DIR, "scripts/sync-public-docs.sh"), "utf8");
+
+  // release.yml must invoke sync_website_version.py inside sync_website strictly after draft promotion & public APK probe
+  const probeIdx = releaseYml.indexOf("Verify unauthenticated public direct APK download");
+  const syncStepIdx = releaseYml.indexOf("id: sync_website");
+  const syncPyIdx = releaseYml.indexOf("python3 ./scripts/sync_website_version.py");
+  assert.ok(probeIdx > 0 && syncStepIdx > probeIdx && syncPyIdx > syncStepIdx, "Website sync must run after release promotion and public APK verification");
+
+  // sync-website.yml must filter out drafts and prereleases on release: [published]
+  assert.match(syncWorkflowYml, /release:\s*\n\s*types:\s*\[published\]/);
+  assert.match(syncWorkflowYml, /github\.event\.release\.draft == false && github\.event\.release\.prerelease == false/);
+  assert.match(syncWorkflowYml, /sync_website_version\.py/);
+
+  // sync-public-docs.sh must use [skip release] (not [skip ci]) so GitHub Pages deploys updated docs/version.json
+  assert.match(syncDocsSh, /\[skip release\]/);
+  assert.doesNotMatch(syncDocsSh, /\[skip ci\]/);
+});
+
+test("sync_website_version.py synchronizes v0.0.1 -> v0.0.2, tracks previousVersion, excludes drafts/prereleases, and avoids duplicate syncs", () => {
+  const tmp = makeTempDir();
+  try {
+    const syncScript = path.join(ROOT_DIR, "scripts/sync_website_version.py");
+    const docsDir = path.join(tmp, "docs");
+    fs.mkdirSync(docsDir, { recursive: true });
+    const releasesFile = path.join(tmp, "releases.json");
+    const outManifest = path.join(tmp, "synced.json");
+    const ghOutput1 = path.join(tmp, "gh-out-1.txt");
+    const ghOutput2 = path.join(tmp, "gh-out-2.txt");
+    const ghOutput3 = path.join(tmp, "gh-out-3.txt");
+
+    const sha1 = "1".repeat(64);
+    const sha2 = "2".repeat(64);
+
+    // Phase 1: Initial published release v0.0.1
+    const v001Release = {
+      tag_name: "v0.0.1",
+      name: "Share Flow v0.0.1 (Build 1)",
+      draft: false,
+      prerelease: false,
+      published_at: "2026-12-01T10:00:00Z",
+      body: "### Changelog\n- Initial production release",
+      assets: [
+        {
+          name: "Share-Flow.apk",
+          browser_download_url: "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.1/Share-Flow.apk",
+          size: 20500000,
+          digest: `sha256:${sha1}`,
+        },
+      ],
+    };
+    fs.writeFileSync(releasesFile, JSON.stringify([v001Release]), "utf8");
+
+    execFileSync(
+      "python3",
+      [
+        syncScript,
+        "--repo",
+        "ow7ab/Share-Flow",
+        "--docs-dir",
+        docsDir,
+        "--releases-json",
+        releasesFile,
+        "--expected-tag",
+        "v0.0.1",
+        "--output-manifest",
+        outManifest,
+        "--github-output",
+        ghOutput1,
+      ],
+      { cwd: ROOT_DIR, encoding: "utf8" }
+    );
+
+    const m1 = JSON.parse(fs.readFileSync(path.join(docsDir, "version.json"), "utf8"));
+    assert.equal(m1.releaseTag, "v0.0.1");
+    assert.equal(m1.versionName, "0.0.1");
+    assert.equal(m1.previousVersion, undefined);
+    assert.match(fs.readFileSync(ghOutput1, "utf8"), /changed=true/);
+
+    // Phase 2: Publish v0.0.2 alongside a draft v0.0.4 and prerelease v0.0.3-rc1
+    const releasesWithV002 = [
+      {
+        tag_name: "v0.0.4",
+        draft: true,
+        prerelease: false,
+        published_at: "2026-12-16T00:00:00Z",
+        assets: [
+          {
+            name: "Share-Flow.apk",
+            browser_download_url: "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.4/Share-Flow.apk",
+            size: 23000000,
+          },
+        ],
+      },
+      {
+        tag_name: "v0.0.3-rc1",
+        draft: false,
+        prerelease: true,
+        published_at: "2026-12-15T00:00:00Z",
+        assets: [
+          {
+            name: "Share-Flow.apk",
+            browser_download_url: "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.3-rc1/Share-Flow.apk",
+            size: 22500000,
+          },
+        ],
+      },
+      {
+        tag_name: "v0.0.2",
+        name: "Share Flow v0.0.2 (Build 2)",
+        draft: false,
+        prerelease: false,
+        published_at: "2026-12-14T12:00:00Z",
+        body: "### Changelog\n- Automatic website synchronization\n- Improved transfer reliability",
+        assets: [
+          {
+            name: "Share-Flow.apk",
+            browser_download_url: "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.2/Share-Flow.apk",
+            size: 21500000,
+            digest: `sha256:${sha2}`,
+          },
+        ],
+      },
+      v001Release,
+    ];
+    fs.writeFileSync(releasesFile, JSON.stringify(releasesWithV002), "utf8");
+
+    execFileSync(
+      "python3",
+      [
+        syncScript,
+        "--repo",
+        "ow7ab/Share-Flow",
+        "--docs-dir",
+        docsDir,
+        "--releases-json",
+        releasesFile,
+        "--expected-tag",
+        "v0.0.2",
+        "--output-manifest",
+        outManifest,
+        "--github-output",
+        ghOutput2,
+      ],
+      { cwd: ROOT_DIR, encoding: "utf8" }
+    );
+
+    const m2 = JSON.parse(fs.readFileSync(path.join(docsDir, "version.json"), "utf8"));
+    const m2Latest = JSON.parse(fs.readFileSync(path.join(docsDir, "latest-release.json"), "utf8"));
+    assert.deepEqual(m2, m2Latest);
+    assert.equal(m2.releaseTag, "v0.0.2");
+    assert.equal(m2.versionName, "0.0.2");
+    assert.equal(m2.versionCode, 2);
+    assert.equal(m2.downloadUrl, "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.2/Share-Flow.apk");
+    assert.equal(m2.publishedAt, "2026-12-14T12:00:00Z");
+    assert.equal(m2.sha256, sha2);
+    assert.equal(m2.previousVersion, "v0.0.1");
+    assert.equal(m2.previousReleaseTag, "v0.0.1");
+    assert.equal(m2.previousReleases.length, 1);
+    assert.equal(m2.previousReleases[0].releaseTag, "v0.0.1");
+    assert.deepEqual(m2.releaseNotes, ["Automatic website synchronization", "Improved transfer reliability"]);
+    assert.match(fs.readFileSync(ghOutput2, "utf8"), /changed=true/);
+
+    // Cross-validate directly with docs/app.js website parser
+    const parsed = portal.normalizeCustomManifest(m2);
+    assert.equal(parsed.status, "ready");
+    assert.equal(parsed.data.versionNumber, "v0.0.2");
+    assert.equal(parsed.data.previousVersion, "v0.0.1");
+    assert.equal(parsed.data.perTagApkUrl, "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.2/Share-Flow.apk");
+    assert.equal(parsed.history.length, 1);
+    assert.equal(parsed.history[0].tagName, "v0.0.1");
+
+    // Phase 3: Re-run sync on identical state -> must be idempotent (changed=false, no unnecessary rebuild)
+    execFileSync(
+      "python3",
+      [
+        syncScript,
+        "--repo",
+        "ow7ab/Share-Flow",
+        "--docs-dir",
+        docsDir,
+        "--releases-json",
+        releasesFile,
+        "--expected-tag",
+        "v0.0.2",
+        "--github-output",
+        ghOutput3,
+      ],
+      { cwd: ROOT_DIR, encoding: "utf8" }
+    );
+    assert.match(fs.readFileSync(ghOutput3, "utf8"), /changed=false/);
+
+    // Phase 4: Attempting to sync a draft or prerelease tag must fail cleanly without altering docs/version.json
+    for (const nonStableTag of ["v0.0.4", "v0.0.3-rc1"]) {
+      assert.throws(() =>
+        execFileSync(
+          "python3",
+          [
+            syncScript,
+            "--repo",
+            "ow7ab/Share-Flow",
+            "--docs-dir",
+            docsDir,
+            "--releases-json",
+            releasesFile,
+            "--expected-tag",
+            nonStableTag,
+          ],
+          { cwd: ROOT_DIR, stdio: "pipe" }
+        )
+      );
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+

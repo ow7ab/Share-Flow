@@ -7,7 +7,9 @@ on:
     tags:
       - "[0-9]+"
       - "v[0-9]+"
+      - "V[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+"
+      - "V[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -1002,12 +1004,43 @@ jobs:
         shell: bash
         working-directory: ${{ steps.locate_project.outputs.project_dir }}
         env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLIC_REPO: ${{ steps.validate_config.outputs.public_repo }}
+          PORTAL_URL: ${{ steps.validate_config.outputs.portal_url }}
+          RELEASE_TAG: ${{ steps.validate_config.outputs.release_tag }}
           LATEST_MANIFEST_FILE: ${{ steps.verify_outputs.outputs.manifest_path }}
           TARGET_BRANCH: main
           SYNC_COMMIT_REASON: "Release ${{ steps.validate_config.outputs.release_tag }} (Build ${{ steps.verify_outputs.outputs.version_code }}): update docs/version.json"
         run: |
           set -euo pipefail
-          bash ./scripts/sync-public-docs.sh --local-update
+          GH_TOKEN="$(printf '%s' "${GH_TOKEN:-}" | tr -d '\r\n' | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
+          export GH_TOKEN
+
+          SYNCED_MANIFEST="${RUNNER_TEMP}/synced-version.json"
+          SYNC_OUT="${RUNNER_TEMP}/sync-website-output.txt"
+          rm -f "$SYNCED_MANIFEST" "$SYNC_OUT"
+
+          git fetch origin "$TARGET_BRANCH" >/dev/null 2>&1 || true
+          git checkout -B "$TARGET_BRANCH" "origin/${TARGET_BRANCH}" >/dev/null 2>&1 || true
+
+          python3 ./scripts/sync_website_version.py \
+            --repo "$PUBLIC_REPO" \
+            --docs-dir "./docs" \
+            --portal-url "$PORTAL_URL" \
+            --manifest-file "$LATEST_MANIFEST_FILE" \
+            --expected-tag "$RELEASE_TAG" \
+            --output-manifest "$SYNCED_MANIFEST" \
+            --github-output "$SYNC_OUT"
+
+          cat "$SYNC_OUT" >> "$GITHUB_OUTPUT"
+          CHANGED=$(sed -nE 's/^changed=(true|false)$/\1/p' "$SYNC_OUT" | tail -n 1)
+          if [ "$CHANGED" = "true" ]; then
+            LATEST_MANIFEST_FILE="$SYNCED_MANIFEST" bash ./scripts/sync-public-docs.sh --local-update
+            gh api -X POST "repos/${PUBLIC_REPO}/pages/builds" >/dev/null 2>&1 || true
+          else
+            bash ./scripts/sync-public-docs.sh --dry-run
+            echo "Website manifests already match '${RELEASE_TAG}'; skipping redundant commit and rebuild."
+          fi
 
       - name: Deploy static docs/ website and version.json to Sudani Plesk (when configured)
         id: deploy_plesk
@@ -1022,7 +1055,7 @@ jobs:
           PLESK_FTP_REMOTE_DIR: ${{ vars.PLESK_FTP_REMOTE_DIR || '/httpdocs' }}
           PLESK_FTP_SSL_FORCE: ${{ vars.PLESK_FTP_SSL_FORCE || 'true' }}
           PLESK_FTP_TLS_VERIFY: ${{ vars.PLESK_FTP_TLS_VERIFY || 'false' }}
-          LATEST_MANIFEST_FILE: ${{ steps.verify_outputs.outputs.manifest_path }}
+          LATEST_MANIFEST_FILE: ${{ steps.sync_website.outputs.synced_manifest_path || steps.verify_outputs.outputs.manifest_path }}
         run: |
           set -euo pipefail
           if [ -n "$PLESK_FTP_PASSWORD" ]; then
@@ -1184,6 +1217,7 @@ jobs:
             fi
             rm -rf "${RUNNER_TEMP}/shareflow-keystore-bootstrap"
           fi
+          rm -f "${RUNNER_TEMP}/synced-version.json" "${RUNNER_TEMP}/sync-website-output.txt"
           rm -rf "${RUNNER_TEMP}/shareflow-release-stage"
           rm -rf "${RUNNER_TEMP}/shareflow-public-docs-sync"
           rm -rf "${RUNNER_TEMP}/shareflow-plesk-ftps-deploy"

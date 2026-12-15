@@ -57,8 +57,9 @@ git add docs/version.json docs/latest-release.json docs/.nojekyll 2>/dev/null ||
 if git diff --cached --quiet; then
   echo "Unified docs/ manifests are already up to date; no commit needed."
 else
-  COMMIT_MSG="${SYNC_COMMIT_REASON:-Update unified Share Flow website manifests} [skip ci]"
+  COMMIT_MSG="${SYNC_COMMIT_REASON:-Update unified Share Flow website manifests} [skip release]"
   git commit -m "$COMMIT_MSG"
+  git pull --rebase origin "$TARGET_BRANCH" >/dev/null 2>&1 || true
   git push origin "HEAD:${TARGET_BRANCH}"
   echo "Successfully updated unified docs/ manifests on ${GITHUB_REPOSITORY:-ow7ab/Share-Flow} (${TARGET_BRANCH})."
 fi
