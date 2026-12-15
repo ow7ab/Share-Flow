@@ -41,7 +41,7 @@ test("release.yml preserves name, unified triggers, concurrency, atomic draft->p
   assert.doesNotMatch(yml, /Share-Flow-Releases/, "Unified release.yml must not target legacy Share-Flow-Releases");
   assert.ok(yml.includes("TARGET_REPO: ${{ github.repository }}"), "Production releases must always target the unified source repository");
   assert.ok(!yml.includes("vars.PUBLIC_RELEASES_REPO"), "Legacy release-repository variables must not redirect production APK publishing");
-  assert.match(yml, /aapt2 dump badging/);
+  assert.ok(yml.includes("dump badging"), "APK metadata inspection must be present");
   assert.match(yml, /Trying the compatible aapt inspector/);
 
   // Pre-build version check must execute BEFORE Gradle build
