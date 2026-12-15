@@ -641,12 +641,16 @@ class UiFixesAndMediaStudioRobolectricTest {
             }
 
             val controller = Robolectric.buildActivity(ApkInstallIntentActivity::class.java, viewIntent).setup()
-            val activity = controller.get()
-            @Suppress("DEPRECATION")
-            assertEquals(Color.TRANSPARENT, activity.window.statusBarColor)
-            @Suppress("DEPRECATION")
-            assertEquals(Color.TRANSPARENT, activity.window.navigationBarColor)
-            controller.pause().stop().destroy()
+            try {
+                val activity = controller.get()
+                @Suppress("DEPRECATION")
+                assertEquals(Color.TRANSPARENT, activity.window.statusBarColor)
+                @Suppress("DEPRECATION")
+                assertEquals(Color.TRANSPARENT, activity.window.navigationBarColor)
+            } finally {
+                controller.pause().stop().destroy()
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            }
 
             val appContainer = DefaultAppContainer(context)
             try {

@@ -46,6 +46,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -746,7 +747,10 @@ class SmartConnectionCoordinator(
                         senderWifiConnector.releaseNetwork()
                         activeBoundNetwork = null
                         failLocked(
-                            code = SmartConnectionErrorCode.AUTHENTICATION_FAILED,
+                            code = mapAppErrorToSmartCode(
+                                error = authResult.error,
+                                defaultCode = SmartConnectionErrorCode.SERVER_UNAVAILABLE
+                            ),
                             detail = authResult.error.message
                         )
                     }
@@ -911,12 +915,12 @@ class SmartConnectionCoordinator(
 
     private fun observeStateStreams() {
         scope.launch {
-            sessionDiscovery.statusLabel.collect { label ->
+            sessionDiscovery.statusLabel.drop(1).collect { label ->
                 updateDiagnostics { it.copy(nsdDiscoveryStatus = label) }
             }
         }
         scope.launch {
-            receiverHotspotController.hotspotStateLabel.collect { hs ->
+            receiverHotspotController.hotspotStateLabel.drop(1).collect { hs ->
                 updateDiagnostics { it.copy(hotspotState = hs) }
             }
         }
@@ -970,15 +974,23 @@ class SmartConnectionCoordinator(
             }
 
             is AppResult.Failure -> {
+                val mappedCode = mapAppErrorToSmartCode(
+                    error = outcome.error,
+                    defaultCode = SmartConnectionErrorCode.RECEIVER_DISCONNECTED
+                )
                 val err = SmartConnectionError(
-                    code = SmartConnectionErrorCode.AUTHENTICATION_FAILED,
+                    code = mappedCode,
                     detail = outcome.error.message,
                     timestampEpochMillis = clock.nowEpochMillis()
                 )
                 _lastError.value = err
                 updateDiagnostics {
                     it.copy(
-                        authenticationStatus = "FAILED",
+                        authenticationStatus = if (mappedCode == SmartConnectionErrorCode.AUTHENTICATION_FAILED) {
+                            "FAILED"
+                        } else {
+                            "INTERRUPTED"
+                        },
                         lastError = err
                     )
                 }

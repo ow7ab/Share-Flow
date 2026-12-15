@@ -23,16 +23,19 @@ class ReplayProtectionCache(
     fun recordAndValidate(
         peerDeviceId: String,
         nonceBase64: String,
-        timestampEpochMillis: Long
+        timestampEpochMillis: Long,
+        enforceTimestampWindow: Boolean = true
     ): ReplayCheckResult {
         if (peerDeviceId.isBlank() || nonceBase64.length < MIN_NONCE_B64_LENGTH) {
             return ReplayCheckResult.InvalidNonce
         }
 
         val now = clock.nowEpochMillis()
-        val delta = kotlin.math.abs(now - timestampEpochMillis)
-        if (delta > windowMillis) {
-            return ReplayCheckResult.StaleTimestamp(deltaMillis = delta)
+        if (enforceTimestampWindow) {
+            val delta = kotlin.math.abs(now - timestampEpochMillis)
+            if (delta > windowMillis) {
+                return ReplayCheckResult.StaleTimestamp(deltaMillis = delta)
+            }
         }
 
         val key = "$peerDeviceId|$nonceBase64"

@@ -350,4 +350,215 @@ class PeerSecurityAndHandshakeTest {
         )
         assertFalse(serverResult is AppResult.Success)
     }
+
+    @Test
+    fun `bare TCP probe is ignored silently and interrupted handshake preserves QR token for successful retry`() = runBlocking {
+        val clock = MutableClock()
+        val serverIdentity = AndroidDeviceIdentityManager(preferAndroidKeystore = false)
+        val clientIdentity = AndroidDeviceIdentityManager(preferAndroidKeystore = false)
+        val serverTokens = PairingTokenManager(clock = clock)
+        val clientTokens = PairingTokenManager(clock = clock)
+
+        val serverProtocol = PeerHandshakeProtocol(
+            identityManager = serverIdentity,
+            pairingTokenManager = serverTokens,
+            replayCache = ReplayProtectionCache(clock = clock),
+            clock = clock
+        )
+        val clientProtocol = PeerHandshakeProtocol(
+            identityManager = clientIdentity,
+            pairingTokenManager = clientTokens,
+            replayCache = ReplayProtectionCache(clock = clock),
+            clock = clock
+        )
+
+        val serverSocket = ServerSocket(0, 5, InetAddress.getLoopbackAddress())
+        val port = serverSocket.localPort
+        val payload = serverTokens.createPairingPayload(
+            localIdentity = serverIdentity.getLocalIdentity(),
+            displayName = "Receiver",
+            hostAddress = "127.0.0.1",
+            port = port,
+            preferredConnectionType = ConnectionType.LOCAL_LAN_NSD
+        )
+
+        // 1. Bare TCP reachability probe (connect + close with 0 bytes) must not start handshake or consume token
+        var probeInitiated = false
+        val probeServerJob = async(Dispatchers.IO) {
+            val accepted = serverSocket.accept()
+            serverProtocol.performServerHandshake(
+                socket = accepted,
+                localDisplayName = "Receiver",
+                requirePairingToken = true,
+                trustedLookup = { _, _ -> false },
+                approvalCallback = { true },
+                onHandshakeInitiated = { probeInitiated = true }
+            )
+        }
+        Socket(InetAddress.getLoopbackAddress(), port).close()
+        val probeRes = probeServerJob.await()
+        assertFalse(probeInitiated)
+        assertTrue(probeRes is AppResult.Failure)
+        val probeErr = (probeRes as AppResult.Failure).error
+        assertTrue(probeErr is AppError.Network)
+        assertEquals(PeerHandshakeProtocol.BENIGN_PROBE_ERROR_MESSAGE, probeErr.message)
+
+        // 2. Interrupted attempt: client disconnects before FRAME_AUTH_CONFIRM -> token stays valid for retry
+        val interruptedServerJob = async(Dispatchers.IO) {
+            val accepted = serverSocket.accept()
+            serverProtocol.performServerHandshake(
+                socket = accepted,
+                localDisplayName = "Receiver",
+                requirePairingToken = true,
+                trustedLookup = { _, _ -> false },
+                approvalCallback = { true }
+            )
+        }
+        Socket(InetAddress.getLoopbackAddress(), port).use { sock ->
+            val out = DataOutputStream(sock.getOutputStream())
+            val clientNonceB64 = AndroidDeviceIdentityManager.encodeBase64Url(ByteArray(16) { 0x11 })
+            val proof = PairingTokenManager.computeTokenProofBase64(payload.pairingToken, payload.sessionId, clientNonceB64)
+            val ecdhGen = java.security.KeyPairGenerator.getInstance("EC").apply {
+                initialize(java.security.spec.ECGenParameterSpec("secp256r1"))
+            }.generateKeyPair()
+            val ecdhB64 = AndroidDeviceIdentityManager.encodeBase64Url(ecdhGen.public.encoded)
+            val id = clientIdentity.getLocalIdentity()
+            val body = "CLIENT_HELLO|2|${payload.sessionId}|${id.deviceId}|Sender|${id.publicKeyBase64}|$ecdhB64|$clientNonceB64|${clock.nowEpochMillis()}|$proof|LOCAL_LAN_NSD"
+            val sigB64 = AndroidDeviceIdentityManager.encodeBase64Url(clientIdentity.sign(body.toByteArray(Charsets.UTF_8)))
+            val msg = "$body\nSIG=$sigB64".toByteArray(Charsets.UTF_8)
+            out.write("SFLW".toByteArray(Charsets.US_ASCII))
+            out.writeInt(msg.size)
+            out.write(msg)
+            out.flush()
+            // Close immediately after reading SERVER_HELLO without sending FRAME_AUTH_CONFIRM
+            val inp = DataInputStream(sock.getInputStream())
+            inp.readFully(ByteArray(4))
+            val len = inp.readInt()
+            inp.readFully(ByteArray(len))
+        }
+        val interruptedRes = interruptedServerJob.await()
+        assertTrue(interruptedRes is AppResult.Failure)
+        assertTrue((interruptedRes as AppResult.Failure).error is AppError.Network)
+
+        // 3. Retry with the SAME QR session succeeds end-to-end
+        val retryServerJob = async(Dispatchers.IO) {
+            val accepted = serverSocket.accept()
+            serverProtocol.performServerHandshake(
+                socket = accepted,
+                localDisplayName = "Receiver",
+                requirePairingToken = true,
+                trustedLookup = { _, _ -> false },
+                approvalCallback = { true }
+            )
+        }
+        val retryClientJob = async(Dispatchers.IO) {
+            val socket = Socket(InetAddress.getLoopbackAddress(), port)
+            clientProtocol.performClientHandshake(
+                socket = socket,
+                localDisplayName = "Sender",
+                targetTransport = ConnectionType.LOCAL_LAN_NSD,
+                sessionId = payload.sessionId,
+                pairingToken = payload.pairingToken,
+                expectedServerFingerprint = payload.publicKeyFingerprint
+            )
+        }
+        val retryServerRes = retryServerJob.await()
+        val retryClientRes = retryClientJob.await()
+        assertTrue("Retry server handshake must succeed: $retryServerRes", retryServerRes is AppResult.Success)
+        assertTrue("Retry client handshake must succeed: $retryClientRes", retryClientRes is AppResult.Success)
+        (retryServerRes as AppResult.Success).data.close()
+        (retryClientRes as AppResult.Success).data.close()
+
+        // 4. Subsequent replay AFTER confirmed completion MUST now be rejected
+        val replayServerJob = async(Dispatchers.IO) {
+            val accepted = serverSocket.accept()
+            serverProtocol.performServerHandshake(
+                socket = accepted,
+                localDisplayName = "Receiver",
+                requirePairingToken = true,
+                trustedLookup = { _, _ -> false },
+                approvalCallback = { true }
+            )
+        }
+        val replayClientJob = async(Dispatchers.IO) {
+            val socket = Socket(InetAddress.getLoopbackAddress(), port)
+            clientProtocol.performClientHandshake(
+                socket = socket,
+                localDisplayName = "Sender",
+                targetTransport = ConnectionType.LOCAL_LAN_NSD,
+                sessionId = payload.sessionId,
+                pairingToken = payload.pairingToken,
+                expectedServerFingerprint = payload.publicKeyFingerprint
+            )
+        }
+        val replayServerRes = replayServerJob.await()
+        val replayClientRes = replayClientJob.await()
+        serverSocket.close()
+
+        assertTrue(replayServerRes is AppResult.Failure)
+        assertTrue(replayClientRes is AppResult.Failure)
+        assertTrue((replayServerRes as AppResult.Failure).error.message.contains("already used", ignoreCase = true))
+    }
+
+    @Test
+    fun `offline wall-clock skew between peer devices does not fail QR-authenticated handshake`() = runBlocking {
+        val serverClock = MutableClock(1_750_000_000_000L)
+        val clientClock = MutableClock(1_750_000_000_000L + 25L * 60_000L) // +25 minutes skew
+
+        val serverIdentity = AndroidDeviceIdentityManager(preferAndroidKeystore = false)
+        val clientIdentity = AndroidDeviceIdentityManager(preferAndroidKeystore = false)
+        val serverTokens = PairingTokenManager(clock = serverClock)
+
+        val serverProtocol = PeerHandshakeProtocol(
+            identityManager = serverIdentity,
+            pairingTokenManager = serverTokens,
+            replayCache = ReplayProtectionCache(clock = serverClock),
+            clock = serverClock
+        )
+        val clientProtocol = PeerHandshakeProtocol(
+            identityManager = clientIdentity,
+            pairingTokenManager = PairingTokenManager(clock = clientClock),
+            replayCache = ReplayProtectionCache(clock = clientClock),
+            clock = clientClock
+        )
+
+        val serverSocket = ServerSocket(0, 5, InetAddress.getLoopbackAddress())
+        val port = serverSocket.localPort
+        val payload = serverTokens.createPairingPayload(
+            localIdentity = serverIdentity.getLocalIdentity(),
+            displayName = "Receiver Offline",
+            hostAddress = "127.0.0.1",
+            port = port,
+            preferredConnectionType = ConnectionType.LOCAL_LAN_NSD
+        )
+
+        val serverJob = async(Dispatchers.IO) {
+            serverProtocol.performServerHandshake(
+                socket = serverSocket.accept(),
+                localDisplayName = "Receiver Offline",
+                requirePairingToken = true,
+                trustedLookup = { _, _ -> false },
+                approvalCallback = { true }
+            )
+        }
+        val clientJob = async(Dispatchers.IO) {
+            clientProtocol.performClientHandshake(
+                socket = Socket(InetAddress.getLoopbackAddress(), port),
+                localDisplayName = "Sender Offline",
+                targetTransport = ConnectionType.LOCAL_LAN_NSD,
+                sessionId = payload.sessionId,
+                pairingToken = payload.pairingToken,
+                expectedServerFingerprint = payload.publicKeyFingerprint
+            )
+        }
+
+        val serverRes = serverJob.await()
+        val clientRes = clientJob.await()
+        serverSocket.close()
+
+        assertTrue("Skewed offline server handshake should succeed: $serverRes", serverRes is AppResult.Success)
+        assertTrue("Skewed offline client handshake should succeed: $clientRes", clientRes is AppResult.Success)
+        (serverRes as AppResult.Success).data.close()
+        (clientRes as AppResult.Success).data.close()
+    }
 }

@@ -63,7 +63,9 @@ class TransferReceiver(
         progressListener: TransferProgressListener = TransferProgressListener {}
     ): AppResult<TransferSession> {
         channel.setReadTimeout(IDLE_WAIT_TIMEOUT_MS)
-        val firstFrameRes = channel.receiveEncryptedFrame()
+        val firstFrameRes = channel.receiveEncryptedFrame(
+            maxPlaintextBytes = EncryptedPeerChannel.MAX_OFFER_FRAME_BYTES
+        )
         if (firstFrameRes is AppResult.Failure) {
             return AppResult.Failure(AppError.Network("Channel closed while waiting for transfer offer"))
         }

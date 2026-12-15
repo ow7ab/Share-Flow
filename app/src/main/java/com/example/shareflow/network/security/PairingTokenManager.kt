@@ -87,6 +87,46 @@ class PairingTokenManager(
         sessionId: String,
         clientNonceB64: String,
         suppliedProofB64: String
+    ): TokenVerificationResult = validateTokenProofInternal(
+        sessionId = sessionId,
+        clientNonceB64 = clientNonceB64,
+        suppliedProofB64 = suppliedProofB64,
+        consumeOnMatch = true
+    )
+
+    /**
+     * Validates a client's HMAC proof for a short-lived QR pairing token WITHOUT consuming it yet.
+     * Call [markTokenConsumed] only after mutual encrypted key confirmation completes so
+     * transient network interruptions remain safely retryable within the QR TTL.
+     */
+    fun verifyTokenProof(
+        sessionId: String,
+        clientNonceB64: String,
+        suppliedProofB64: String
+    ): TokenVerificationResult = validateTokenProofInternal(
+        sessionId = sessionId,
+        clientNonceB64 = clientNonceB64,
+        suppliedProofB64 = suppliedProofB64,
+        consumeOnMatch = false
+    )
+
+    fun markTokenConsumed(sessionId: String): Boolean {
+        if (sessionId.isBlank()) return false
+        val now = clock.nowEpochMillis()
+        synchronized(lock) {
+            pruneExpiredLocked(now)
+            val record = issuedPayloads[sessionId] ?: return false
+            if (record.consumed) return false
+            issuedPayloads[sessionId] = record.copy(consumed = true)
+            return true
+        }
+    }
+
+    private fun validateTokenProofInternal(
+        sessionId: String,
+        clientNonceB64: String,
+        suppliedProofB64: String,
+        consumeOnMatch: Boolean
     ): TokenVerificationResult {
         if (sessionId.isBlank() || suppliedProofB64.isBlank()) {
             return TokenVerificationResult.NotProvided
@@ -117,7 +157,9 @@ class PairingTokenManager(
                 return TokenVerificationResult.InvalidProof
             }
 
-            issuedPayloads[sessionId] = record.copy(consumed = true)
+            if (consumeOnMatch) {
+                issuedPayloads[sessionId] = record.copy(consumed = true)
+            }
             return TokenVerificationResult.Valid
         }
     }

@@ -14,11 +14,12 @@ object TransferProtocol {
     const val SERVICE_TYPE_P2P: String = "_shareflow._tcp"
     const val SERVICE_APP_ID: String = "shareflow"
     const val MAGIC_HEADER: String = "SFLW"
+    const val PROBE_MAGIC_HEADER: String = "SF3P"
     const val DEFAULT_CHUNK_SIZE_BYTES: Int = 64 * 1024
     const val SOCKET_CONNECT_TIMEOUT_MS: Int = 10_000
     const val SOCKET_READ_TIMEOUT_MS: Int = 30_000
     const val APPROVAL_TIMEOUT_MS: Long = 45_000L
-    const val REPLAY_WINDOW_MS: Long = 120_000L
+    const val REPLAY_WINDOW_MS: Long = 900_000L
     const val MAX_HANDSHAKE_FRAME_BYTES: Int = 32 * 1024
     const val HASH_ALGORITHM: String = "SHA-256"
 

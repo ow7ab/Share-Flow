@@ -90,7 +90,13 @@ class EncryptedPeerChannel(
         }
     }.fold(
         onSuccess = { AppResult.Success(Unit) },
-        onFailure = { AppResult.Failure(AppError.Security("Encrypted frame send failed", it)) }
+        onFailure = { err ->
+            if (err is java.io.IOException) {
+                AppResult.Failure(AppError.Network("Encrypted frame send interrupted", err))
+            } else {
+                AppResult.Failure(AppError.Security("Encrypted frame send failed", err))
+            }
+        }
     )
 
     fun receiveEncryptedFrame(maxPlaintextBytes: Int = MAX_FRAME_BYTES): AppResult<DecryptedFrame> =
@@ -120,7 +126,13 @@ class EncryptedPeerChannel(
             }
         }.fold(
             onSuccess = { AppResult.Success(it) },
-            onFailure = { AppResult.Failure(AppError.Security("Encrypted frame verification failed", it)) }
+            onFailure = { err ->
+                if (err is java.io.IOException) {
+                    AppResult.Failure(AppError.Network("Encrypted peer connection closed or timed out", err))
+                } else {
+                    AppResult.Failure(AppError.Security("Encrypted frame verification failed", err))
+                }
+            }
         )
 
     override fun close() {
@@ -143,6 +155,7 @@ class EncryptedPeerChannel(
         private const val GCM_TAG_BITS = 128
         private const val GCM_TAG_BYTES = 16
         private const val MAX_FRAME_BYTES = 2 * 1024 * 1024
+        const val MAX_OFFER_FRAME_BYTES = 8 * 1024 * 1024
 
         const val FRAME_AUTH_CONFIRM: Byte = 0x01
         const val FRAME_PING: Byte = 0x02
@@ -257,36 +270,47 @@ class PeerHandshakeProtocol(
 
             writeWireMessage(output, "$clientBody\nSIG=$clientSigB64")
 
+            fun failClient(err: AppError): AppResult.Failure {
+                runCatching { socket.close() }
+                return AppResult.Failure(err)
+            }
+
             // Await server response (includes approval wait)
             socket.soTimeout = (TransferProtocol.APPROVAL_TIMEOUT_MS + 10_000L).toInt()
-            val serverRaw = readWireMessage(input)
-                ?: return AppResult.Failure(AppError.Network("Peer closed connection during handshake"))
+            val serverRaw = readWireMessageOrNullOnEof(input)
+                ?: return failClient(AppError.Network("Peer closed connection during handshake"))
 
             val lines = serverRaw.split('\n')
             val msgType = lines.firstOrNull() ?: ""
             if (msgType.startsWith("SERVER_REJECT|")) {
                 val reason = msgType.substringAfter("SERVER_REJECT|").ifBlank { "Connection rejected by peer" }
-                return AppResult.Failure(AppError.PermissionDenied(reason))
+                val mappedError = when {
+                    reason.contains("declined", ignoreCase = true) -> AppError.PermissionDenied(reason)
+                    reason.contains("version", ignoreCase = true) ||
+                        reason.contains("unsupported", ignoreCase = true) -> AppError.NotSupported(reason)
+                    else -> AppError.Security(reason)
+                }
+                return failClient(mappedError)
             }
             if (lines.size != 2 || !lines[0].startsWith("SERVER_HELLO|") || !lines[1].startsWith("SIG=")) {
-                return AppResult.Failure(AppError.Security("Malformed handshake response from peer"))
+                return failClient(AppError.Security("Malformed handshake response from peer"))
             }
 
             val serverBody = lines[0]
             val serverSigB64 = lines[1].removePrefix("SIG=")
             val fields = serverBody.split('|')
             if (fields.size != 9) {
-                return AppResult.Failure(AppError.Security("Unexpected server handshake field count"))
+                return failClient(AppError.Security("Unexpected server handshake field count"))
             }
 
             val serverVersion = fields[1].toIntOrNull()
-                ?: return AppResult.Failure(AppError.Security("Invalid server protocol version"))
+                ?: return failClient(AppError.Security("Invalid server protocol version"))
             if (serverVersion < TransferProtocol.MIN_SUPPORTED_PROTOCOL_VERSION) {
-                return AppResult.Failure(AppError.NotSupported("Incompatible peer protocol version $serverVersion"))
+                return failClient(AppError.NotSupported("Incompatible peer protocol version $serverVersion"))
             }
             val serverSessionId = fields[2]
             if (serverSessionId != sessionId) {
-                return AppResult.Failure(AppError.Security("Session identifier mismatch in peer response"))
+                return failClient(AppError.Security("Session identifier mismatch in peer response"))
             }
             val serverDeviceId = fields[3]
             val serverDisplayName = fields[4]
@@ -294,18 +318,18 @@ class PeerHandshakeProtocol(
             val serverEcdhPubB64 = fields[6]
             val serverNonceB64 = fields[7]
             val serverTimestampMs = fields[8].toLongOrNull()
-                ?: return AppResult.Failure(AppError.Security("Invalid server timestamp"))
+                ?: return failClient(AppError.Security("Invalid server timestamp"))
 
             val serverIdentityPubBytes = AndroidDeviceIdentityManager.decodeBase64Url(serverIdentityPubB64)
             val derivedServerId = AndroidDeviceIdentityManager.deriveDeviceId(serverIdentityPubBytes)
             val derivedServerFp = AndroidDeviceIdentityManager.computePublicKeyFingerprint(serverIdentityPubBytes)
             if (derivedServerId != serverDeviceId) {
-                return AppResult.Failure(AppError.Security("Peer device ID does not match cryptographic public key"))
+                return failClient(AppError.Security("Peer device ID does not match cryptographic public key"))
             }
             if (!expectedServerFingerprint.isNullOrBlank() &&
                 !derivedServerFp.equals(expectedServerFingerprint, ignoreCase = true)
             ) {
-                return AppResult.Failure(
+                return failClient(
                     AppError.Security("Peer cryptographic fingerprint does not match QR code identity")
                 )
             }
@@ -315,17 +339,24 @@ class PeerHandshakeProtocol(
             val fullTranscript = "$clientBody\n$serverBody".toByteArray(Charsets.UTF_8)
             val serverSigBytes = AndroidDeviceIdentityManager.decodeBase64Url(serverSigB64)
             if (!identityManager.verify(serverIdentityPubBytes, fullTranscript, serverSigBytes)) {
-                return AppResult.Failure(AppError.Security("Peer cryptographic signature verification failed"))
+                return failClient(AppError.Security("Peer cryptographic signature verification failed"))
             }
 
-            when (replayCache.recordAndValidate(serverDeviceId, serverNonceB64, serverTimestampMs)) {
+            // SERVER_HELLO signs clientBody (carrying our fresh random clientNonceB64), which binds
+            // server freshness cryptographically even when two offline devices have differing wall clocks.
+            when (replayCache.recordAndValidate(
+                peerDeviceId = serverDeviceId,
+                nonceBase64 = serverNonceB64,
+                timestampEpochMillis = serverTimestampMs,
+                enforceTimestampWindow = false
+            )) {
                 ReplayCheckResult.Accepted -> Unit
                 ReplayCheckResult.ReplayedNonce ->
-                    return AppResult.Failure(AppError.Security("Rejected replayed handshake response"))
+                    return failClient(AppError.Security("Rejected replayed handshake response"))
                 ReplayCheckResult.InvalidNonce ->
-                    return AppResult.Failure(AppError.Security("Invalid handshake nonce from peer"))
+                    return failClient(AppError.Security("Invalid handshake nonce from peer"))
                 is ReplayCheckResult.StaleTimestamp ->
-                    return AppResult.Failure(AppError.Security("Stale handshake timestamp from peer"))
+                    return failClient(AppError.Security("Stale handshake timestamp from peer"))
             }
 
             val serverNonce = AndroidDeviceIdentityManager.decodeBase64Url(serverNonceB64)
@@ -386,6 +417,12 @@ class PeerHandshakeProtocol(
             }
 
             AppResult.Success(channel)
+        } catch (ce: CancellationException) {
+            runCatching { socket.close() }
+            throw ce
+        } catch (io: java.io.IOException) {
+            runCatching { socket.close() }
+            AppResult.Failure(AppError.Network("Handshake connection interrupted: ${io.message ?: "I/O error"}", io))
         } catch (t: Throwable) {
             runCatching { socket.close() }
             AppResult.Failure(AppError.Security("Handshake failed: ${t.message ?: "unexpected error"}", t))
@@ -401,7 +438,8 @@ class PeerHandshakeProtocol(
         localDisplayName: String,
         requirePairingToken: Boolean,
         trustedLookup: TrustedFingerprintLookup,
-        approvalCallback: IncomingApprovalCallback
+        approvalCallback: IncomingApprovalCallback,
+        onHandshakeInitiated: (() -> Unit)? = null
     ): AppResult<EncryptedPeerChannel> {
         return try {
             socket.soTimeout = TransferProtocol.SOCKET_READ_TIMEOUT_MS
@@ -409,8 +447,16 @@ class PeerHandshakeProtocol(
             val input = DataInputStream(BufferedInputStream(socket.getInputStream(), SOCKET_STREAM_BUFFER_BYTES))
             val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream(), SOCKET_STREAM_BUFFER_BYTES))
 
-            val clientRaw = readWireMessage(input)
-                ?: return rejectAndFail(output, socket, "Empty connection request")
+            val clientRaw = when (val readOutcome = readServerWireMessage(input)) {
+                is ServerWireReadResult.BenignProbeOrEof -> {
+                    runCatching { socket.close() }
+                    return AppResult.Failure(AppError.Network(BENIGN_PROBE_ERROR_MESSAGE))
+                }
+                is ServerWireReadResult.Message -> {
+                    onHandshakeInitiated?.invoke()
+                    readOutcome.text
+                }
+            }
 
             val lines = clientRaw.split('\n')
             if (lines.size != 2 || !lines[0].startsWith("CLIENT_HELLO|") || !lines[1].startsWith("SIG=")) {
@@ -467,17 +513,9 @@ class PeerHandshakeProtocol(
                 return rejectAndFail(output, socket, "Client cryptographic signature verification failed")
             }
 
-            when (replayCache.recordAndValidate(clientDeviceId, clientNonceB64, clientTimestampMs)) {
-                ReplayCheckResult.Accepted -> Unit
-                ReplayCheckResult.ReplayedNonce ->
-                    return rejectAndFail(output, socket, "Replay attack detected: duplicate handshake nonce")
-                ReplayCheckResult.InvalidNonce ->
-                    return rejectAndFail(output, socket, "Invalid client handshake nonce")
-                is ReplayCheckResult.StaleTimestamp ->
-                    return rejectAndFail(output, socket, "Handshake timestamp outside allowed freshness window")
-            }
-
-            val tokenCheck = pairingTokenManager.verifyAndConsumeTokenProof(
+            // Validate token non-destructively first; only consume it after mutual AES-256-GCM confirmation
+            // completes so interrupted handshakes remain safely retryable within the QR TTL.
+            val tokenCheck = pairingTokenManager.verifyTokenProof(
                 sessionId = sessionId,
                 clientNonceB64 = clientNonceB64,
                 suppliedProofB64 = tokenProofB64
@@ -496,6 +534,23 @@ class PeerHandshakeProtocol(
                     return rejectAndFail(output, socket, "Pairing token is invalid or expired")
                 TokenVerificationResult.InvalidProof ->
                     return rejectAndFail(output, socket, "Unauthorized pairing token proof")
+            }
+
+            // For active QR sessions verified against Receiver's own TTL clock, allow peer clock skew
+            // while still enforcing strict per-peer nonce uniqueness in ReplayProtectionCache.
+            when (replayCache.recordAndValidate(
+                peerDeviceId = clientDeviceId,
+                nonceBase64 = clientNonceB64,
+                timestampEpochMillis = clientTimestampMs,
+                enforceTimestampWindow = !hasValidQrToken
+            )) {
+                ReplayCheckResult.Accepted -> Unit
+                ReplayCheckResult.ReplayedNonce ->
+                    return rejectAndFail(output, socket, "Replay attack detected: duplicate handshake nonce")
+                ReplayCheckResult.InvalidNonce ->
+                    return rejectAndFail(output, socket, "Invalid client handshake nonce")
+                is ReplayCheckResult.StaleTimestamp ->
+                    return rejectAndFail(output, socket, "Handshake timestamp outside allowed freshness window")
             }
 
             val localIdentity = identityManager.getLocalIdentity()
@@ -600,10 +655,17 @@ class PeerHandshakeProtocol(
                 return sendConfirm
             }
 
+            if (hasValidQrToken) {
+                pairingTokenManager.markTokenConsumed(sessionId)
+            }
+
             AppResult.Success(channel)
         } catch (ce: CancellationException) {
             runCatching { socket.close() }
             throw ce
+        } catch (io: java.io.IOException) {
+            runCatching { socket.close() }
+            AppResult.Failure(AppError.Network("Incoming handshake connection interrupted: ${io.message ?: "I/O error"}", io))
         } catch (t: Throwable) {
             runCatching { socket.close() }
             AppResult.Failure(AppError.Security("Incoming handshake failed: ${t.message ?: "unexpected error"}", t))
@@ -631,9 +693,41 @@ class PeerHandshakeProtocol(
         output.flush()
     }
 
-    private fun readWireMessage(input: DataInputStream): String? {
+    private sealed interface ServerWireReadResult {
+        data object BenignProbeOrEof : ServerWireReadResult
+        data class Message(val text: String) : ServerWireReadResult
+    }
+
+    private fun readServerWireMessage(input: DataInputStream): ServerWireReadResult {
+        val first = input.read()
+        if (first == -1) {
+            return ServerWireReadResult.BenignProbeOrEof
+        }
         val magic = ByteArray(4)
-        input.readFully(magic)
+        magic[0] = first.toByte()
+        input.readFully(magic, 1, 3)
+        val magicStr = String(magic, Charsets.US_ASCII)
+        if (magicStr == TransferProtocol.PROBE_MAGIC_HEADER) {
+            return ServerWireReadResult.BenignProbeOrEof
+        }
+        if (magicStr != TransferProtocol.MAGIC_HEADER) {
+            throw SecurityException("Invalid ShareFlow wire protocol magic header")
+        }
+        val length = input.readInt()
+        if (length <= 0 || length > TransferProtocol.MAX_HANDSHAKE_FRAME_BYTES) {
+            throw SecurityException("Invalid handshake payload length: $length")
+        }
+        val bytes = ByteArray(length)
+        input.readFully(bytes)
+        return ServerWireReadResult.Message(String(bytes, Charsets.UTF_8))
+    }
+
+    private fun readWireMessageOrNullOnEof(input: DataInputStream): String? {
+        val first = input.read()
+        if (first == -1) return null
+        val magic = ByteArray(4)
+        magic[0] = first.toByte()
+        input.readFully(magic, 1, 3)
         if (String(magic, Charsets.US_ASCII) != TransferProtocol.MAGIC_HEADER) {
             throw SecurityException("Invalid ShareFlow wire protocol magic header")
         }
@@ -716,6 +810,7 @@ class PeerHandshakeProtocol(
     }
 
     companion object {
+        const val BENIGN_PROBE_ERROR_MESSAGE = "BENIGN_TCP_PROBE_OR_EMPTY_EOF"
         private val CLIENT_TO_SERVER_IV_PREFIX = byteArrayOf(0x43, 0x32, 0x53, 0x02)
         private val SERVER_TO_CLIENT_IV_PREFIX = byteArrayOf(0x53, 0x32, 0x43, 0x02)
         private const val SOCKET_STREAM_BUFFER_BYTES = 128 * 1024

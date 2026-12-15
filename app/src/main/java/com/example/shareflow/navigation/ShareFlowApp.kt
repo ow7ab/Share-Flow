@@ -187,9 +187,12 @@ fun ShareFlowApp(
     var hasEnteredBackground by remember(container) { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, container) {
+        var foregroundSyncJob: kotlinx.coroutines.Job? = null
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
+                    foregroundSyncJob?.cancel()
+                    foregroundSyncJob = null
                     hasEnteredBackground = true
                     container.localSessionController.stopNetworkMonitoring()
                     approvalScope.launch(container.dispatchers.io) {
@@ -206,7 +209,11 @@ fun ShareFlowApp(
                 Lifecycle.Event.ON_START -> {
                     val returningFromBackground = hasEnteredBackground
                     hasEnteredBackground = false
-                    approvalScope.launch(container.dispatchers.io) {
+                    foregroundSyncJob?.cancel()
+                    foregroundSyncJob = approvalScope.launch(container.dispatchers.io) {
+                        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            return@launch
+                        }
                         runCatching { container.localSessionController.startNetworkMonitoring() }
                             .onFailure { if (it is CancellationException) throw it }
                         if (returningFromBackground) {
@@ -224,6 +231,7 @@ fun ShareFlowApp(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            foregroundSyncJob?.cancel()
             lifecycleOwner.lifecycle.removeObserver(observer)
             container.localSessionController.stopNetworkMonitoring()
         }

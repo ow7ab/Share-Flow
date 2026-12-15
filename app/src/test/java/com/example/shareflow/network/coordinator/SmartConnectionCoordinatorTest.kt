@@ -734,4 +734,39 @@ class SmartConnectionCoordinatorTest {
             recBase.shutdown()
         }
     }
+
+    @Test
+    fun `bare TCP reachability probes before QR connection do not emit false AUTHENTICATION_FAILED on receiver`() = runBlocking {
+        val clock = FakeClock()
+        val (recBase, recSmart) = buildNode(clock = clock)
+        val (sendBase, sendSmart) = buildNode(clock = clock)
+
+        try {
+            val startRes = recSmart.startSmartReceiving("Receiver ProbeSafe", preferredPort = 0, preferHotspot = true)
+            assertTrue(startRes is AppResult.Success)
+            val payload = (startRes as AppResult.Success).data
+            val qrUri = recSmart.activeQrUri.value
+
+            // Simulate TCP reachability probe sockets connecting and closing with 0 bytes
+            repeat(2) {
+                Socket("127.0.0.1", payload.servicePort).close()
+            }
+            delay(100L)
+
+            assertEquals(null, recSmart.lastError.value)
+            assertEquals(SmartConnectionPhase.WAITING_FOR_QR, recSmart.phase.value)
+
+            // Real QR pairing immediately afterwards succeeds cleanly
+            val connectRes = sendSmart.connectViaSmartQr(qrUri, "Sender ProbeSafe")
+            assertTrue("Expected real connection after probe to succeed: $connectRes", connectRes is AppResult.Success)
+            assertEquals(SmartConnectionPhase.CONNECTED, sendSmart.phase.value)
+        } finally {
+            sendSmart.cancelOrDisconnect(markCancelled = false)
+            recSmart.cancelOrDisconnect(markCancelled = false)
+            sendSmart.shutdown()
+            recSmart.shutdown()
+            sendBase.shutdown()
+            recBase.shutdown()
+        }
+    }
 }

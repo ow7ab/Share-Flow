@@ -164,6 +164,9 @@ class TransferSender(
                 totalChunks = totalChunks,
                 expectedSha256 = expectedHash
             )
+            if (mutableItems.size > 1) {
+                publish(state = TransferState.PENDING, error = null, isResumable = true)
+            }
         }
 
         // 2. Persist initial offer state to Room & send FRAME_TRANSFER_OFFER with pre-transfer app icon manifests
@@ -601,8 +604,10 @@ class TransferSender(
             return AppResult.Failure(AppError.Network("Connection lost sending file completion marker"))
         }
 
-        // Await receiver's cryptographic verification confirmation
+        // Await receiver's cryptographic verification confirmation (allow extra time for GB-scale fsync + SHA-256)
+        channel.setReadTimeout(computeVerifyTimeoutMs(item.fileSizeBytes))
         val verifyFrameRes = channel.receiveEncryptedFrame()
+        channel.setReadTimeout(TRANSFER_IO_TIMEOUT_MS)
         if (verifyFrameRes is AppResult.Failure) {
             return AppResult.Failure(AppError.Network("Connection lost awaiting file verification"))
         }
@@ -909,9 +914,16 @@ class TransferSender(
     companion object {
         private const val OFFER_RESPONSE_TIMEOUT_MS = 60_000
         private const val TRANSFER_IO_TIMEOUT_MS = 30_000
+        private const val MAX_VERIFY_WAIT_TIMEOUT_MS = 180_000
         private const val MAX_IN_FLIGHT_WINDOW_BYTES = 1024 * 1024
         private const val CHECKPOINT_INTERVAL_BYTES = 2L * 1024L * 1024L
         private const val CHECKPOINT_INTERVAL_MS = 1_500L
         private const val PROGRESS_EMIT_INTERVAL_MS = 120L
+
+        internal fun computeVerifyTimeoutMs(fileSizeBytes: Long): Int {
+            // Grant 30s base plus ~15s per 256MB so slow storage fsync + full-file SHA-256 completes safely
+            val extraMs = ((fileSizeBytes.coerceAtLeast(0L) / (256L * 1024L * 1024L)) * 15_000L).toInt()
+            return (TRANSFER_IO_TIMEOUT_MS + extraMs).coerceIn(TRANSFER_IO_TIMEOUT_MS, MAX_VERIFY_WAIT_TIMEOUT_MS)
+        }
     }
 }

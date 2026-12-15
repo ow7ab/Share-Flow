@@ -2,7 +2,7 @@ package com.example.shareflow.data.local.preferences
 
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import android.os.Looper
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.MainActivity
@@ -31,6 +31,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -41,9 +42,6 @@ class StartupAppearanceCacheRobolectricTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    @get:Rule
-    val composeTestRule = createEmptyComposeRule()
-
     private lateinit var context: Context
 
     @Before
@@ -53,6 +51,11 @@ class StartupAppearanceCacheRobolectricTest {
             .edit()
             .clear()
             .commit()
+    }
+
+    @org.junit.After
+    fun tearDown() {
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     @Test
@@ -134,6 +137,7 @@ class StartupAppearanceCacheRobolectricTest {
             assertEquals(0xFFF8F7F4.toInt(), settledBg)
         } finally {
             controller.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 
@@ -227,6 +231,7 @@ class StartupAppearanceCacheRobolectricTest {
             assertEquals(0xFF171717.toInt(), settledBg)
         } finally {
             controller.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 }

@@ -625,7 +625,6 @@ class DefaultConnectionCoordinator(
     }
 
     private suspend fun handleIncomingSocket(socket: Socket, localDisplayName: String) {
-        smartHandshakeStartListener?.invoke()
         val currentSettings = runCatching { settingsRepository.settings.first() }.getOrNull()
         val autoAcceptTrusted = currentSettings?.autoAcceptTrustedDevices == true
         var shouldRememberTrusted = false
@@ -661,6 +660,9 @@ class DefaultConnectionCoordinator(
                         false
                     }
                 }
+            },
+            onHandshakeInitiated = {
+                smartHandshakeStartListener?.invoke()
             }
         )
 
@@ -698,7 +700,11 @@ class DefaultConnectionCoordinator(
             }
 
             is AppResult.Failure -> {
-                smartHandshakeCompleteListener?.invoke(result)
+                val isBenignProbe = result.error is AppError.Network &&
+                    result.error.message == PeerHandshakeProtocol.BENIGN_PROBE_ERROR_MESSAGE
+                if (!isBenignProbe) {
+                    smartHandshakeCompleteListener?.invoke(result)
+                }
             }
         }
     }

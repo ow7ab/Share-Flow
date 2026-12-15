@@ -67,10 +67,32 @@ class AndroidDeviceIdentityManager(
             }
         } ?: throw IllegalStateException("Device identity private key unavailable")
 
-        val signer = Signature.getInstance(SIGNATURE_ALGORITHM)
-        signer.initSign(privateKey)
-        signer.update(data)
-        return signer.sign()
+        return try {
+            val signer = Signature.getInstance(SIGNATURE_ALGORITHM)
+            signer.initSign(privateKey)
+            signer.update(data)
+            signer.sign()
+        } catch (_: Throwable) {
+            val refreshedKey = synchronized(lock) {
+                cachedPrivateKey = null
+                cachedIdentity = null
+                if (preferAndroidKeystore) {
+                    runCatching {
+                        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+                        if (keyStore.containsAlias(keyAlias)) {
+                            keyStore.deleteEntry(keyAlias)
+                        }
+                    }
+                }
+                getLocalIdentity()
+                cachedPrivateKey
+            } ?: throw IllegalStateException("Device identity private key unavailable after recovery")
+
+            val signer = Signature.getInstance(SIGNATURE_ALGORITHM)
+            signer.initSign(refreshedKey)
+            signer.update(data)
+            signer.sign()
+        }
     }
 
     override fun verify(

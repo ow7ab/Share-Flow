@@ -23,6 +23,7 @@ object TransferWireProtocol {
     const val MAX_ITEMS_PER_SESSION: Int = 10_000
     const val MAX_RELATIVE_PATH_LENGTH: Int = 512
     const val MAX_WIRE_ICON_BYTES: Int = 32 * 1024
+    const val MAX_TOTAL_WIRE_ICON_BYTES: Int = 1024 * 1024
     const val MAX_APP_MANIFESTS_PER_OFFER: Int = 512
 
     data class WireAppMetadataManifest(
@@ -192,6 +193,7 @@ object TransferWireProtocol {
                 }
                 val manifestsToWrite = offer.appManifests.take(MAX_APP_MANIFESTS_PER_OFFER)
                 out.writeInt(manifestsToWrite.size)
+                var remainingIconBudget = MAX_TOTAL_WIRE_ICON_BYTES
                 for (manifest in manifestsToWrite) {
                     out.writeUTF(manifest.logicalGroupId)
                     out.writeUTF(manifest.packageName)
@@ -206,7 +208,10 @@ object TransferWireProtocol {
                     for (split in safeSplits) {
                         out.writeUTF(split.take(128))
                     }
-                    val safeIcon = if (manifest.iconBytes.size <= MAX_WIRE_ICON_BYTES) {
+                    val safeIcon = if (manifest.iconBytes.size in 1..MAX_WIRE_ICON_BYTES &&
+                        manifest.iconBytes.size <= remainingIconBudget
+                    ) {
+                        remainingIconBudget -= manifest.iconBytes.size
                         manifest.iconBytes
                     } else {
                         ByteArray(0)
