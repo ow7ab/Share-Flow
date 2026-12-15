@@ -35,5 +35,5 @@ test("deploy-plesk.yml and FTPS scripts enforce docs-only staging, --env-passwor
   assert.match(ftpsScript, /export LFTP_PASSWORD=/);
   assert.match(ftpsScript, /--env-password/);
   assert.match(ftpsScript, /\.well-known/);
-  assert.match(ftpsScript, /--skip-if-unconfigured/);
+  assert.match(ftpsScript, /--skip-if-unconfigured/);\n  assert.doesNotMatch(ftpsScript, /mirror --reverse --delete/, "Deployment must never delete unrelated remote hosting files");\n  assert.match(ftpsScript, /PLESK_FTP_HOST:\\-\\-/);
 });
