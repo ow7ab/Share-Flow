@@ -75,41 +75,37 @@ PLESK_FTP_SSL_FORCE="$(printf '%s' "${PLESK_FTP_SSL_FORCE:-true}" | tr '[:upper:
 PLESK_FTP_TLS_VERIFY="$(printf '%s' "${PLESK_FTP_TLS_VERIFY:-false}" | tr '[:upper:]' '[:lower:]' | tr -d '\r\n[:space:]')"
 PLESK_FTP_PASSWORD="$(printf '%s' "${PLESK_FTP_PASSWORD:-}" | tr -d '\r\n')"
 
+# Dry-run validates the staged website without requiring real hosting credentials.
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "Dry-run Plesk FTPS staging validation passed. No network connection or upload attempted."
+  exit 0
+fi
+
 # Plesk deployment is optional until the real server hostname and credentials
 # are explicitly configured in GitHub Actions Variables/Secrets. Never guess an IP.
 if [ -z "$PLESK_FTP_HOST" ] || [ -z "$PLESK_FTP_USER" ] || [ -z "$PLESK_FTP_PASSWORD" ]; then
   if [ "$SKIP_IF_UNCONFIGURED" -eq 1 ]; then
-    echo "::notice::Skipping Plesk deployment: configure PLESK_FTP_HOST, PLESK_FTP_USER, and PLESK_FTP_PASSWORD to enable it."
+    echo "::notice::Skipping Plesk deployment because the explicit host, username, or password is not configured."
     exit 0
   fi
   echo "::error::Plesk deployment is not configured. Set PLESK_FTP_HOST and PLESK_FTP_USER as Actions variables and PLESK_FTP_PASSWORD as an Actions secret."
   exit 1
 fi
 
-if ! printf '%s' "$PLESK_FTP_HOST" | grep -Eq '^[A-Za-z0-9.-]+
-
+if ! printf '%s' "$PLESK_FTP_HOST" | grep -Eq '^[A-Za-z0-9.-]+$'; then
+  echo "::error::Invalid PLESK_FTP_HOST. Use the FTP hostname supplied by your hosting provider."
+  exit 1
+fi
+if ! printf '%s' "$PLESK_FTP_USER" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+  echo "::error::Invalid PLESK_FTP_USER."
+  exit 1
+fi
 if ! printf '%s' "$PLESK_FTP_PORT" | grep -Eq '^[0-9]+$' || [ "$PLESK_FTP_PORT" -lt 1 ] || [ "$PLESK_FTP_PORT" -gt 65535 ]; then
-  echo "::error::Invalid PLESK_FTP_PORT: '${PLESK_FTP_PORT}'."
+  echo "::error::Invalid PLESK_FTP_PORT."
   exit 1
 fi
-
-if [ -z "$PLESK_FTP_REMOTE_DIR" ] || [[ "$PLESK_FTP_REMOTE_DIR" != /* ]] || [[ "$PLESK_FTP_REMOTE_DIR" == *".."* ]] || printf '%s' "$PLESK_FTP_REMOTE_DIR" | grep -Eq '["'"'"'\\[:space:]]'; then
-  echo "::error::Invalid PLESK_FTP_REMOTE_DIR: '${PLESK_FTP_REMOTE_DIR}'. Expected an absolute FTP path such as /httpdocs."
-  exit 1
-fi
-
-if [ "$DRY_RUN" -eq 1 ]; then
-  echo "Dry-run Plesk FTPS validation passed (target: ftp://${PLESK_FTP_USER}@${PLESK_FTP_HOST}:${PLESK_FTP_PORT}${PLESK_FTP_REMOTE_DIR}, ssl_force=${PLESK_FTP_SSL_FORCE}, tls_verify=${PLESK_FTP_TLS_VERIFY})."
-  exit 0
-fi
-
-if [ -z "$PLESK_FTP_PASSWORD" ]; then
-  if [ "$SKIP_IF_UNCONFIGURED" -eq 1 ]; then
-    echo "::notice::Skipping Sudani Plesk FTPS deployment because secret PLESK_FTP_PASSWORD is not configured yet."
-    exit 0
-  fi
-  echo "::error::Missing repository secret PLESK_FTP_PASSWORD required to deploy to Sudani Plesk (${PLESK_FTP_HOST})."
-  echo "::error::Add PLESK_FTP_PASSWORD in GitHub -> Settings -> Secrets and variables -> Actions -> Repository secrets."
+if [ -z "$PLESK_FTP_REMOTE_DIR" ] || [[ "$PLESK_FTP_REMOTE_DIR" != /* ]] || [[ "$PLESK_FTP_REMOTE_DIR" == *".."* ]] || printf '%s' "$PLESK_FTP_REMOTE_DIR" | grep -Eq '[[:space:]"\\]'; then
+  echo "::error::Invalid PLESK_FTP_REMOTE_DIR. Expected an absolute path such as /httpdocs."
   exit 1
 fi
 
@@ -210,16 +206,6 @@ fi
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "Dry-run Plesk FTPS validation passed (target: ftp://${PLESK_FTP_USER}@${PLESK_FTP_HOST}:${PLESK_FTP_PORT}${PLESK_FTP_REMOTE_DIR}, ssl_force=${PLESK_FTP_SSL_FORCE}, tls_verify=${PLESK_FTP_TLS_VERIFY})."
   exit 0
-fi
-
-if [ -z "$PLESK_FTP_PASSWORD" ]; then
-  if [ "$SKIP_IF_UNCONFIGURED" -eq 1 ]; then
-    echo "::notice::Skipping Sudani Plesk FTPS deployment because secret PLESK_FTP_PASSWORD is not configured yet."
-    exit 0
-  fi
-  echo "::error::Missing repository secret PLESK_FTP_PASSWORD required to deploy to Sudani Plesk (${PLESK_FTP_HOST})."
-  echo "::error::Add PLESK_FTP_PASSWORD in GitHub -> Settings -> Secrets and variables -> Actions -> Repository secrets."
-  exit 1
 fi
 
 if ! command -v lftp >/dev/null 2>&1; then
