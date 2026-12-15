@@ -732,15 +732,60 @@ class SmartConnectionCoordinator(
                     protocolVersion = payload.protocolVersion
                 )
 
-                val authResult = baseCoordinator.authenticateOnBoundSocket(
-                    socket = socket,
-                    peer = peer,
-                    localDeviceName = localDeviceName.trim().ifBlank { "ShareFlow" },
-                    sessionId = payload.sessionId,
-                    pairingToken = payload.pairingToken,
-                    expectedFingerprint = payload.publicKeyFingerprint,
-                    transport = transportType
-                )
+                fun authenticate(socketToAuthenticate: Socket) =
+                    baseCoordinator.authenticateOnBoundSocket(
+                        socket = socketToAuthenticate,
+                        peer = peer.copy(hostAddress = connectedHost),
+                        localDeviceName = localDeviceName.trim().ifBlank { "ShareFlow" },
+                        sessionId = payload.sessionId,
+                        pairingToken = payload.pairingToken,
+                        expectedFingerprint = payload.publicKeyFingerprint,
+                        transport = transportType
+                    )
+
+                var authResult = authenticate(socket)
+
+                // A transient close between TCP connect and encrypted key confirmation must not
+                // force the user to regenerate the receiver QR. The receiver keeps the token
+                // retryable until both AES-GCM confirmation frames complete, so retry once with
+                // a fresh TCP socket and the same signed, single-use QR session.
+                if (authResult is AppResult.Failure &&
+                    authResult.error is AppError.Network &&
+                    !payload.isExpired(clock.nowEpochMillis())
+                ) {
+                    updateDiagnostics {
+                        it.copy(authenticationStatus = "RETRYING_ENCRYPTED_HANDSHAKE")
+                    }
+                    delay(500L)
+                    currentCoroutineContext().ensureActive()
+                    var retrySocket: Socket? = null
+                    try {
+                        retrySocket = if (boundHandle != null) {
+                            senderWifiConnector.createBoundTcpSocket(boundHandle)
+                        } else {
+                            Socket()
+                        }
+                        retrySocket.tcpNoDelay = true
+                        retrySocket.sendBufferSize = 512 * 1024
+                        retrySocket.receiveBufferSize = 512 * 1024
+                        retrySocket.connect(
+                            InetSocketAddress(connectedHost, endpoint.port),
+                            TransferProtocol.SOCKET_CONNECT_TIMEOUT_MS
+                        )
+                        authResult = authenticate(retrySocket)
+                    } catch (ce: CancellationException) {
+                        runCatching { retrySocket?.close() }
+                        throw ce
+                    } catch (retryError: Throwable) {
+                        runCatching { retrySocket?.close() }
+                        authResult = AppResult.Failure(
+                            AppError.Network(
+                                "Encrypted pairing failed on the first attempt and the automatic retry could not reconnect: ${retryError.message ?: "network error"}",
+                                retryError
+                            )
+                        )
+                    }
+                }
 
                 when (authResult) {
                     is AppResult.Failure -> {
