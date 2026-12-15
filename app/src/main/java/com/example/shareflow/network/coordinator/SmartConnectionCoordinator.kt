@@ -732,7 +732,7 @@ class SmartConnectionCoordinator(
                     protocolVersion = payload.protocolVersion
                 )
 
-                fun authenticate(socketToAuthenticate: Socket) =
+                suspend fun authenticate(socketToAuthenticate: Socket) =
                     baseCoordinator.authenticateOnBoundSocket(
                         socket = socketToAuthenticate,
                         peer = peer.copy(hostAddress = connectedHost),
