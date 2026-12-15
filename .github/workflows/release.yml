@@ -74,7 +74,7 @@ jobs:
           KEY_ALIAS_SECRET: ${{ secrets.ANDROID_KEY_ALIAS }}
           EXPECTED_CERT: ${{ secrets.EXPECTED_CERT_SHA256 }}
           SETUP_TOKEN: ${{ secrets.KEYSTORE_SETUP_TOKEN }}
-          TARGET_REPO: ${{ vars.PUBLIC_RELEASES_REPO || github.repository }}
+          TARGET_REPO: ${{ github.repository }}
           PORTAL_URL: ${{ vars.SHAREFLOW_PORTAL_URL || 'https://ow7ab.github.io/Share-Flow/' }}
           SOURCE_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
@@ -683,6 +683,7 @@ jobs:
           APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
           ZIPALIGN="${BUILD_TOOLS_DIR}/zipalign"
           AAPT2="${BUILD_TOOLS_DIR}/aapt2"
+          AAPT="${BUILD_TOOLS_DIR}/aapt"
 
           # 1. Verify APK cryptographic signature and pinned signing certificate
           SIGNER_OUT=$("$APKSIGNER" verify --verbose --print-certs "$FIXED_APK")
@@ -714,8 +715,18 @@ jobs:
           echo "Verified Share-Flow.apk zipalign 4-byte alignment."
 
           # 3. Verify package identity, version sync with release tag, and launchable activity
-          BADGING=$("$AAPT2" dump badging "$FIXED_APK")
-          PKG_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
+          BADGING_FILE="${RUNNER_TEMP}/shareflow-apk-badging.txt"
+          BADGING_ERROR="${RUNNER_TEMP}/shareflow-apk-badging-error.txt"
+          if ! "$AAPT2" dump badging "$FIXED_APK" > "$BADGING_FILE" 2> "$BADGING_ERROR"; then
+            echo "::warning::aapt2 could not inspect the signed APK. Trying the compatible aapt inspector."
+            if [ ! -x "$AAPT" ] || ! "$AAPT" dump badging "$FIXED_APK" > "$BADGING_FILE" 2> "$BADGING_ERROR"; then
+              echo "::error::Both aapt2 and aapt failed to read APK manifest metadata."
+              cat "$BADGING_ERROR" >&2 || true
+              exit 1
+            fi
+          fi
+          BADGING=$(cat "$BADGING_FILE")
+          PKG_NAME=$(printf '%s\\n' "$BADGING" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
           VERSION_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)
           VERSION_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
           MIN_SDK=$(printf '%s\n' "$BADGING" | sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)
