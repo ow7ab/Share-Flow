@@ -55,15 +55,15 @@ jobs:
         shell: bash
         env:
           PLESK_FTP_PASSWORD: ${{ secrets.PLESK_FTP_PASSWORD }}
-          PLESK_FTP_HOST: ${{ vars.PLESK_FTP_HOST || '196.1.255.37' }}
-          PLESK_FTP_USER: ${{ vars.PLESK_FTP_USER || 'ow7ab' }}
+          PLESK_FTP_HOST: ${{ vars.PLESK_FTP_HOST || '' }}
+          PLESK_FTP_USER: ${{ vars.PLESK_FTP_USER || '' }}
           PLESK_FTP_PORT: ${{ vars.PLESK_FTP_PORT || '21' }}
           PLESK_FTP_REMOTE_DIR: ${{ vars.PLESK_FTP_REMOTE_DIR || '/httpdocs' }}
           PLESK_FTP_SSL_FORCE: ${{ vars.PLESK_FTP_SSL_FORCE || 'true' }}
           PLESK_FTP_TLS_VERIFY: ${{ vars.PLESK_FTP_TLS_VERIFY || 'false' }}
         run: |
           set -euo pipefail
-          bash ./scripts/deploy-plesk-ftps.sh
+          bash ./scripts/deploy-plesk-ftps.sh --skip-if-unconfigured
 
       - name: Write Plesk deployment summary
         if: always()
@@ -71,8 +71,8 @@ jobs:
         env:
           JOB_STATUS: ${{ job.status }}
           IS_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run == true || github.event.inputs.dry_run == 'true') }}
-          FTP_HOST: ${{ vars.PLESK_FTP_HOST || '196.1.255.37' }}
-          FTP_USER: ${{ vars.PLESK_FTP_USER || 'ow7ab' }}
+          FTP_HOST: ${{ vars.PLESK_FTP_HOST || '' }}
+          FTP_USER: ${{ vars.PLESK_FTP_USER || '' }}
           REMOTE_DIR: ${{ vars.PLESK_FTP_REMOTE_DIR || '/httpdocs' }}
         run: |
           {
