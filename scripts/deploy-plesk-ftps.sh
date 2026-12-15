@@ -126,11 +126,7 @@ import os, socket
 host = os.environ["PLESK_FTP_HOST"]
 port = int(os.environ["PLESK_FTP_PORT"])
 
-try:
-    print(f"Testing configured FTP endpoint {host}:{port}")
-except Exception as exc:
-    print(f"Could not resolve plesk.sudani.sd: {exc}")
-
+print(f"Testing configured FTP endpoint {host}:{port}")
 try:
     with socket.create_connection((host, port), timeout=8) as sock:
         sock.settimeout(8)
@@ -182,7 +178,7 @@ set ftp:ssl-protect-data ${SSL_FORCE_SETTING}
 set ssl:verify-certificate ${TLS_VERIFY_SETTING}
 open --env-password -u ${PLESK_FTP_USER} ftp://${PLESK_FTP_HOST}:${PLESK_FTP_PORT}
 cd ${PLESK_FTP_REMOTE_DIR}
-mirror --reverse --delete --verbose --parallel=2 \
+mirror --reverse --verbose --parallel=2 \
   --exclude-glob .well-known/ --exclude-glob .well-known/** \
   --exclude-glob cgi-bin/ --exclude-glob cgi-bin/** \
   --exclude-glob error_docs/ --exclude-glob error_docs/** \
@@ -295,7 +291,7 @@ set ftp:ssl-protect-data ${SSL_FORCE_SETTING}
 set ssl:verify-certificate ${TLS_VERIFY_SETTING}
 open --env-password -u ${PLESK_FTP_USER} ftp://${PLESK_FTP_HOST}:${PLESK_FTP_PORT}
 cd ${PLESK_FTP_REMOTE_DIR}
-mirror --reverse --delete --verbose --parallel=2 \
+mirror --reverse --verbose --parallel=2 \
   --exclude-glob .well-known/ --exclude-glob .well-known/** \
   --exclude-glob cgi-bin/ --exclude-glob cgi-bin/** \
   --exclude-glob error_docs/ --exclude-glob error_docs/** \
@@ -406,7 +402,7 @@ set ftp:ssl-protect-data ${SSL_FORCE_SETTING}
 set ssl:verify-certificate ${TLS_VERIFY_SETTING}
 open --env-password -u ${PLESK_FTP_USER} ftp://${PLESK_FTP_HOST}:${PLESK_FTP_PORT}
 cd ${PLESK_FTP_REMOTE_DIR}
-mirror --reverse --delete --verbose --parallel=2 \
+mirror --reverse --verbose --parallel=2 \
   --exclude-glob .well-known/ --exclude-glob .well-known/** \
   --exclude-glob cgi-bin/ --exclude-glob cgi-bin/** \
   --exclude-glob error_docs/ --exclude-glob error_docs/** \
