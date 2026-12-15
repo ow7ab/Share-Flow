@@ -74,12 +74,13 @@ fi
 
 # This address was present in old repository variables and is confirmed stale.
 # Do not silently connect to it. A DNS hostname supplied by the hosting provider is required.
-if [ "$PLESK_FTP_HOST" = "$(printf '196.1.255.%s' '37')" ]; then
+RETIRED_FTP_HOST="$(printf '196.1.255.%s' '37')"
+if [ "$PLESK_FTP_HOST" = "$RETIRED_FTP_HOST" ]; then
   if [ "$SKIP_IF_UNCONFIGURED" -eq 1 ]; then
-    echo "::notice::Skipping Plesk upload because PLESK_FTP_HOST still contains the retired 196.1.255.37 address."
+    echo "::notice::Skipping Plesk upload because PLESK_FTP_HOST still contains the retired FTP IP address ($RETIRED_FTP_HOST)."
     exit 0
   fi
-  echo "::error::PLESK_FTP_HOST is the retired 196.1.255.37 address. Replace it with the current FTP hostname from the hosting provider."
+  echo "::error::PLESK_FTP_HOST is the retired FTP IP address ($RETIRED_FTP_HOST). Replace it with the current FTP hostname from the hosting provider."
   exit 1
 fi
 
