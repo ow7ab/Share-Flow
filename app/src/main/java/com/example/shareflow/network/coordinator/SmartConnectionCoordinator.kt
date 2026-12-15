@@ -760,19 +760,20 @@ class SmartConnectionCoordinator(
                     currentCoroutineContext().ensureActive()
                     var retrySocket: Socket? = null
                     try {
-                        retrySocket = if (boundHandle != null) {
+                        val newSocket = if (boundHandle != null) {
                             senderWifiConnector.createBoundTcpSocket(boundHandle)
                         } else {
                             Socket()
                         }
-                        retrySocket.tcpNoDelay = true
-                        retrySocket.sendBufferSize = 512 * 1024
-                        retrySocket.receiveBufferSize = 512 * 1024
-                        retrySocket.connect(
+                        retrySocket = newSocket
+                        newSocket.tcpNoDelay = true
+                        newSocket.sendBufferSize = 512 * 1024
+                        newSocket.receiveBufferSize = 512 * 1024
+                        newSocket.connect(
                             InetSocketAddress(connectedHost, endpoint.port),
                             TransferProtocol.SOCKET_CONNECT_TIMEOUT_MS
                         )
-                        authResult = authenticate(retrySocket)
+                        authResult = authenticate(newSocket)
                     } catch (ce: CancellationException) {
                         runCatching { retrySocket?.close() }
                         throw ce
