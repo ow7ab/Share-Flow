@@ -127,10 +127,23 @@ class EncryptedPeerChannel(
         }.fold(
             onSuccess = { AppResult.Success(it) },
             onFailure = { err ->
-                if (err is java.io.IOException) {
-                    AppResult.Failure(AppError.Network("Encrypted peer connection closed or timed out", err))
-                } else {
-                    AppResult.Failure(AppError.Security("Encrypted frame verification failed", err))
+                when (err) {
+                    is java.net.SocketTimeoutException -> AppResult.Failure(
+                        AppError.Network(
+                            "Timed out waiting for the peer's encrypted handshake frame after ${socket.soTimeout} ms",
+                            err
+                        )
+                    )
+                    is java.io.EOFException -> AppResult.Failure(
+                        AppError.Network("Peer closed the encrypted connection before handshake confirmation completed", err)
+                    )
+                    is java.net.SocketException -> AppResult.Failure(
+                        AppError.Network("Encrypted peer socket was reset: ${err.message ?: "connection interrupted"}", err)
+                    )
+                    is java.io.IOException -> AppResult.Failure(
+                        AppError.Network("Encrypted peer I/O was interrupted: ${err.message ?: "connection error"}", err)
+                    )
+                    else -> AppResult.Failure(AppError.Security("Encrypted frame verification failed", err))
                 }
             }
         )
