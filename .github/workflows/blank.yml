@@ -19,6 +19,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Node.js 24 for website and release automation tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run website, release, and safe deployment regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test ./scripts/test-portal.js ./scripts/test-release-workflow.js ./scripts/test-plesk-deploy.js
+          bash ./scripts/sync-public-docs.sh --dry-run
+          bash ./scripts/deploy-plesk-ftps.sh --dry-run
+
       - name: Locate Android Gradle project root
         id: locate_project
         shell: bash

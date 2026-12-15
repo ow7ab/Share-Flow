@@ -46,7 +46,7 @@ jobs:
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
 
       - name: Sync website version manifests from latest published stable release (idempotent)
         id: sync_release_version
@@ -114,11 +114,12 @@ jobs:
           bash ./scripts/deploy-plesk-ftps.sh --dry-run
 
       - name: Deploy verified static docs/ to Sudani Plesk (when configured)
+        if: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
         shell: bash
         env:
           PLESK_FTP_PASSWORD: ${{ secrets.PLESK_FTP_PASSWORD }}
-          PLESK_FTP_HOST: ${{ vars.PLESK_FTP_HOST || '196.1.255.37' }}
-          PLESK_FTP_USER: ${{ vars.PLESK_FTP_USER || 'ow7ab' }}
+          PLESK_FTP_HOST: ${{ vars.PLESK_FTP_HOST || '' }}
+          PLESK_FTP_USER: ${{ vars.PLESK_FTP_USER || '' }}
           PLESK_FTP_PORT: ${{ vars.PLESK_FTP_PORT || '21' }}
           PLESK_FTP_REMOTE_DIR: ${{ vars.PLESK_FTP_REMOTE_DIR || '/httpdocs' }}
           PLESK_FTP_SSL_FORCE: ${{ vars.PLESK_FTP_SSL_FORCE || 'true' }}

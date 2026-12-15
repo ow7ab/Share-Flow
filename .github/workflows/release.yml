@@ -74,7 +74,7 @@ jobs:
           KEY_ALIAS_SECRET: ${{ secrets.ANDROID_KEY_ALIAS }}
           EXPECTED_CERT: ${{ secrets.EXPECTED_CERT_SHA256 }}
           SETUP_TOKEN: ${{ secrets.KEYSTORE_SETUP_TOKEN }}
-          TARGET_REPO: ${{ vars.PUBLIC_RELEASES_REPO || github.repository }}
+          TARGET_REPO: ${{ github.repository }}
           PORTAL_URL: ${{ vars.SHAREFLOW_PORTAL_URL || 'https://ow7ab.github.io/Share-Flow/' }}
           SOURCE_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
@@ -683,6 +683,7 @@ jobs:
           APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
           ZIPALIGN="${BUILD_TOOLS_DIR}/zipalign"
           AAPT2="${BUILD_TOOLS_DIR}/aapt2"
+          AAPT="${BUILD_TOOLS_DIR}/aapt"
 
           # 1. Verify APK cryptographic signature and pinned signing certificate
           SIGNER_OUT=$("$APKSIGNER" verify --verbose --print-certs "$FIXED_APK")
@@ -714,28 +715,54 @@ jobs:
           echo "Verified Share-Flow.apk zipalign 4-byte alignment."
 
           # 3. Verify package identity, version sync with release tag, and launchable activity
-          BADGING=$("$AAPT2" dump badging "$FIXED_APK")
-          PKG_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
-          VERSION_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)
-          VERSION_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
-          MIN_SDK=$(printf '%s\n' "$BADGING" | sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)
-          HAS_LAUNCHER=$(printf '%s\n' "$BADGING" | grep -c "^launchable-activity:" || true)
+          BADGING_FILE="${RUNNER_TEMP}/shareflow-apk-badging.txt"
+          BADGING_ERROR="${RUNNER_TEMP}/shareflow-apk-badging-error.txt"
 
+          # Prefer aapt2. Fall back to aapt if the first inspector fails or
+          # does not expose all required package/version/launcher metadata.
+          if ! "$AAPT2" dump badging "$FIXED_APK" > "$BADGING_FILE" 2> "$BADGING_ERROR"; then
+            echo "::warning::aapt2 failed to inspect APK metadata; Trying the compatible aapt inspector."
+            : > "$BADGING_FILE"
+          fi
+
+          parse_apk_badging() {
+            BADGING=$(cat "$BADGING_FILE")
+            PKG_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
+            VERSION_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)
+            VERSION_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
+            MIN_SDK=$(printf '%s\n' "$BADGING" | sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)
+            HAS_LAUNCHER=$(printf '%s\n' "$BADGING" | grep -c "^launchable-activity:" || true)
+          }
+
+          parse_apk_badging
+          if [ -z "$PKG_NAME" ] || [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ] || [ "$HAS_LAUNCHER" -lt 1 ]; then
+            if [ -x "$AAPT" ] && "$AAPT" dump badging "$FIXED_APK" > "$BADGING_FILE" 2> "$BADGING_ERROR"; then
+              echo "Using classic aapt output for APK manifest validation."
+              parse_apk_badging
+            fi
+          fi
+
+          echo "APK metadata validation: package=${PKG_NAME:-missing}, versionCode=${VERSION_CODE:-missing}, versionName=${VERSION_NAME:-missing}, launcher=${HAS_LAUNCHER:-0}"
           if [ "$PKG_NAME" != "com.share.ow7ab" ]; then
-            echo "::error::Unexpected package name '$PKG_NAME'. Expected 'com.share.ow7ab'."
+            echo "::error::Unexpected package name '${PKG_NAME:-missing}'. Expected 'com.share.ow7ab'."
+            sed -n '1,30p' "$BADGING_FILE" >&2 || true
+            cat "$BADGING_ERROR" >&2 || true
             exit 1
           fi
           if [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ] || [ "$HAS_LAUNCHER" -lt 1 ]; then
-            echo "::error::APK badging validation failed (versionCode=$VERSION_CODE, versionName=$VERSION_NAME, launcher=$HAS_LAUNCHER)."
+            echo "::error::APK manifest validation failed after aapt2/aapt fallback."
+            sed -n '1,30p' "$BADGING_FILE" >&2 || true
+            cat "$BADGING_ERROR" >&2 || true
             exit 1
           fi
+
           NORM_TAG=$(printf '%s' "$RELEASE_TAG" | sed -E 's/^[vV]//')
           if [ "$VERSION_NAME" != "$NORM_TAG" ]; then
-            echo "::error::Release tag '${RELEASE_TAG}' does not match app versionName '${VERSION_NAME}' in app/build.gradle.kts. Keep versionName synchronized with the release tag."
+            echo "::error::Release tag '${RELEASE_TAG}' does not match app versionName '${VERSION_NAME}' in app/build.gradle.kts."
             exit 1
           fi
           if printf '%s' "$VERSION_NAME" | grep -Eq '^[1-9][0-9]*$' && [ "$VERSION_NAME" != "$VERSION_CODE" ]; then
-            echo "::error::Unified numeric versionName '${VERSION_NAME}' must equal versionCode '${VERSION_CODE}' in app/build.gradle.kts."
+            echo "::error::Unified numeric versionName '${VERSION_NAME}' must equal versionCode '${VERSION_CODE}'."
             exit 1
           fi
 
@@ -1049,7 +1076,7 @@ jobs:
         working-directory: ${{ steps.locate_project.outputs.project_dir }}
         env:
           PLESK_FTP_PASSWORD: ${{ secrets.PLESK_FTP_PASSWORD }}
-          PLESK_FTP_HOST: ${{ vars.PLESK_FTP_HOST || '196.1.255.37' }}
+          PLESK_FTP_HOST: ${{ vars.PLESK_FTP_HOST || '' }}
           PLESK_FTP_USER: ${{ vars.PLESK_FTP_USER || 'ow7ab' }}
           PLESK_FTP_PORT: ${{ vars.PLESK_FTP_PORT || '21' }}
           PLESK_FTP_REMOTE_DIR: ${{ vars.PLESK_FTP_REMOTE_DIR || '/httpdocs' }}

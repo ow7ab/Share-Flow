@@ -39,6 +39,10 @@ test("release.yml preserves name, unified triggers, concurrency, atomic draft->p
   // Unified single-repo architecture: uses built-in github.token, never legacy PAT or Share-Flow-Releases
   assert.doesNotMatch(yml, /PUBLIC_RELEASES_TOKEN/, "Unified release.yml must not require legacy PUBLIC_RELEASES_TOKEN");
   assert.doesNotMatch(yml, /Share-Flow-Releases/, "Unified release.yml must not target legacy Share-Flow-Releases");
+  assert.ok(yml.includes("TARGET_REPO: ${{ github.repository }}"), "Production releases must always target the unified source repository");
+  assert.ok(!yml.includes("vars.PUBLIC_RELEASES_REPO"), "Legacy release-repository variables must not redirect production APK publishing");
+  assert.ok(yml.includes("dump badging"), "APK metadata inspection must be present");
+  assert.match(yml, /Trying the compatible aapt inspector/);
 
   // Pre-build version check must execute BEFORE Gradle build
   const prebuildIdx = yml.indexOf("validate-prebuild");
