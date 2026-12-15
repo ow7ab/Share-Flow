@@ -715,11 +715,11 @@ jobs:
           echo "Verified Share-Flow.apk zipalign 4-byte alignment."
 
           # 3. Verify package identity, version sync with release tag, and launchable activity
-          BADGING_FILE="${RUNNER_TEMP}/shareflow-apk-badging.txt"
-          BADGING_ERROR="${RUNNER_TEMP}/shareflow-apk-badging-error.txt"
+          BADGING_FILE="\${RUNNER_TEMP}/shareflow-apk-badging.txt"
+          BADGING_ERROR="\${RUNNER_TEMP}/shareflow-apk-badging-error.txt"
 
-          # Prefer aapt2, then fall back to the classic aapt inspector if output is
-          # missing or does not contain all required manifest metadata.
+          # Prefer aapt2. Fall back to aapt if the first inspector fails or
+          # does not expose all required package/version/launcher metadata.
           if ! "$AAPT2" dump badging "$FIXED_APK" > "$BADGING_FILE" 2> "$BADGING_ERROR"; then
             echo "::warning::aapt2 failed to inspect APK metadata; trying aapt."
             : > "$BADGING_FILE"
@@ -727,10 +727,11 @@ jobs:
 
           parse_apk_badging() {
             BADGING=$(cat "$BADGING_FILE")
-            PKG_NAME=$(printf '%s\\n' "$BADGING" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
-            VERSION_CODE=$(printf '%s\\n' "$BADGING" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p" | head -n 1)
-            VERSION_NAME=$(printf '%s\\n' "$BADGING" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p" | head -n 1)
-            HAS_LAUNCHER=$(printf '%s\\n' "$BADGING" | grep -c "^launchable-activity:" || true)
+            PKG_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
+            VERSION_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)
+            VERSION_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
+            MIN_SDK=$(printf '%s\n' "$BADGING" | sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)
+            HAS_LAUNCHER=$(printf '%s\n' "$BADGING" | grep -c "^launchable-activity:" || true)
           }
 
           parse_apk_badging
@@ -741,33 +742,27 @@ jobs:
             fi
           fi
 
-          echo "APK metadata validation: package=${PKG_NAME:-missing}, versionCode=${VERSION_CODE:-missing}, versionName=${VERSION_NAME:-missing}, launcher=${HAS_LAUNCHER:-0}"
-          if [ -z "$PKG_NAME" ] || [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ] || [ "$HAS_LAUNCHER" -lt 1 ]; then
-            echo "::error::Unable to extract complete APK manifest metadata using aapt2 or aapt."
+          echo "APK metadata validation: package=\${PKG_NAME:-missing}, versionCode=\${VERSION_CODE:-missing}, versionName=\${VERSION_NAME:-missing}, launcher=\${HAS_LAUNCHER:-0}"
+          if [ "$PKG_NAME" != "com.share.ow7ab" ]; then
+            echo "::error::Unexpected package name '\${PKG_NAME:-missing}'. Expected 'com.share.ow7ab'."
             sed -n '1,30p' "$BADGING_FILE" >&2 || true
             cat "$BADGING_ERROR" >&2 || true
             exit 1
           fi
-          VERSION_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)
-          VERSION_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
-          MIN_SDK=$(printf '%s\n' "$BADGING" | sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)
-          HAS_LAUNCHER=$(printf '%s\n' "$BADGING" | grep -c "^launchable-activity:" || true)
-
-          if [ "$PKG_NAME" != "com.share.ow7ab" ]; then
-            echo "::error::Unexpected package name '$PKG_NAME'. Expected 'com.share.ow7ab'."
-            exit 1
-          fi
           if [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ] || [ "$HAS_LAUNCHER" -lt 1 ]; then
-            echo "::error::APK badging validation failed (versionCode=$VERSION_CODE, versionName=$VERSION_NAME, launcher=$HAS_LAUNCHER)."
+            echo "::error::APK manifest validation failed after aapt2/aapt fallback."
+            sed -n '1,30p' "$BADGING_FILE" >&2 || true
+            cat "$BADGING_ERROR" >&2 || true
             exit 1
           fi
+
           NORM_TAG=$(printf '%s' "$RELEASE_TAG" | sed -E 's/^[vV]//')
           if [ "$VERSION_NAME" != "$NORM_TAG" ]; then
-            echo "::error::Release tag '${RELEASE_TAG}' does not match app versionName '${VERSION_NAME}' in app/build.gradle.kts. Keep versionName synchronized with the release tag."
+            echo "::error::Release tag '\${RELEASE_TAG}' does not match app versionName '\${VERSION_NAME}' in app/build.gradle.kts."
             exit 1
           fi
           if printf '%s' "$VERSION_NAME" | grep -Eq '^[1-9][0-9]*$' && [ "$VERSION_NAME" != "$VERSION_CODE" ]; then
-            echo "::error::Unified numeric versionName '${VERSION_NAME}' must equal versionCode '${VERSION_CODE}' in app/build.gradle.kts."
+            echo "::error::Unified numeric versionName '\${VERSION_NAME}' must equal versionCode '\${VERSION_CODE}'."
             exit 1
           fi
 
