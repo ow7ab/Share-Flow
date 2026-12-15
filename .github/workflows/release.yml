@@ -717,16 +717,37 @@ jobs:
           # 3. Verify package identity, version sync with release tag, and launchable activity
           BADGING_FILE="${RUNNER_TEMP}/shareflow-apk-badging.txt"
           BADGING_ERROR="${RUNNER_TEMP}/shareflow-apk-badging-error.txt"
+
+          # Prefer aapt2, then fall back to the classic aapt inspector if output is
+          # missing or does not contain all required manifest metadata.
           if ! "$AAPT2" dump badging "$FIXED_APK" > "$BADGING_FILE" 2> "$BADGING_ERROR"; then
-            echo "::warning::aapt2 could not inspect the signed APK. Trying the compatible aapt inspector."
-            if [ ! -x "$AAPT" ] || ! "$AAPT" dump badging "$FIXED_APK" > "$BADGING_FILE" 2> "$BADGING_ERROR"; then
-              echo "::error::Both aapt2 and aapt failed to read APK manifest metadata."
-              cat "$BADGING_ERROR" >&2 || true
-              exit 1
+            echo "::warning::aapt2 failed to inspect APK metadata; trying aapt."
+            : > "$BADGING_FILE"
+          fi
+
+          parse_apk_badging() {
+            BADGING=$(cat "$BADGING_FILE")
+            PKG_NAME=$(printf '%s\\n' "$BADGING" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)
+            VERSION_CODE=$(printf '%s\\n' "$BADGING" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p" | head -n 1)
+            VERSION_NAME=$(printf '%s\\n' "$BADGING" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p" | head -n 1)
+            HAS_LAUNCHER=$(printf '%s\\n' "$BADGING" | grep -c "^launchable-activity:" || true)
+          }
+
+          parse_apk_badging
+          if [ -z "$PKG_NAME" ] || [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ] || [ "$HAS_LAUNCHER" -lt 1 ]; then
+            if [ -x "$AAPT" ] && "$AAPT" dump badging "$FIXED_APK" > "$BADGING_FILE" 2> "$BADGING_ERROR"; then
+              echo "Using classic aapt output for APK manifest validation."
+              parse_apk_badging
             fi
           fi
-          BADGING=$(cat "$BADGING_FILE")
-          PKG_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
+
+          echo "APK metadata validation: package=${PKG_NAME:-missing}, versionCode=${VERSION_CODE:-missing}, versionName=${VERSION_NAME:-missing}, launcher=${HAS_LAUNCHER:-0}"
+          if [ -z "$PKG_NAME" ] || [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ] || [ "$HAS_LAUNCHER" -lt 1 ]; then
+            echo "::error::Unable to extract complete APK manifest metadata using aapt2 or aapt."
+            sed -n '1,30p' "$BADGING_FILE" >&2 || true
+            cat "$BADGING_ERROR" >&2 || true
+            exit 1
+          fi
           VERSION_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)
           VERSION_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
           MIN_SDK=$(printf '%s\n' "$BADGING" | sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)
@@ -1060,7 +1081,7 @@ jobs:
         working-directory: ${{ steps.locate_project.outputs.project_dir }}
         env:
           PLESK_FTP_PASSWORD: ${{ secrets.PLESK_FTP_PASSWORD }}
-          PLESK_FTP_HOST: ${{ vars.PLESK_FTP_HOST || '196.1.255.37' }}
+          PLESK_FTP_HOST: ${{ vars.PLESK_FTP_HOST || '' }}
           PLESK_FTP_USER: ${{ vars.PLESK_FTP_USER || 'ow7ab' }}
           PLESK_FTP_PORT: ${{ vars.PLESK_FTP_PORT || '21' }}
           PLESK_FTP_REMOTE_DIR: ${{ vars.PLESK_FTP_REMOTE_DIR || '/httpdocs' }}
