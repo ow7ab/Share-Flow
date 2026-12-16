@@ -50,7 +50,7 @@ test("release.yml preserves name, unified triggers, concurrency, atomic draft->p
   assert.doesNotMatch(yml, /jarsigner -verify -strict/);
   assert.match(yml, /keytool -printcert -jarfile "\$AAB_ABS"/);
   assert.match(yml, /AAB_CERT_FINGERPRINT.*CERT_SHA256|AAB_CERT_FINGERPRINT.*\$CERT_SHA256/s);
-  assert.match(yml, /jar verified\\\\\./i);
+  assert.ok(yml.includes("grep -Eqi 'jar verified\\.'"));
 
   // Pre-build version check must execute BEFORE Gradle build
   const prebuildIdx = yml.indexOf("validate-prebuild");
