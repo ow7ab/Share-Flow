@@ -24,10 +24,13 @@ import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +43,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -87,6 +92,8 @@ class AndroidSessionServiceDiscovery(
     private var multicastLock: WifiManager.MulticastLock? = null
     private var udpResponderSocket: DatagramSocket? = null
     private var udpResponderJob: Job? = null
+    private val nsdResolveExecutor = Executors.newSingleThreadExecutor()
+    private val legacyResolveMutex = Mutex()
 
     override suspend fun startSessionAdvertising(
         payload: SmartQrPairingPayload,
@@ -158,32 +165,35 @@ class AndroidSessionServiceDiscovery(
     ): AppResult<DiscoveredReceiverEndpoint> = withContext(dispatchers.io) {
         _statusLabel.value = "DISCOVERING_NSD_AND_UDP"
 
-        // Direct LocalOnlyHotspot fast-path: on a temporary AP hosted by the receiver phone,
-        // the sender's hotspot gateway IP (DHCP server / route gateway / DNS / .1 fallback) IS the receiver phone.
-        if (boundNetwork?.isLocalOnlyHotspot == true) {
-            val hotspotGateways = listOfNotNull(
-                boundNetwork.gatewayIpv4Address?.trim()?.takeIf { it.isNotBlank() },
-                LocalNetworkAddressResolver.deriveHotspotGatewayFallback(boundNetwork.localIpv4Address)
-            ).distinct()
-            for (hotspotGateway in hotspotGateways) {
-                if (verifyTcpReachability(hotspotGateway, payload.servicePort, boundNetwork)) {
-                    _statusLabel.value = "RESOLVED_DIRECT_HOTSPOT_GATEWAY"
-                    return@withContext AppResult.Success(
-                        DiscoveredReceiverEndpoint(
-                            hostAddress = hotspotGateway,
-                            port = payload.servicePort,
-                            serviceName = payload.serviceName,
-                            method = ReceiverDiscoveryMethod.QR_HOST_HINT_VERIFIED
-                        )
-                    )
-                }
-            }
+        val derivedHotspotGw = if (boundNetwork?.isLocalOnlyHotspot == true) {
+            LocalNetworkAddressResolver.deriveHotspotGatewayFallback(boundNetwork.localIpv4Address)
+        } else {
+            null
         }
+        val hotspotGateways = if (boundNetwork?.isLocalOnlyHotspot == true) {
+            listOfNotNull(
+                boundNetwork.gatewayIpv4Address?.trim()?.takeIf { it.isNotBlank() },
+                derivedHotspotGw
+            ).distinct()
+        } else {
+            emptyList()
+        }
+
+        val hintHost = payload.hostAddressHint?.trim()?.takeIf { it.isNotBlank() }
+        val hintOnDifferentSubnet = hintHost != null &&
+            boundNetwork?.localIpv4Address != null &&
+            LocalNetworkAddressResolver.isCrossSubnetMismatch(boundNetwork.localIpv4Address, hintHost)
+        val probeHintDirectly = hintHost != null &&
+            !hintOnDifferentSubnet &&
+            payload.servicePort in 1024..65535 &&
+            hintHost !in hotspotGateways
+
+        val totalBranches = 2 + (if (hotspotGateways.isNotEmpty()) 1 else 0) + (if (probeHintDirectly) 1 else 0)
 
         val found = withTimeoutOrNull(timeoutMillis) {
             coroutineScope {
-                val winner = kotlinx.coroutines.CompletableDeferred<DiscoveredReceiverEndpoint?>()
-                val remainingCount = java.util.concurrent.atomic.AtomicInteger(3)
+                val winner = CompletableDeferred<DiscoveredReceiverEndpoint?>()
+                val remainingCount = AtomicInteger(totalBranches)
                 fun completeIfLast() {
                     if (remainingCount.decrementAndGet() <= 0 && !winner.isCompleted) {
                         winner.complete(null)
@@ -191,33 +201,52 @@ class AndroidSessionServiceDiscovery(
                 }
 
                 val jobs = mutableListOf<Job>()
-                jobs += launch {
-                    val res = discoverViaAuthenticatedUdp(payload, boundNetwork, timeoutMillis - 500L)
-                    if (res != null) winner.complete(res) else completeIfLast()
-                }
-                jobs += launch {
-                    val res = discoverViaNsd(payload, timeoutMillis - 500L)
-                    if (res != null) winner.complete(res) else completeIfLast()
-                }
-                jobs += launch {
-                    val hintHost = payload.hostAddressHint?.trim()?.takeIf { it.isNotBlank() }
-                    val hintOnDifferentSubnet = hintHost != null &&
-                        boundNetwork?.localIpv4Address != null &&
-                        LocalNetworkAddressResolver.isCrossSubnetMismatch(boundNetwork.localIpv4Address, hintHost)
-                    val res = if (hintHost != null &&
-                        !hintOnDifferentSubnet &&
-                        payload.servicePort in 1024..65535 &&
-                        verifyTcpReachability(hintHost, payload.servicePort, boundNetwork)
-                    ) {
-                        DiscoveredReceiverEndpoint(
-                            hostAddress = hintHost,
-                            port = payload.servicePort,
-                            serviceName = payload.serviceName,
-                            method = ReceiverDiscoveryMethod.QR_HOST_HINT_VERIFIED
-                        )
-                    } else {
-                        null
+
+                // Parallel hotspot gateway TCP probes (immediate win on temporary SoftAP without mDNS delay)
+                if (hotspotGateways.isNotEmpty()) {
+                    jobs += launch {
+                        var resolvedGw: DiscoveredReceiverEndpoint? = null
+                        for (gw in hotspotGateways) {
+                            if (!isActive || winner.isCompleted) break
+                            if (verifyTcpReachability(gw, payload.servicePort, boundNetwork)) {
+                                resolvedGw = DiscoveredReceiverEndpoint(
+                                    hostAddress = gw,
+                                    port = payload.servicePort,
+                                    serviceName = payload.serviceName,
+                                    method = ReceiverDiscoveryMethod.QR_HOST_HINT_VERIFIED
+                                )
+                                break
+                            }
+                        }
+                        if (resolvedGw != null) winner.complete(resolvedGw) else completeIfLast()
                     }
+                }
+
+                // Parallel same-subnet QR host hint TCP probe
+                val directHintHost = if (probeHintDirectly) hintHost else null
+                if (directHintHost != null) {
+                    jobs += launch {
+                        val res = if (verifyTcpReachability(directHintHost, payload.servicePort, boundNetwork)) {
+                            DiscoveredReceiverEndpoint(
+                                hostAddress = directHintHost,
+                                port = payload.servicePort,
+                                serviceName = payload.serviceName,
+                                method = ReceiverDiscoveryMethod.QR_HOST_HINT_VERIFIED
+                            )
+                        } else {
+                            null
+                        }
+                        if (res != null) winner.complete(res) else completeIfLast()
+                    }
+                }
+
+                jobs += launch {
+                    val res = discoverViaAuthenticatedUdp(payload, boundNetwork, (timeoutMillis - 400L).coerceAtLeast(1_200L))
+                    if (res != null) winner.complete(res) else completeIfLast()
+                }
+
+                jobs += launch {
+                    val res = discoverViaNsd(payload, boundNetwork, (timeoutMillis - 400L).coerceAtLeast(1_200L))
                     if (res != null) winner.complete(res) else completeIfLast()
                 }
 
@@ -232,12 +261,8 @@ class AndroidSessionServiceDiscovery(
             return@withContext AppResult.Success(found)
         }
 
-        // Dynamic fallback: verify hotspot gateway or signed QR hostAddressHint via direct TCP connect on bound network
-        val derivedHotspotGw = if (boundNetwork?.isLocalOnlyHotspot == true) {
-            LocalNetworkAddressResolver.deriveHotspotGatewayFallback(boundNetwork.localIpv4Address)
-        } else {
-            null
-        }
+        // Fast final probe of any remaining ordered candidates not yet covered
+        val alreadyProbed = (hotspotGateways + listOfNotNull(hintHost.takeIf { probeHintDirectly })).toSet()
         val fallbackHosts = LocalNetworkAddressResolver.orderCandidateHosts(
             primaryHost = null,
             gatewayHost = boundNetwork?.gatewayIpv4Address?.takeIf { boundNetwork.isLocalOnlyHotspot },
@@ -245,10 +270,10 @@ class AndroidSessionServiceDiscovery(
             qrHintHost = payload.hostAddressHint,
             localIpv4 = boundNetwork?.localIpv4Address,
             isLocalOnlyHotspot = boundNetwork?.isLocalOnlyHotspot == true
-        )
+        ).filterNot { it in alreadyProbed }
+
         for (candidateHost in fallbackHosts) {
-            val reachable = verifyTcpReachability(candidateHost, payload.servicePort, boundNetwork)
-            if (reachable) {
+            if (verifyTcpReachability(candidateHost, payload.servicePort, boundNetwork, connectTimeoutMs = 1_500)) {
                 _statusLabel.value = "RESOLVED_QR_HINT_VERIFIED"
                 return@withContext AppResult.Success(
                     DiscoveredReceiverEndpoint(
@@ -434,6 +459,7 @@ class AndroidSessionServiceDiscovery(
     @Suppress("DEPRECATION")
     private suspend fun discoverViaNsd(
         payload: SmartQrPairingPayload,
+        boundNetwork: BoundWifiNetworkHandle?,
         timeoutMillis: Long
     ): DiscoveredReceiverEndpoint? {
         val manager = nsdManager ?: return null
@@ -441,10 +467,48 @@ class AndroidSessionServiceDiscovery(
             suspendCancellableCoroutine<DiscoveredReceiverEndpoint?> { cont ->
                 var discoveryListener: NsdManager.DiscoveryListener? = null
                 val discoveryStopped = AtomicBoolean(false)
+                var activeServiceInfoCallback: Any? = null
+
+                fun unregisterActiveServiceCallback() {
+                    val cb = activeServiceInfoCallback
+                    activeServiceInfoCallback = null
+                    if (cb != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                        cb is NsdManager.ServiceInfoCallback
+                    ) {
+                        runCatching { manager.unregisterServiceInfoCallback(cb) }
+                    }
+                }
 
                 fun stopDiscoveryOnce() {
+                    unregisterActiveServiceCallback()
                     if (discoveryStopped.compareAndSet(false, true)) {
                         discoveryListener?.let { runCatching { manager.stopServiceDiscovery(it) } }
+                    }
+                }
+
+                fun tryCompleteWithResolved(resolved: NsdServiceInfo) {
+                    val sidAttr = resolved.attributes[TransferProtocol.TXT_SESSION_ID]
+                        ?.toString(Charsets.UTF_8)
+                    val didAttr = resolved.attributes[TransferProtocol.TXT_DEVICE_ID]
+                        ?.toString(Charsets.UTF_8)
+                    val sessionMatches = sidAttr == null || sidAttr == payload.sessionId
+                    val deviceMatches = didAttr == null || didAttr.equals(payload.deviceId, ignoreCase = true)
+                    val hostIp = resolveIpv4Address(resolved)
+                    val port = resolved.port.takeIf { it in 1024..65535 }
+                        ?: resolved.attributes[TransferProtocol.TXT_PORT]?.toString(Charsets.UTF_8)?.toIntOrNull()
+                        ?: 0
+                    if (sessionMatches && deviceMatches && !hostIp.isNullOrBlank() && port in 1024..65535) {
+                        stopDiscoveryOnce()
+                        if (cont.isActive) {
+                            cont.resume(
+                                DiscoveredReceiverEndpoint(
+                                    hostAddress = hostIp,
+                                    port = port,
+                                    serviceName = resolved.serviceName,
+                                    method = ReceiverDiscoveryMethod.NSD
+                                )
+                            )
+                        }
                     }
                 }
 
@@ -456,35 +520,48 @@ class AndroidSessionServiceDiscovery(
                             serviceInfo.serviceName.contains(payload.deviceId.take(8), ignoreCase = true)
                         if (!nameMatches) return
 
-                        manager.resolveService(
-                            serviceInfo,
-                            object : NsdManager.ResolveListener {
-                                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = Unit
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            unregisterActiveServiceCallback()
+                            val infoCallback = object : NsdManager.ServiceInfoCallback {
+                                override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) = Unit
+                                override fun onServiceUpdated(updatedInfo: NsdServiceInfo) {
+                                    tryCompleteWithResolved(updatedInfo)
+                                }
+                                override fun onServiceLost() = Unit
+                                override fun onServiceInfoCallbackUnregistered() = Unit
+                            }
+                            activeServiceInfoCallback = infoCallback
+                            runCatching {
+                                manager.registerServiceInfoCallback(serviceInfo, nsdResolveExecutor, infoCallback)
+                            }
+                        } else {
+                            scope.launch {
+                                legacyResolveMutex.withLock {
+                                    if (!cont.isActive) return@withLock
+                                    withTimeoutOrNull(2_000L) {
+                                        suspendCancellableCoroutine { resolveCont ->
+                                            runCatching {
+                                                manager.resolveService(
+                                                    serviceInfo,
+                                                    object : NsdManager.ResolveListener {
+                                                        override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                                                            if (resolveCont.isActive) resolveCont.resume(Unit)
+                                                        }
 
-                                override fun onServiceResolved(resolved: NsdServiceInfo) {
-                                    val sidAttr = resolved.attributes[TransferProtocol.TXT_SESSION_ID]
-                                        ?.toString(Charsets.UTF_8)
-                                    val didAttr = resolved.attributes[TransferProtocol.TXT_DEVICE_ID]
-                                        ?.toString(Charsets.UTF_8)
-                                    val sessionMatches = sidAttr == null || sidAttr == payload.sessionId
-                                    val deviceMatches = didAttr == null || didAttr.equals(payload.deviceId, ignoreCase = true)
-                                    val hostIp = resolved.host?.hostAddress
-                                    if (sessionMatches && deviceMatches && !hostIp.isNullOrBlank() && resolved.port in 1024..65535) {
-                                        stopDiscoveryOnce()
-                                        if (cont.isActive) {
-                                            cont.resume(
-                                                DiscoveredReceiverEndpoint(
-                                                    hostAddress = hostIp,
-                                                    port = resolved.port,
-                                                    serviceName = resolved.serviceName,
-                                                    method = ReceiverDiscoveryMethod.NSD
+                                                        override fun onServiceResolved(resolved: NsdServiceInfo) {
+                                                            tryCompleteWithResolved(resolved)
+                                                            if (resolveCont.isActive) resolveCont.resume(Unit)
+                                                        }
+                                                    }
                                                 )
-                                            )
+                                            }.onFailure {
+                                                if (resolveCont.isActive) resolveCont.resume(Unit)
+                                            }
                                         }
                                     }
                                 }
                             }
-                        )
+                        }
                     }
 
                     override fun onServiceLost(serviceInfo: NsdServiceInfo) = Unit
@@ -498,11 +575,22 @@ class AndroidSessionServiceDiscovery(
                 }
                 discoveryListener = listener
                 try {
-                    manager.discoverServices(
-                        TransferProtocol.SERVICE_TYPE_NSD,
-                        NsdManager.PROTOCOL_DNS_SD,
-                        listener
-                    )
+                    val network = boundNetwork?.network
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && network != null) {
+                        manager.discoverServices(
+                            TransferProtocol.SERVICE_TYPE_NSD,
+                            NsdManager.PROTOCOL_DNS_SD,
+                            network,
+                            nsdResolveExecutor,
+                            listener
+                        )
+                    } else {
+                        manager.discoverServices(
+                            TransferProtocol.SERVICE_TYPE_NSD,
+                            NsdManager.PROTOCOL_DNS_SD,
+                            listener
+                        )
+                    }
                 } catch (_: Throwable) {
                     discoveryStopped.set(true)
                     if (cont.isActive) cont.resume(null)
@@ -515,18 +603,41 @@ class AndroidSessionServiceDiscovery(
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun resolveIpv4Address(info: NsdServiceInfo): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val addresses = info.hostAddresses
+            val ipv4List = addresses.filterIsInstance<Inet4Address>()
+                .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+            val privateIpv4 = ipv4List.firstOrNull { LocalNetworkAddressResolver.isPrivateRfc1918Ipv4(it.hostAddress) }
+            if (privateIpv4 != null) return privateIpv4.hostAddress
+            ipv4List.firstOrNull()?.hostAddress?.let { return it }
+            addresses.firstOrNull { !it.isLoopbackAddress }?.hostAddress?.let { return it }
+        }
+        return info.host?.takeIf { !it.isLoopbackAddress }?.hostAddress
+    }
+
     private fun verifyTcpReachability(
         host: String,
         port: Int,
-        boundNetwork: BoundWifiNetworkHandle?
+        boundNetwork: BoundWifiNetworkHandle?,
+        connectTimeoutMs: Int = 2_000
     ): Boolean = runCatching {
         val socket = if (boundNetwork != null) {
             senderWifiConnector.createBoundTcpSocket(boundNetwork)
         } else {
             java.net.Socket()
         }
-        socket.use {
-            it.connect(InetSocketAddress(host, port), 2_500)
+        socket.use { sock ->
+            sock.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            // Identify explicitly as a benign ShareFlow probe so the receiver closes cleanly without
+            // triggering an authentication failure banner.
+            runCatching {
+                sock.getOutputStream().apply {
+                    write(TransferProtocol.PROBE_MAGIC_HEADER.toByteArray(Charsets.US_ASCII))
+                    flush()
+                }
+            }
             true
         }
     }.getOrDefault(false)

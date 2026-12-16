@@ -30,9 +30,13 @@ import com.example.shareflow.network.TransferProtocol
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -346,12 +350,31 @@ class WiFiDirectStrategy(
             }
 
             val p2pInfo = withTimeoutOrNull(P2P_GROUP_CONNECT_TIMEOUT_MS) {
-                deferred.await()
+                coroutineScope {
+                    val pollJob = launch {
+                        while (isActive && !deferred.isCompleted) {
+                            delay(2_000L)
+                            runCatching {
+                                mgr.requestConnectionInfo(ch) { info ->
+                                    if (info != null && info.groupFormed) {
+                                        deferred.complete(info)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    try {
+                        deferred.await()
+                    } finally {
+                        pollJob.cancel()
+                    }
+                }
             }
             pendingConnectionInfo = null
 
             val ownerAddress = p2pInfo?.groupOwnerAddress?.hostAddress
             if (p2pInfo == null || !p2pInfo.groupFormed || ownerAddress.isNullOrBlank()) {
+                runCatching { mgr.cancelConnect(ch, null) }
                 return AppResult.Failure(
                     AppError.Network("Timed out waiting for Wi-Fi Direct group negotiation")
                 )
@@ -365,6 +388,7 @@ class WiFiDirectStrategy(
                 )
             )
         } catch (ce: CancellationException) {
+            runCatching { mgr.cancelConnect(ch, null) }
             throw ce
         } catch (se: SecurityException) {
             AppResult.Failure(AppError.PermissionDenied("Wi-Fi Direct connect permission denied", se))
@@ -476,18 +500,21 @@ class WiFiDirectStrategy(
     }
 
     private suspend fun awaitAction(
+        timeoutMs: Long = P2P_ACTION_TIMEOUT_MS,
         invoke: (WifiP2pManager.ActionListener) -> Unit
-    ): Int = suspendCancellableCoroutine { cont ->
-        invoke(object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                if (cont.isActive) cont.resume(0)
-            }
+    ): Int = withTimeoutOrNull(timeoutMs) {
+        suspendCancellableCoroutine { cont ->
+            invoke(object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    if (cont.isActive) cont.resume(0)
+                }
 
-            override fun onFailure(reason: Int) {
-                if (cont.isActive) cont.resume(reason)
-            }
-        })
-    }
+                override fun onFailure(reason: Int) {
+                    if (cont.isActive) cont.resume(reason)
+                }
+            })
+        }
+    } ?: -1
 
     private fun availabilityToFailure(availability: StrategyAvailability): AppResult.Failure =
         when (availability) {
@@ -513,6 +540,7 @@ class WiFiDirectStrategy(
     }
 
     companion object {
+        private const val P2P_ACTION_TIMEOUT_MS = 5_000L
         private const val P2P_GROUP_CONNECT_TIMEOUT_MS = 25_000L
     }
 }

@@ -62,6 +62,8 @@ class LocalOnlyHotspotStrategy(
 
     private var activeReservation: WifiManager.LocalOnlyHotspotReservation? = null
     private var stoppingIntentionally = false
+    @Volatile
+    private var lastPreExistingStaIps: Set<String> = emptySet()
 
     override fun checkAvailability(): StrategyAvailability {
         val base = permissionHelper.evaluateAvailability(ConnectionType.HOTSPOT)
@@ -112,6 +114,7 @@ class LocalOnlyHotspotStrategy(
             .filter { (name, _) -> !LocalNetworkAddressResolver.isHotspotApInterface(name) }
             .map { (_, ip) -> ip }
             .toSet()
+        lastPreExistingStaIps = preExistingStaIps
 
         val startOutcome = withTimeoutOrNull(HOTSPOT_START_TIMEOUT_MS) {
             suspendCancellableCoroutine<AppResult<WifiManager.LocalOnlyHotspotReservation>> { cont ->
@@ -215,7 +218,7 @@ class LocalOnlyHotspotStrategy(
         // to receive its dynamic IPv4, ignoring pre-existing wlan0 STA IPs and cellular/VPN interfaces.
         var ifaceInfo = inspectActiveApInterfaceExcluding(preExistingStaIps)
         if (ifaceInfo.second == null) {
-            repeat(10) {
+            repeat(14) {
                 delay(250L)
                 ifaceInfo = inspectActiveApInterfaceExcluding(preExistingStaIps)
                 if (ifaceInfo.second != null) return@repeat
@@ -239,6 +242,7 @@ class LocalOnlyHotspotStrategy(
         stoppingIntentionally = true
         runCatching { activeReservation?.close() }
         activeReservation = null
+        lastPreExistingStaIps = emptySet()
         _activeSession.value = null
         _hotspotStateLabel.value = "INACTIVE"
     }
@@ -249,7 +253,7 @@ class LocalOnlyHotspotStrategy(
      * Never hardcodes any IP address such as 192.168.43.1.
      */
     override fun inspectActiveApInterface(): Pair<String?, String?> =
-        inspectActiveApInterfaceExcluding(emptySet())
+        inspectActiveApInterfaceExcluding(lastPreExistingStaIps)
 
     private fun inspectActiveApInterfaceExcluding(
         excludeStaIps: Set<String>
@@ -275,9 +279,9 @@ class LocalOnlyHotspotStrategy(
             }
             val passphrase = softAp.passphrase
             val secType = when (softAp.securityType) {
-                SoftApConfiguration.SECURITY_TYPE_WPA2_PSK -> HotspotSecurityType.WPA2_PSK
-                SoftApConfiguration.SECURITY_TYPE_WPA3_SAE,
-                SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION -> HotspotSecurityType.WPA3_SAE
+                SoftApConfiguration.SECURITY_TYPE_WPA2_PSK,
+                SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION -> HotspotSecurityType.WPA2_PSK
+                SoftApConfiguration.SECURITY_TYPE_WPA3_SAE -> HotspotSecurityType.WPA3_SAE
                 SoftApConfiguration.SECURITY_TYPE_OPEN -> HotspotSecurityType.OPEN
                 else -> HotspotSecurityType.UNKNOWN
             }

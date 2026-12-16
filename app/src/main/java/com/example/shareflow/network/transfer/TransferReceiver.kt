@@ -63,13 +63,26 @@ class TransferReceiver(
         progressListener: TransferProgressListener = TransferProgressListener {}
     ): AppResult<TransferSession> {
         channel.setReadTimeout(IDLE_WAIT_TIMEOUT_MS)
-        val firstFrameRes = channel.receiveEncryptedFrame(
-            maxPlaintextBytes = EncryptedPeerChannel.MAX_OFFER_FRAME_BYTES
-        )
-        if (firstFrameRes is AppResult.Failure) {
-            return AppResult.Failure(AppError.Network("Channel closed while waiting for transfer offer"))
+        var firstFrame: com.example.shareflow.network.security.DecryptedFrame
+        while (true) {
+            val firstFrameRes = channel.receiveEncryptedFrame(
+                maxPlaintextBytes = EncryptedPeerChannel.MAX_OFFER_FRAME_BYTES
+            )
+            if (firstFrameRes is AppResult.Failure) {
+                return AppResult.Failure(AppError.Network("Channel closed while waiting for transfer offer"))
+            }
+            val candidate = (firstFrameRes as AppResult.Success).data
+            when (candidate.frameType) {
+                EncryptedPeerChannel.FRAME_PING -> {
+                    runCatching { channel.sendEncryptedFrame(EncryptedPeerChannel.FRAME_PONG, ByteArray(0)) }
+                }
+                EncryptedPeerChannel.FRAME_PONG -> Unit
+                else -> {
+                    firstFrame = candidate
+                    break
+                }
+            }
         }
-        val firstFrame = (firstFrameRes as AppResult.Success).data
         if (firstFrame.frameType == EncryptedPeerChannel.FRAME_DISCONNECT) {
             return AppResult.Failure(AppError.Network("Peer disconnected cleanly"))
         }
@@ -587,6 +600,14 @@ class TransferReceiver(
                             AppResult.Failure(AppError.IntegrityMismatch("Incomplete transfer session", "", ""))
                         }
                     }
+
+                    EncryptedPeerChannel.FRAME_PING -> {
+                        runCatching {
+                            channel.sendEncryptedFrame(EncryptedPeerChannel.FRAME_PONG, ByteArray(0))
+                        }
+                    }
+
+                    EncryptedPeerChannel.FRAME_PONG -> Unit
 
                     EncryptedPeerChannel.FRAME_DISCONNECT -> {
                         closeAllStagingHandles()

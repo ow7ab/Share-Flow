@@ -32,8 +32,10 @@ import java.net.DatagramSocket
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -760,6 +763,238 @@ class SmartConnectionCoordinatorTest {
             val connectRes = sendSmart.connectViaSmartQr(qrUri, "Sender ProbeSafe")
             assertTrue("Expected real connection after probe to succeed: $connectRes", connectRes is AppResult.Success)
             assertEquals(SmartConnectionPhase.CONNECTED, sendSmart.phase.value)
+        } finally {
+            sendSmart.cancelOrDisconnect(markCancelled = false)
+            recSmart.cancelOrDisconnect(markCancelled = false)
+            sendSmart.shutdown()
+            recSmart.shutdown()
+            sendBase.shutdown()
+            recBase.shutdown()
+        }
+    }
+
+    @Test
+    fun `cancelOrDisconnect preempts blocked requestLocalHotspotConnection immediately without waiting for timeout`() = runBlocking {
+        val clock = FakeClock()
+        val (recBase, recSmart) = buildNode(clock = clock)
+
+        val enteredWait = CompletableDeferred<Unit>()
+        val neverCompletes = CompletableDeferred<WifiJoinOutcome>()
+        var released = false
+        val blockingConnector = object : SenderWifiConnector {
+            override fun isSupportedOnDevice(): Boolean = true
+            override suspend fun requestLocalHotspotConnection(
+                ssid: String,
+                passphrase: String?,
+                securityType: HotspotSecurityType,
+                timeoutMillis: Long,
+                onWaitingForApproval: () -> Unit,
+                onJoiningNetwork: () -> Unit,
+                onNetworkLost: () -> Unit
+            ): WifiJoinOutcome {
+                onWaitingForApproval()
+                enteredWait.complete(Unit)
+                return neverCompletes.await()
+            }
+
+            override fun createBoundTcpSocket(handle: BoundWifiNetworkHandle): Socket = Socket()
+            override fun createBoundUdpSocket(handle: BoundWifiNetworkHandle): DatagramSocket = DatagramSocket()
+            override fun releaseNetwork() {
+                released = true
+            }
+        }
+        val sendContext = RuntimeEnvironment.getApplication()
+        val sendIdentity = AndroidDeviceIdentityManager(preferAndroidKeystore = false)
+        val sendBase = DefaultConnectionCoordinator(
+            strategies = emptyMap(),
+            identityManager = sendIdentity,
+            pairingTokenManager = PairingTokenManager(clock = clock),
+            replayProtectionCache = ReplayProtectionCache(clock = clock),
+            trustedDeviceRepository = InMemoryTrustedRepo(),
+            settingsRepository = FakeSettingsRepository(AppSettings(deviceName = "Sender Preempt")),
+            dispatchers = ioDispatchers,
+            clock = clock
+        )
+        val sendSmart = SmartConnectionCoordinator(
+            baseCoordinator = sendBase,
+            receiverHotspotController = FakeReceiverHotspotController(),
+            senderWifiConnector = blockingConnector,
+            existingWifiProvider = FakeExistingWifiProvider(handle = null),
+            wifiDirectStrategy = null,
+            sessionDiscovery = FakeSessionDiscovery(),
+            qrProtocol = SmartQrPairingProtocol(sendIdentity, clock),
+            permissionHelper = NetworkPermissionHelper(sendContext),
+            dispatchers = ioDispatchers,
+            clock = clock
+        )
+
+        try {
+            val startRes = recSmart.startSmartReceiving("Receiver Preempt", preferredPort = 0, preferHotspot = true)
+            assertTrue(startRes is AppResult.Success)
+            val qrUri = recSmart.activeQrUri.value
+
+            val connectJob = async(Dispatchers.IO) {
+                sendSmart.connectViaSmartQr(qrUri, "Sender Preempt")
+            }
+
+            withTimeout(2_000L) { enteredWait.await() }
+            assertEquals(SmartConnectionPhase.WAITING_FOR_APPROVAL, sendSmart.phase.value)
+
+            withTimeout(1_000L) {
+                sendSmart.cancelOrDisconnect(markCancelled = true)
+            }
+            connectJob.join()
+
+            assertTrue("Cancelled connection must release sender Wi-Fi network", released)
+            assertEquals(SmartConnectionPhase.CANCELLED, sendSmart.phase.value)
+        } finally {
+            neverCompletes.cancel()
+            sendSmart.cancelOrDisconnect(markCancelled = false)
+            recSmart.cancelOrDisconnect(markCancelled = false)
+            sendSmart.shutdown()
+            recSmart.shutdown()
+            sendBase.shutdown()
+            recBase.shutdown()
+        }
+    }
+
+    @Test
+    fun `onAppBackgrounded preserves WAITING_FOR_APPROVAL while aborting stuck DISCOVERING_RECEIVER`() = runBlocking {
+        val clock = FakeClock()
+        val (recBase, recSmart) = buildNode(clock = clock)
+
+        val enteredApproval = CompletableDeferred<Unit>()
+        val approveGate = CompletableDeferred<WifiJoinOutcome>()
+        val gatedConnector = object : SenderWifiConnector {
+            override fun isSupportedOnDevice(): Boolean = true
+            override suspend fun requestLocalHotspotConnection(
+                ssid: String,
+                passphrase: String?,
+                securityType: HotspotSecurityType,
+                timeoutMillis: Long,
+                onWaitingForApproval: () -> Unit,
+                onJoiningNetwork: () -> Unit,
+                onNetworkLost: () -> Unit
+            ): WifiJoinOutcome {
+                onWaitingForApproval()
+                enteredApproval.complete(Unit)
+                val outcome = approveGate.await()
+                onJoiningNetwork()
+                return outcome
+            }
+
+            override fun createBoundTcpSocket(handle: BoundWifiNetworkHandle): Socket = Socket()
+            override fun createBoundUdpSocket(handle: BoundWifiNetworkHandle): DatagramSocket = DatagramSocket()
+            override fun releaseNetwork() = Unit
+        }
+        val enteredDiscovery = CompletableDeferred<Unit>()
+        val neverFoundDiscovery = object : SessionServiceDiscovery {
+            private val _status = MutableStateFlow("IDLE")
+            override val statusLabel: StateFlow<String> = _status.asStateFlow()
+            override suspend fun startSessionAdvertising(payload: SmartQrPairingPayload, ephemeralKeyHash: String) = Unit
+            override suspend fun stopSessionAdvertising() = Unit
+            override suspend fun discoverReceiverForSession(
+                payload: SmartQrPairingPayload,
+                boundNetwork: BoundWifiNetworkHandle?,
+                timeoutMillis: Long
+            ): AppResult<DiscoveredReceiverEndpoint> {
+                enteredDiscovery.complete(Unit)
+                CompletableDeferred<Unit>().await()
+                return AppResult.Failure(AppError.Network("Unreachable"))
+            }
+        }
+        val sendContext = RuntimeEnvironment.getApplication()
+        val sendIdentity = AndroidDeviceIdentityManager(preferAndroidKeystore = false)
+        val sendBase = DefaultConnectionCoordinator(
+            strategies = emptyMap(),
+            identityManager = sendIdentity,
+            pairingTokenManager = PairingTokenManager(clock = clock),
+            replayProtectionCache = ReplayProtectionCache(clock = clock),
+            trustedDeviceRepository = InMemoryTrustedRepo(),
+            settingsRepository = FakeSettingsRepository(AppSettings(deviceName = "Sender Bg")),
+            dispatchers = ioDispatchers,
+            clock = clock
+        )
+        val sendSmart = SmartConnectionCoordinator(
+            baseCoordinator = sendBase,
+            receiverHotspotController = FakeReceiverHotspotController(),
+            senderWifiConnector = gatedConnector,
+            existingWifiProvider = FakeExistingWifiProvider(handle = null),
+            wifiDirectStrategy = null,
+            sessionDiscovery = neverFoundDiscovery,
+            qrProtocol = SmartQrPairingProtocol(sendIdentity, clock),
+            permissionHelper = NetworkPermissionHelper(sendContext),
+            dispatchers = ioDispatchers,
+            clock = clock
+        )
+
+        try {
+            val startRes = recSmart.startSmartReceiving("Receiver Bg", preferredPort = 0, preferHotspot = true)
+            assertTrue(startRes is AppResult.Success)
+            val qrUri = recSmart.activeQrUri.value
+
+            val connectJob = async(Dispatchers.IO) {
+                sendSmart.connectViaSmartQr(qrUri, "Sender Bg")
+            }
+
+            withTimeout(2_000L) { enteredApproval.await() }
+            assertEquals(SmartConnectionPhase.WAITING_FOR_APPROVAL, sendSmart.phase.value)
+
+            // OS Wi-Fi consent sheet causes ON_STOP while waiting for approval: MUST keep waiting
+            sendSmart.onAppBackgrounded()
+            assertEquals(SmartConnectionPhase.WAITING_FOR_APPROVAL, sendSmart.phase.value)
+            assertEquals(null, sendSmart.lastError.value)
+
+            // Advance past approval into DISCOVERING_RECEIVER, then background again: MUST abort promptly
+            approveGate.complete(
+                WifiJoinOutcome.Connected(
+                    BoundWifiNetworkHandle(
+                        network = null,
+                        networkId = "net-bg",
+                        interfaceName = "wlan0",
+                        localIpv4Address = "127.0.0.1",
+                        gatewayIpv4Address = "127.0.0.1",
+                        broadcastIpv4Addresses = listOf("127.0.0.1"),
+                        isLocalOnlyHotspot = true
+                    )
+                )
+            )
+            withTimeout(2_000L) { enteredDiscovery.await() }
+            assertEquals(SmartConnectionPhase.DISCOVERING_RECEIVER, sendSmart.phase.value)
+
+            withTimeout(1_000L) { sendSmart.onAppBackgrounded() }
+            connectJob.join()
+            assertEquals(SmartConnectionErrorCode.APP_BACKGROUNDED, sendSmart.lastError.value?.code)
+        } finally {
+            approveGate.cancel()
+            sendSmart.cancelOrDisconnect(markCancelled = false)
+            recSmart.cancelOrDisconnect(markCancelled = false)
+            sendSmart.shutdown()
+            recSmart.shutdown()
+            sendBase.shutdown()
+            recBase.shutdown()
+        }
+    }
+
+    @Test
+    fun `connectViaSmartQr maps invalidated pairing token rejection to SESSION_EXPIRED instead of AUTHENTICATION_FAILED`() = runBlocking {
+        val clock = FakeClock()
+        val (recBase, recSmart) = buildNode(clock = clock)
+        val (sendBase, sendSmart) = buildNode(clock = clock)
+
+        try {
+            val startRes = recSmart.startSmartReceiving("Receiver TokenExp", preferredPort = 0, preferHotspot = true)
+            assertTrue(startRes is AppResult.Success)
+            val payload = (startRes as AppResult.Success).data
+            val qrUri = recSmart.activeQrUri.value
+
+            // Invalidate the pairing token on the receiver while leaving the TCP listener active
+            recBase.invalidateSmartPairingSession(payload.sessionId)
+
+            val connectRes = sendSmart.connectViaSmartQr(qrUri, "Sender TokenExp")
+            assertTrue("Expired token must fail connection", connectRes is AppResult.Failure)
+            assertEquals(SmartConnectionErrorCode.SESSION_EXPIRED, sendSmart.lastError.value?.code)
+            assertEquals(SmartConnectionPhase.EXPIRED, sendSmart.phase.value)
         } finally {
             sendSmart.cancelOrDisconnect(markCancelled = false)
             recSmart.cancelOrDisconnect(markCancelled = false)

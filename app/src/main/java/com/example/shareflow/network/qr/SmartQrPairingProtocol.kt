@@ -55,36 +55,42 @@ class SmartQrPairingProtocol(
         hostAddressHint: String? = null,
         ttlMillis: Long = DEFAULT_TTL_MILLIS
     ): SmartQrPairingPayload {
-        val identity = identityManager.getLocalIdentity()
+        var identity = identityManager.getLocalIdentity()
         val now = clock.nowEpochMillis()
         val safeTtl = ttlMillis.coerceIn(MIN_TTL_MILLIS, MAX_TTL_MILLIS)
         val sessionId = randomHex(16)
         val tokenBytes = ByteArray(18).also { secureRandom.nextBytes(it) }
         val pairingToken = AndroidDeviceIdentityManager.encodeBase64Url(tokenBytes)
 
-        val signingPublicKeyB64 = identity.publicKeyBase64
-        val unsigned = SmartQrPairingPayload(
-            protocolVersion = TransferProtocol.SMART_QR_PROTOCOL_VERSION,
-            sessionId = sessionId,
-            deviceId = identity.deviceId,
-            displayName = displayName.trim().ifBlank { "ShareFlow" }.take(40),
-            publicKeyFingerprint = identity.publicKeyFingerprint.lowercase(),
-            ssid = ssid?.takeIf { it.isNotBlank() },
-            passphrase = passphrase?.takeIf { it.isNotBlank() },
-            securityType = securityType,
-            serviceName = serviceName.trim().ifBlank { "ShareFlow-${identity.shortDeviceId}" }.take(48),
-            servicePort = servicePort,
-            pairingToken = pairingToken,
-            createdAtEpochMillis = now,
-            expiresAtEpochMillis = now + safeTtl,
-            ephemeralPublicKey = signingPublicKeyB64,
-            preferredStrategy = preferredStrategy,
-            hostAddressHint = hostAddressHint?.takeIf { it.isNotBlank() },
-            signature = ""
-        )
+        fun buildUnsigned(id: com.example.shareflow.domain.model.LocalDeviceIdentity): SmartQrPairingPayload =
+            SmartQrPairingPayload(
+                protocolVersion = TransferProtocol.SMART_QR_PROTOCOL_VERSION,
+                sessionId = sessionId,
+                deviceId = id.deviceId,
+                displayName = displayName.trim().ifBlank { "ShareFlow" }.take(40),
+                publicKeyFingerprint = id.publicKeyFingerprint.lowercase(),
+                ssid = ssid?.takeIf { it.isNotBlank() },
+                passphrase = passphrase?.takeIf { it.isNotBlank() },
+                securityType = securityType,
+                serviceName = serviceName.trim().ifBlank { "ShareFlow-${id.shortDeviceId}" }.take(48),
+                servicePort = servicePort,
+                pairingToken = pairingToken,
+                createdAtEpochMillis = now,
+                expiresAtEpochMillis = now + safeTtl,
+                ephemeralPublicKey = id.publicKeyBase64,
+                preferredStrategy = preferredStrategy,
+                hostAddressHint = hostAddressHint?.takeIf { it.isNotBlank() },
+                signature = ""
+            )
 
-        val canonical = canonicalSigningInput(unsigned)
-        val sigBytes = identityManager.sign(canonical.toByteArray(Charsets.UTF_8))
+        var unsigned = buildUnsigned(identity)
+        var sigBytes = identityManager.sign(canonicalSigningInput(unsigned).toByteArray(Charsets.UTF_8))
+        val postSignIdentity = identityManager.getLocalIdentity()
+        if (postSignIdentity.deviceId != identity.deviceId) {
+            identity = postSignIdentity
+            unsigned = buildUnsigned(identity)
+            sigBytes = identityManager.sign(canonicalSigningInput(unsigned).toByteArray(Charsets.UTF_8))
+        }
         val signed = unsigned.copy(
             signature = AndroidDeviceIdentityManager.encodeBase64Url(sigBytes)
         )

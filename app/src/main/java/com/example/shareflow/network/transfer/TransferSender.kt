@@ -196,7 +196,7 @@ class TransferSender(
 
         // 3. Await receiver's offer acceptance + verified per-item resume offsets
         channel.setReadTimeout(OFFER_RESPONSE_TIMEOUT_MS)
-        val responseFrameRes = channel.receiveEncryptedFrame()
+        val responseFrameRes = receiveNonKeepaliveFrame(channel)
         if (responseFrameRes is AppResult.Failure) {
             return failSession(
                 currentSession,
@@ -388,7 +388,7 @@ class TransferSender(
         suspend fun drainAcks(expectedCount: Int): AppResult<Unit> {
             val failedChunksToRetry = mutableListOf<Int>()
             repeat(expectedCount) {
-                val frameRes = channel.receiveEncryptedFrame()
+                val frameRes = receiveNonKeepaliveFrame(channel)
                 if (frameRes is AppResult.Failure) {
                     return AppResult.Failure(AppError.Network("Connection interrupted awaiting chunk ACK", null))
                 }
@@ -606,7 +606,7 @@ class TransferSender(
 
         // Await receiver's cryptographic verification confirmation (allow extra time for GB-scale fsync + SHA-256)
         channel.setReadTimeout(computeVerifyTimeoutMs(item.fileSizeBytes))
-        val verifyFrameRes = channel.receiveEncryptedFrame()
+        val verifyFrameRes = receiveNonKeepaliveFrame(channel)
         channel.setReadTimeout(TRANSFER_IO_TIMEOUT_MS)
         if (verifyFrameRes is AppResult.Failure) {
             return AppResult.Failure(AppError.Network("Connection lost awaiting file verification"))
@@ -690,7 +690,7 @@ class TransferSender(
             if (resend is AppResult.Failure) {
                 return AppResult.Failure(AppError.Network("Connection lost retrying chunk $failedChunkIndex"))
             }
-            val ackFrameRes = channel.receiveEncryptedFrame()
+            val ackFrameRes = receiveNonKeepaliveFrame(channel)
             if (ackFrameRes is AppResult.Failure) {
                 return AppResult.Failure(AppError.Network("Connection lost awaiting retry ACK"))
             }
@@ -909,6 +909,25 @@ class TransferSender(
         return AppResult.Failure(
             if (isResumable) AppError.Network(reason) else AppError.Storage(reason)
         )
+    }
+
+    private fun receiveNonKeepaliveFrame(
+        channel: EncryptedPeerChannel
+    ): AppResult<com.example.shareflow.network.security.DecryptedFrame> {
+        while (true) {
+            val frameRes = channel.receiveEncryptedFrame()
+            if (frameRes is AppResult.Failure) return frameRes
+            val frame = (frameRes as AppResult.Success).data
+            when (frame.frameType) {
+                EncryptedPeerChannel.FRAME_PING -> {
+                    runCatching {
+                        channel.sendEncryptedFrame(EncryptedPeerChannel.FRAME_PONG, ByteArray(0))
+                    }
+                }
+                EncryptedPeerChannel.FRAME_PONG -> Unit
+                else -> return frameRes
+            }
+        }
     }
 
     companion object {

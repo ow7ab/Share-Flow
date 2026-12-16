@@ -102,6 +102,10 @@ class SmartConnectionCoordinator(
     val diagnostics: StateFlow<SmartConnectionDiagnostics> = _diagnostics.asStateFlow()
 
     private var expiryWatcherJob: Job? = null
+    @Volatile
+    private var activeConnectJob: Job? = null
+    @Volatile
+    private var activeConnectingSocket: Socket? = null
     private var lastSubmittedQrInput: String? = null
     private var lastSubmittedQrTimestamp: Long = 0L
     private var lastReceiverDeviceName: String = "ShareFlow"
@@ -427,6 +431,7 @@ class SmartConnectionCoordinator(
         }
 
         try {
+            activeConnectJob = currentCoroutineContext()[Job]
             operationMutex.withLock {
                 val wasConnected = _phase.value == SmartConnectionPhase.CONNECTED
                 lastSubmittedQrInput = trimmed
@@ -652,7 +657,7 @@ class SmartConnectionCoordinator(
                         val connectTimeoutMs = when {
                             isCrossSubnetTarget -> CROSS_SUBNET_CONNECT_TIMEOUT_MS
                             candidateHosts.size > 1 -> MULTI_CANDIDATE_CONNECT_TIMEOUT_MS
-                            else -> TransferProtocol.SOCKET_CONNECT_TIMEOUT_MS
+                            else -> DIRECT_CONNECT_TIMEOUT_MS
                         }
                         var created: Socket? = null
                         val candidateSocket = runCatching {
@@ -662,6 +667,7 @@ class SmartConnectionCoordinator(
                                 Socket()
                             }
                             created = socketToConnect
+                            activeConnectingSocket = socketToConnect
                             runCatching {
                                 socketToConnect.tcpNoDelay = true
                                 socketToConnect.sendBufferSize = 512 * 1024
@@ -673,10 +679,14 @@ class SmartConnectionCoordinator(
                             )
                             socketToConnect
                         }.onFailure { err ->
+                            if (activeConnectingSocket === created) {
+                                activeConnectingSocket = null
+                            }
                             runCatching { created?.close() }
                             if (err is CancellationException) throw err
                         }
                         if (candidateSocket.isSuccess) {
+                            activeConnectingSocket = null
                             connectedSocket = candidateSocket.getOrNull()
                             connectedHost = host
                             break@outer
@@ -685,7 +695,7 @@ class SmartConnectionCoordinator(
                         }
                     }
                     if (attempt == 0) {
-                        delay(350L)
+                        delay(250L)
                     }
                 }
 
@@ -746,12 +756,19 @@ class SmartConnectionCoordinator(
                     is AppResult.Failure -> {
                         senderWifiConnector.releaseNetwork()
                         activeBoundNetwork = null
+                        val mappedCode = mapAppErrorToSmartCode(
+                            error = authResult.error,
+                            defaultCode = SmartConnectionErrorCode.SERVER_UNAVAILABLE
+                        )
+                        val targetPhase = if (mappedCode == SmartConnectionErrorCode.SESSION_EXPIRED) {
+                            SmartConnectionPhase.EXPIRED
+                        } else {
+                            SmartConnectionPhase.FAILED
+                        }
                         failLocked(
-                            code = mapAppErrorToSmartCode(
-                                error = authResult.error,
-                                defaultCode = SmartConnectionErrorCode.SERVER_UNAVAILABLE
-                            ),
-                            detail = authResult.error.message
+                            code = mappedCode,
+                            detail = authResult.error.message,
+                            overridePhase = targetPhase
                         )
                     }
 
@@ -770,13 +787,21 @@ class SmartConnectionCoordinator(
                     }
                 }
             }
+        } catch (ce: CancellationException) {
+            runCatching { activeConnectingSocket?.close() }
+            runCatching { senderWifiConnector.releaseNetwork() }
+            activeBoundNetwork = null
+            throw ce
         } finally {
+            activeConnectJob = null
+            activeConnectingSocket = null
             senderScanInFlight.set(false)
         }
     }
 
     suspend fun cancelOrDisconnect(markCancelled: Boolean = true): AppResult<Unit> =
         withContext(dispatchers.io) {
+            preemptActiveConnectionAttempt()
             operationMutex.withLock {
                 val target = if (markCancelled) {
                     SmartConnectionPhase.CANCELLED
@@ -791,9 +816,9 @@ class SmartConnectionCoordinator(
     suspend fun onAppBackgrounded() {
         val current = _phase.value
         if (current == SmartConnectionPhase.REQUESTING_WIFI ||
-            current == SmartConnectionPhase.WAITING_FOR_APPROVAL ||
             current == SmartConnectionPhase.DISCOVERING_RECEIVER
         ) {
+            preemptActiveConnectionAttempt()
             operationMutex.withLock {
                 failLocked(
                     code = SmartConnectionErrorCode.APP_BACKGROUNDED,
@@ -801,6 +826,14 @@ class SmartConnectionCoordinator(
                 )
             }
         }
+    }
+
+    private fun preemptActiveConnectionAttempt() {
+        activeConnectJob?.cancel()
+        activeConnectJob = null
+        runCatching { activeConnectingSocket?.close() }
+        activeConnectingSocket = null
+        runCatching { senderWifiConnector.releaseNetwork() }
     }
 
     fun notifyTransferActivity(isTransferring: Boolean) {
@@ -1175,7 +1208,18 @@ class SmartConnectionCoordinator(
     ): SmartConnectionErrorCode = when (error) {
         is AppError.PermissionDenied -> SmartConnectionErrorCode.PERMISSION_DENIED
         is AppError.NotSupported -> SmartConnectionErrorCode.UNSUPPORTED_HARDWARE
-        is AppError.Security -> SmartConnectionErrorCode.AUTHENTICATION_FAILED
+        is AppError.Security -> {
+            val msg = error.message
+            when {
+                msg.contains("invalid or expired", ignoreCase = true) ||
+                    msg.contains("expired", ignoreCase = true) ||
+                    msg.contains("timed out", ignoreCase = true) -> SmartConnectionErrorCode.SESSION_EXPIRED
+                msg.contains("already used", ignoreCase = true) ||
+                    msg.contains("pairing token", ignoreCase = true) &&
+                    msg.contains("replay", ignoreCase = true) -> SmartConnectionErrorCode.REPLAYED_QR
+                else -> SmartConnectionErrorCode.AUTHENTICATION_FAILED
+            }
+        }
         else -> defaultCode
     }
 
@@ -1191,7 +1235,8 @@ class SmartConnectionCoordinator(
 
     companion object {
         private const val DUPLICATE_SCAN_COOLDOWN_MS = 4_000L
-        private const val MULTI_CANDIDATE_CONNECT_TIMEOUT_MS = 4_500
-        private const val CROSS_SUBNET_CONNECT_TIMEOUT_MS = 3_000
+        private const val DIRECT_CONNECT_TIMEOUT_MS = 6_000
+        private const val MULTI_CANDIDATE_CONNECT_TIMEOUT_MS = 3_500
+        private const val CROSS_SUBNET_CONNECT_TIMEOUT_MS = 2_000
     }
 }

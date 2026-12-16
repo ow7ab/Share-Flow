@@ -101,80 +101,96 @@ class LocalHotspotStrategy(
 
         stopAdvertising()
 
-        return suspendCancellableCoroutine { cont ->
-            try {
-                mgr.startLocalOnlyHotspot(
-                    object : WifiManager.LocalOnlyHotspotCallback() {
-                        override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
-                            activeReservation = reservation
-                            val (ssid, passphrase) = extractHotspotCredentials(reservation)
-                            if (ssid.isNullOrBlank() || passphrase.isNullOrBlank()) {
-                                runCatching { reservation.close() }
-                                activeReservation = null
-                                if (cont.isActive) {
-                                    cont.resume(
-                                        AppResult.Failure(
-                                            AppError.Network("Hotspot started without readable SSID or passphrase")
-                                        )
-                                    )
+        return withTimeoutOrNull(HOTSPOT_START_TIMEOUT_MS) {
+            suspendCancellableCoroutine { cont ->
+                try {
+                    mgr.startLocalOnlyHotspot(
+                        object : WifiManager.LocalOnlyHotspotCallback() {
+                            override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                                if (!cont.isActive) {
+                                    runCatching { reservation.close() }
+                                    return
                                 }
-                                return
+                                activeReservation = reservation
+                                val (ssid, passphrase) = extractHotspotCredentials(reservation)
+                                if (ssid.isNullOrBlank() || passphrase.isNullOrBlank()) {
+                                    runCatching { reservation.close() }
+                                    activeReservation = null
+                                    if (cont.isActive) {
+                                        cont.resume(
+                                            AppResult.Failure(
+                                                AppError.Network("Hotspot started without readable SSID or passphrase")
+                                            )
+                                        )
+                                    }
+                                    return
+                                }
+                                val hostIp = resolveHotspotHostIpv4()
+                                val info = LocalHotspotInfo(
+                                    ssid = ssid,
+                                    passphrase = passphrase,
+                                    hostAddress = hostIp,
+                                    port = port
+                                )
+                                _activeHotspot.value = info
+                                _status.value = _status.value.copy(
+                                    availability = StrategyAvailability.Available,
+                                    isAdvertising = true,
+                                    statusDetail = "Local Hotspot active ($ssid)"
+                                )
+                                if (cont.isActive) cont.resume(AppResult.Success(Unit))
                             }
-                            val hostIp = resolveHotspotHostIpv4()
-                            val info = LocalHotspotInfo(
-                                ssid = ssid,
-                                passphrase = passphrase,
-                                hostAddress = hostIp,
-                                port = port
-                            )
-                            _activeHotspot.value = info
-                            _status.value = _status.value.copy(
-                                availability = StrategyAvailability.Available,
-                                isAdvertising = true,
-                                statusDetail = "Local Hotspot active ($ssid)"
-                            )
-                            if (cont.isActive) cont.resume(AppResult.Success(Unit))
-                        }
 
-                        override fun onStopped() {
-                            activeReservation = null
-                            _activeHotspot.value = null
-                            _status.value = _status.value.copy(isAdvertising = false)
-                        }
-
-                        override fun onFailed(reason: Int) {
-                            activeReservation = null
-                            _activeHotspot.value = null
-                            val message = mapHotspotFailure(reason)
-                            _status.value = _status.value.copy(
-                                isAdvertising = false,
-                                availability = StrategyAvailability.Error(message)
-                            )
-                            if (cont.isActive) {
-                                cont.resume(AppResult.Failure(AppError.Network(message)))
+                            override fun onStopped() {
+                                activeReservation = null
+                                _activeHotspot.value = null
+                                _status.value = _status.value.copy(isAdvertising = false)
                             }
-                        }
-                    },
-                    Handler(Looper.getMainLooper())
-                )
-            } catch (se: SecurityException) {
-                val missing = permissionHelper.missingPermissionsFor(ConnectionType.HOTSPOT)
-                _status.value = _status.value.copy(
-                    isAdvertising = false,
-                    availability = StrategyAvailability.PermissionRequired(missing)
-                )
-                if (cont.isActive) {
-                    cont.resume(AppResult.Failure(AppError.PermissionDenied("Permission denied starting local hotspot", se)))
+
+                            override fun onFailed(reason: Int) {
+                                activeReservation = null
+                                _activeHotspot.value = null
+                                val message = mapHotspotFailure(reason)
+                                _status.value = _status.value.copy(
+                                    isAdvertising = false,
+                                    availability = StrategyAvailability.Error(message)
+                                )
+                                if (cont.isActive) {
+                                    cont.resume(AppResult.Failure(AppError.Network(message)))
+                                }
+                            }
+                        },
+                        Handler(Looper.getMainLooper())
+                    )
+                } catch (se: SecurityException) {
+                    val missing = permissionHelper.missingPermissionsFor(ConnectionType.HOTSPOT)
+                    _status.value = _status.value.copy(
+                        isAdvertising = false,
+                        availability = StrategyAvailability.PermissionRequired(missing)
+                    )
+                    if (cont.isActive) {
+                        cont.resume(AppResult.Failure(AppError.PermissionDenied("Permission denied starting local hotspot", se)))
+                    }
+                } catch (t: Throwable) {
+                    _status.value = _status.value.copy(
+                        isAdvertising = false,
+                        availability = StrategyAvailability.Error(t.message ?: "Hotspot failed")
+                    )
+                    if (cont.isActive) {
+                        cont.resume(AppResult.Failure(AppError.Network("Failed to start local-only hotspot", t)))
+                    }
                 }
-            } catch (t: Throwable) {
-                _status.value = _status.value.copy(
-                    isAdvertising = false,
-                    availability = StrategyAvailability.Error(t.message ?: "Hotspot failed")
-                )
-                if (cont.isActive) {
-                    cont.resume(AppResult.Failure(AppError.Network("Failed to start local-only hotspot", t)))
+
+                cont.invokeOnCancellation {
+                    runCatching { activeReservation?.close() }
+                    activeReservation = null
                 }
             }
+        } ?: run {
+            runCatching { activeReservation?.close() }
+            activeReservation = null
+            _status.value = _status.value.copy(isAdvertising = false)
+            AppResult.Failure(AppError.Network("Timed out waiting for local-only hotspot to start"))
         }
     }
 
@@ -253,6 +269,10 @@ class LocalHotspotStrategy(
                 } catch (_: Throwable) {
                     activeNetworkCallback = null
                     if (cont.isActive) cont.resume(null)
+                }
+
+                cont.invokeOnCancellation {
+                    releaseRequestedNetwork()
                 }
             }
         }
@@ -346,6 +366,7 @@ class LocalHotspotStrategy(
     }
 
     companion object {
+        private const val HOTSPOT_START_TIMEOUT_MS = 15_000L
         private const val HOTSPOT_JOIN_TIMEOUT_MS = 25_000L
     }
 }

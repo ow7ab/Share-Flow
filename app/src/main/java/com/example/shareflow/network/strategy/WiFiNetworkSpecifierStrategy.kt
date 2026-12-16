@@ -158,12 +158,24 @@ class WiFiNetworkSpecifierStrategy(
                         if (!handle.localIpv4Address.isNullOrBlank()) {
                             resumeWithNetwork(network, props)
                         } else {
-                            // Android 10-15 often fires onAvailable slightly before DHCP populates LinkProperties.
-                            // Wait up to 2.0s for onLinkPropertiesChanged, then resume with best available properties.
+                            // Android 10-16 often fires onAvailable before DHCP populates LinkProperties.
+                            // Poll every 250ms up to 4.5s and also listen to onLinkPropertiesChanged,
+                            // resuming immediately once an IPv4 address is assigned.
                             fallbackJob?.cancel()
                             fallbackJob = kotlinx.coroutines.CoroutineScope(cont.context).launch {
-                                kotlinx.coroutines.delay(2_000L)
-                                val latestProps = runCatching { cm.getLinkProperties(network) }.getOrNull()
+                                var latestProps: LinkProperties? = null
+                                repeat(18) {
+                                    kotlinx.coroutines.delay(250L)
+                                    val polled = runCatching { cm.getLinkProperties(network) }.getOrNull()
+                                    if (polled != null) {
+                                        latestProps = polled
+                                        val polledHandle = buildHandleFromNetwork(network, polled, isLocalOnly = true)
+                                        if (!polledHandle.localIpv4Address.isNullOrBlank()) {
+                                            resumeWithNetwork(network, polled)
+                                            return@launch
+                                        }
+                                    }
+                                }
                                 resumeWithNetwork(network, latestProps)
                             }
                         }

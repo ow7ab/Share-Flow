@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
@@ -92,71 +93,87 @@ class LocalNetworkStrategy(
         serviceNameToDeviceId.clear()
         _discoveredPeers.value = emptyList()
 
-        return suspendCancellableCoroutine { cont ->
-            val listener = object : NsdManager.DiscoveryListener {
-                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+        val started = withTimeoutOrNull(NSD_ACTION_TIMEOUT_MS) {
+            suspendCancellableCoroutine<AppResult<Unit>> { cont ->
+                val listener = object : NsdManager.DiscoveryListener {
+                    override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                        releaseMulticastLock()
+                        discoveryListener = null
+                        val msg = "Local Wi-Fi discovery failed to start (code $errorCode)"
+                        _status.value = _status.value.copy(
+                            isDiscovering = false,
+                            availability = StrategyAvailability.Error(msg)
+                        )
+                        if (cont.isActive) cont.resume(AppResult.Failure(AppError.Network(msg)))
+                    }
+
+                    override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                        _status.value = _status.value.copy(isDiscovering = false)
+                    }
+
+                    override fun onDiscoveryStarted(regType: String) {
+                        _status.value = _status.value.copy(
+                            availability = StrategyAvailability.Available,
+                            isDiscovering = true,
+                            statusDetail = "Listening for _shareflow._tcp on local Wi-Fi"
+                        )
+                        if (cont.isActive) cont.resume(AppResult.Success(Unit))
+                    }
+
+                    override fun onDiscoveryStopped(serviceType: String) {
+                        _status.value = _status.value.copy(isDiscovering = false)
+                    }
+
+                    override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                        if (!serviceInfo.serviceType.contains("_shareflow", ignoreCase = true)) return
+                        if (registeredServiceName != null && serviceInfo.serviceName == registeredServiceName) return
+                        resolveDiscoveredService(mgr, serviceInfo)
+                    }
+
+                    override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+                        val deviceId = serviceNameToDeviceId.remove(serviceInfo.serviceName)
+                        if (deviceId != null) {
+                            peersByDeviceId.remove(deviceId)
+                            _discoveredPeers.value = peersByDeviceId.values.toList()
+                        }
+                        unregisterInfoCallback(mgr, serviceInfo.serviceName)
+                    }
+                }
+
+                discoveryListener = listener
+                try {
+                    mgr.discoverServices(
+                        TransferProtocol.SERVICE_TYPE_NSD,
+                        NsdManager.PROTOCOL_DNS_SD,
+                        listener
+                    )
+                } catch (t: Throwable) {
                     releaseMulticastLock()
                     discoveryListener = null
-                    val msg = "Local Wi-Fi discovery failed to start (code $errorCode)"
                     _status.value = _status.value.copy(
                         isDiscovering = false,
-                        availability = StrategyAvailability.Error(msg)
+                        availability = StrategyAvailability.Error(t.message ?: "NSD start error")
                     )
-                    if (cont.isActive) cont.resume(AppResult.Failure(AppError.Network(msg)))
-                }
-
-                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                    _status.value = _status.value.copy(isDiscovering = false)
-                }
-
-                override fun onDiscoveryStarted(regType: String) {
-                    _status.value = _status.value.copy(
-                        availability = StrategyAvailability.Available,
-                        isDiscovering = true,
-                        statusDetail = "Listening for _shareflow._tcp on local Wi-Fi"
-                    )
-                    if (cont.isActive) cont.resume(AppResult.Success(Unit))
-                }
-
-                override fun onDiscoveryStopped(serviceType: String) {
-                    _status.value = _status.value.copy(isDiscovering = false)
-                }
-
-                override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                    if (!serviceInfo.serviceType.contains("_shareflow", ignoreCase = true)) return
-                    if (registeredServiceName != null && serviceInfo.serviceName == registeredServiceName) return
-                    resolveDiscoveredService(mgr, serviceInfo)
-                }
-
-                override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                    val deviceId = serviceNameToDeviceId.remove(serviceInfo.serviceName)
-                    if (deviceId != null) {
-                        peersByDeviceId.remove(deviceId)
-                        _discoveredPeers.value = peersByDeviceId.values.toList()
+                    if (cont.isActive) {
+                        cont.resume(AppResult.Failure(AppError.Network("Failed to start NSD discovery", t)))
                     }
-                    unregisterInfoCallback(mgr, serviceInfo.serviceName)
                 }
-            }
 
-            discoveryListener = listener
-            try {
-                mgr.discoverServices(
-                    TransferProtocol.SERVICE_TYPE_NSD,
-                    NsdManager.PROTOCOL_DNS_SD,
-                    listener
-                )
-            } catch (t: Throwable) {
-                releaseMulticastLock()
-                discoveryListener = null
-                _status.value = _status.value.copy(
-                    isDiscovering = false,
-                    availability = StrategyAvailability.Error(t.message ?: "NSD start error")
-                )
-                if (cont.isActive) {
-                    cont.resume(AppResult.Failure(AppError.Network("Failed to start NSD discovery", t)))
+                cont.invokeOnCancellation {
+                    val activeListener = discoveryListener
+                    discoveryListener = null
+                    if (activeListener != null) {
+                        runCatching { mgr.stopServiceDiscovery(activeListener) }
+                    }
+                    releaseMulticastLock()
                 }
             }
         }
+        if (started == null) {
+            stopDiscovery()
+            return AppResult.Failure(AppError.Network("Timed out starting local Wi-Fi NSD discovery"))
+        }
+        return started
     }
 
     override suspend fun stopDiscovery(): AppResult<Unit> {
@@ -203,45 +220,60 @@ class LocalNetworkStrategy(
             setAttribute(TransferProtocol.TXT_PORT, port.toString())
         }
 
-        return suspendCancellableCoroutine { cont ->
-            val listener = object : NsdManager.RegistrationListener {
-                override fun onServiceRegistered(nsdServiceInfo: NsdServiceInfo) {
-                    registeredServiceName = nsdServiceInfo.serviceName
-                    _status.value = _status.value.copy(
-                        availability = StrategyAvailability.Available,
-                        isAdvertising = true,
-                        statusDetail = "Advertising ${nsdServiceInfo.serviceName} on LAN :$port"
-                    )
-                    if (cont.isActive) cont.resume(AppResult.Success(Unit))
+        val registered = withTimeoutOrNull(NSD_ACTION_TIMEOUT_MS) {
+            suspendCancellableCoroutine<AppResult<Unit>> { cont ->
+                val listener = object : NsdManager.RegistrationListener {
+                    override fun onServiceRegistered(nsdServiceInfo: NsdServiceInfo) {
+                        registeredServiceName = nsdServiceInfo.serviceName
+                        _status.value = _status.value.copy(
+                            availability = StrategyAvailability.Available,
+                            isAdvertising = true,
+                            statusDetail = "Advertising ${nsdServiceInfo.serviceName} on LAN :$port"
+                        )
+                        if (cont.isActive) cont.resume(AppResult.Success(Unit))
+                    }
+
+                    override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                        registrationListener = null
+                        val msg = "NSD service registration failed (code $errorCode)"
+                        _status.value = _status.value.copy(isAdvertising = false)
+                        if (cont.isActive) cont.resume(AppResult.Failure(AppError.Network(msg)))
+                    }
+
+                    override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {
+                        registeredServiceName = null
+                        _status.value = _status.value.copy(isAdvertising = false)
+                    }
+
+                    override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                        _status.value = _status.value.copy(isAdvertising = false)
+                    }
                 }
 
-                override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                registrationListener = listener
+                try {
+                    mgr.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
+                } catch (t: Throwable) {
                     registrationListener = null
-                    val msg = "NSD service registration failed (code $errorCode)"
-                    _status.value = _status.value.copy(isAdvertising = false)
-                    if (cont.isActive) cont.resume(AppResult.Failure(AppError.Network(msg)))
+                    if (cont.isActive) {
+                        cont.resume(AppResult.Failure(AppError.Network("NSD registerService failed", t)))
+                    }
                 }
 
-                override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {
-                    registeredServiceName = null
-                    _status.value = _status.value.copy(isAdvertising = false)
-                }
-
-                override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                    _status.value = _status.value.copy(isAdvertising = false)
-                }
-            }
-
-            registrationListener = listener
-            try {
-                mgr.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
-            } catch (t: Throwable) {
-                registrationListener = null
-                if (cont.isActive) {
-                    cont.resume(AppResult.Failure(AppError.Network("NSD registerService failed", t)))
+                cont.invokeOnCancellation {
+                    val activeListener = registrationListener
+                    registrationListener = null
+                    if (activeListener != null) {
+                        runCatching { mgr.unregisterService(activeListener) }
+                    }
                 }
             }
         }
+        if (registered == null) {
+            stopAdvertising()
+            return AppResult.Failure(AppError.Network("Timed out registering local Wi-Fi NSD service"))
+        }
+        return registered
     }
 
     override suspend fun stopAdvertising(): AppResult<Unit> {
@@ -415,5 +447,9 @@ class LocalNetworkStrategy(
                 multicastLock?.release()
             }
         }
+    }
+
+    companion object {
+        private const val NSD_ACTION_TIMEOUT_MS = 6_000L
     }
 }

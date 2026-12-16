@@ -109,7 +109,7 @@ class EncryptedPeerChannel(
                     throw SecurityException("Out-of-order or replayed encrypted frame sequence: expected=$expectedSeq actual=$seq")
                 }
                 val cipherLen = input.readInt()
-                if (cipherLen <= GCM_TAG_BYTES || cipherLen > maxPlaintextBytes + GCM_TAG_BYTES) {
+                if (cipherLen < GCM_TAG_BYTES || cipherLen > maxPlaintextBytes + GCM_TAG_BYTES) {
                     throw SecurityException("Invalid encrypted frame size: $cipherLen")
                 }
                 val cipherText = ByteArray(cipherLen)
@@ -239,7 +239,7 @@ class PeerHandshakeProtocol(
             val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream(), SOCKET_STREAM_BUFFER_BYTES))
             val input = DataInputStream(BufferedInputStream(socket.getInputStream(), SOCKET_STREAM_BUFFER_BYTES))
 
-            val localIdentity = identityManager.getLocalIdentity()
+            var localIdentity = identityManager.getLocalIdentity()
             val ecdhPair = generateEphemeralEcdhKeyPair()
             val clientNonce = ByteArray(16).also { secureRandom.nextBytes(it) }
             val clientNonceB64 = AndroidDeviceIdentityManager.encodeBase64Url(clientNonce)
@@ -251,22 +251,29 @@ class PeerHandshakeProtocol(
                 ""
             }
 
-            val clientBody = canonicalize(
+            fun buildClientBody(identity: com.example.shareflow.domain.model.LocalDeviceIdentity): String = canonicalize(
                 "CLIENT_HELLO",
                 TransferProtocol.PROTOCOL_VERSION.toString(),
                 sessionId,
-                localIdentity.deviceId,
+                identity.deviceId,
                 sanitizeField(localDisplayName),
-                localIdentity.publicKeyBase64,
+                identity.publicKeyBase64,
                 ecdhPubB64,
                 clientNonceB64,
                 timestampMs.toString(),
                 tokenProofB64,
                 targetTransport.name
             )
-            val clientSigB64 = AndroidDeviceIdentityManager.encodeBase64Url(
-                identityManager.sign(clientBody.toByteArray(Charsets.UTF_8))
-            )
+
+            var clientBody = buildClientBody(localIdentity)
+            var clientSigBytes = identityManager.sign(clientBody.toByteArray(Charsets.UTF_8))
+            val latestIdentity = identityManager.getLocalIdentity()
+            if (latestIdentity.deviceId != localIdentity.deviceId) {
+                localIdentity = latestIdentity
+                clientBody = buildClientBody(localIdentity)
+                clientSigBytes = identityManager.sign(clientBody.toByteArray(Charsets.UTF_8))
+            }
+            val clientSigB64 = AndroidDeviceIdentityManager.encodeBase64Url(clientSigBytes)
 
             writeWireMessage(output, "$clientBody\nSIG=$clientSigB64")
 

@@ -35,12 +35,15 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -205,6 +208,10 @@ class DefaultConnectionCoordinator(
     private var discoveryTimeoutJob: Job? = null
     private var serverAcceptJob: Job? = null
     private var activeServerSocket: ServerSocket? = null
+    @Volatile
+    private var activeConnectJob: Job? = null
+    @Volatile
+    private var activeConnectingSocket: Socket? = null
     private var advertisedDeviceName: String = "ShareFlow"
     @Volatile
     private var smartHandshakeStartListener: (() -> Unit)? = null
@@ -470,6 +477,7 @@ class DefaultConnectionCoordinator(
     }
 
     override suspend fun disconnect(): AppResult<Unit> = withContext(dispatchers.io) {
+        preemptActiveConnectionAttempt()
         connectionMutex.withLock {
             val channel = activeChannel
             activeChannel = null
@@ -499,6 +507,13 @@ class DefaultConnectionCoordinator(
         AppResult.Success(Unit)
     }
 
+    private fun preemptActiveConnectionAttempt() {
+        activeConnectJob?.cancel()
+        activeConnectJob = null
+        runCatching { activeConnectingSocket?.close() }
+        activeConnectingSocket = null
+    }
+
     private suspend fun connectInternal(
         peer: PeerDevice,
         localDeviceName: String,
@@ -507,106 +522,133 @@ class DefaultConnectionCoordinator(
         expectedFingerprint: String?,
         hotspotPassphrase: String?
     ): AppResult<ConnectionState.Connected> = withContext(dispatchers.io) {
-        connectionMutex.withLock {
-            val strategy = strategies[peer.connectionType]
-                ?: return@withLock AppResult.Failure(
-                    AppError.NotSupported("Transport ${peer.connectionType} is not available")
-                )
+        // Stop active radio/NSD discovery before initiating a connection so discovery does not
+        // contend with Wi-Fi Direct / Local-Only Hotspot negotiation.
+        runCatching { stopDiscovery() }
+        try {
+            activeConnectJob = currentCoroutineContext()[Job]
+            connectionMutex.withLock {
+                val strategy = strategies[peer.connectionType]
+                    ?: return@withLock AppResult.Failure(
+                        AppError.NotSupported("Transport ${peer.connectionType} is not available")
+                    )
 
-            updatePeerStatus(peer.deviceId, PeerConnectionStatus.CONNECTING)
-            _connectionState.value = ConnectionState.Connecting(peer)
+                updatePeerStatus(peer.deviceId, PeerConnectionStatus.CONNECTING)
+                _connectionState.value = ConnectionState.Connecting(peer)
 
-            val endpointResult = strategy.prepareEndpointForPeer(peer, hotspotPassphrase)
-            if (endpointResult is AppResult.Failure) {
-                updatePeerStatus(peer.deviceId, PeerConnectionStatus.AVAILABLE)
-                _connectionState.value = ConnectionState.Error(endpointResult.error.message, recoverable = true)
-                return@withLock endpointResult
-            }
-            val endpoint = (endpointResult as AppResult.Success).data
-
-            val socket = try {
-                val created = endpoint.boundNetwork?.socketFactory?.createSocket() ?: Socket()
-                runCatching {
-                    created.tcpNoDelay = true
-                    created.sendBufferSize = SOCKET_TCP_WINDOW_BYTES
-                    created.receiveBufferSize = SOCKET_TCP_WINDOW_BYTES
+                val endpointResult = strategy.prepareEndpointForPeer(peer, hotspotPassphrase)
+                if (endpointResult is AppResult.Failure) {
+                    updatePeerStatus(peer.deviceId, PeerConnectionStatus.AVAILABLE)
+                    _connectionState.value = ConnectionState.Error(endpointResult.error.message, recoverable = true)
+                    return@withLock endpointResult
                 }
-                created.connect(
-                    InetSocketAddress(endpoint.hostAddress, endpoint.port),
-                    TransferProtocol.SOCKET_CONNECT_TIMEOUT_MS
-                )
-                created
-            } catch (t: Throwable) {
-                val msg = "Unable to reach ${peer.displayName} (${endpoint.hostAddress}:${endpoint.port}): ${t.message ?: "connection refused"}"
-                updatePeerStatus(peer.deviceId, PeerConnectionStatus.AVAILABLE)
-                _connectionState.value = ConnectionState.Error(msg, recoverable = true)
-                return@withLock AppResult.Failure(AppError.Network(msg, t))
-            }
+                val endpoint = (endpointResult as AppResult.Success).data
+                currentCoroutineContext().ensureActive()
 
-            updatePeerStatus(peer.deviceId, PeerConnectionStatus.AWAITING_APPROVAL)
-            _connectionState.value = ConnectionState.AwaitingApproval(
-                peer = peer,
-                sasVerificationCode = ""
-            )
-
-            val handshakeResult = if (sessionId != null) {
-                handshakeProtocol.performClientHandshake(
-                    socket = socket,
-                    localDisplayName = localDeviceName,
-                    targetTransport = endpoint.connectionType,
-                    sessionId = sessionId,
-                    pairingToken = pairingToken,
-                    expectedServerFingerprint = expectedFingerprint
-                )
-            } else {
-                handshakeProtocol.performClientHandshake(
-                    socket = socket,
-                    localDisplayName = localDeviceName,
-                    targetTransport = endpoint.connectionType,
-                    pairingToken = pairingToken,
-                    expectedServerFingerprint = expectedFingerprint
-                )
-            }
-
-            when (handshakeResult) {
-                is AppResult.Failure -> {
-                    val status = if (handshakeResult.error is AppError.PermissionDenied) {
-                        PeerConnectionStatus.REJECTED
-                    } else {
-                        PeerConnectionStatus.AVAILABLE
+                var createdSocket: Socket? = null
+                val socket = try {
+                    val created = endpoint.boundNetwork?.socketFactory?.createSocket() ?: Socket()
+                    createdSocket = created
+                    activeConnectingSocket = created
+                    runCatching {
+                        created.tcpNoDelay = true
+                        created.sendBufferSize = SOCKET_TCP_WINDOW_BYTES
+                        created.receiveBufferSize = SOCKET_TCP_WINDOW_BYTES
                     }
-                    updatePeerStatus(peer.deviceId, status)
-                    _connectionState.value = ConnectionState.Error(
-                        reason = handshakeResult.error.message,
-                        recoverable = true
+                    created.connect(
+                        InetSocketAddress(endpoint.hostAddress, endpoint.port),
+                        TransferProtocol.SOCKET_CONNECT_TIMEOUT_MS
                     )
-                    handshakeResult
+                    activeConnectingSocket = null
+                    created
+                } catch (ce: CancellationException) {
+                    if (activeConnectingSocket === createdSocket) activeConnectingSocket = null
+                    runCatching { createdSocket?.close() }
+                    runCatching { strategy.releaseTransport() }
+                    updatePeerStatus(peer.deviceId, PeerConnectionStatus.AVAILABLE)
+                    throw ce
+                } catch (t: Throwable) {
+                    if (activeConnectingSocket === createdSocket) activeConnectingSocket = null
+                    runCatching { createdSocket?.close() }
+                    val msg = "Unable to reach ${peer.displayName} (${endpoint.hostAddress}:${endpoint.port}): ${t.message ?: "connection refused"}"
+                    updatePeerStatus(peer.deviceId, PeerConnectionStatus.AVAILABLE)
+                    _connectionState.value = ConnectionState.Error(msg, recoverable = true)
+                    return@withLock AppResult.Failure(AppError.Network(msg, t))
                 }
 
-                is AppResult.Success -> {
-                    activeChannel?.close()
-                    val channel = handshakeResult.data
-                    activeChannel = channel
-                    val connectedPeer = channel.remotePeer.copy(
-                        isTrusted = isCryptographicallyTrusted(
-                            channel.remotePeer.deviceId,
-                            channel.remotePeer.publicKeyFingerprint
-                        ),
-                        connectionStatus = PeerConnectionStatus.CONNECTED
+                updatePeerStatus(peer.deviceId, PeerConnectionStatus.AWAITING_APPROVAL)
+                _connectionState.value = ConnectionState.AwaitingApproval(
+                    peer = peer,
+                    sasVerificationCode = ""
+                )
+
+                val handshakeResult = if (sessionId != null) {
+                    handshakeProtocol.performClientHandshake(
+                        socket = socket,
+                        localDisplayName = localDeviceName,
+                        targetTransport = endpoint.connectionType,
+                        sessionId = sessionId,
+                        pairingToken = pairingToken,
+                        expectedServerFingerprint = expectedFingerprint
                     )
-                    updatePeerStatus(connectedPeer.deviceId, PeerConnectionStatus.CONNECTED)
-                    val connectedState = ConnectionState.Connected(
-                        peer = connectedPeer,
-                        sessionId = channel.sessionId,
-                        sasVerificationCode = channel.sasVerificationCode,
-                        isEncrypted = true,
-                        transport = endpoint.connectionType,
-                        isInitiator = true
+                } else {
+                    handshakeProtocol.performClientHandshake(
+                        socket = socket,
+                        localDisplayName = localDeviceName,
+                        targetTransport = endpoint.connectionType,
+                        pairingToken = pairingToken,
+                        expectedServerFingerprint = expectedFingerprint
                     )
-                    _connectionState.value = connectedState
-                    AppResult.Success(connectedState)
+                }
+
+                when (handshakeResult) {
+                    is AppResult.Failure -> {
+                        val status = if (handshakeResult.error is AppError.PermissionDenied) {
+                            PeerConnectionStatus.REJECTED
+                        } else {
+                            PeerConnectionStatus.AVAILABLE
+                        }
+                        updatePeerStatus(peer.deviceId, status)
+                        _connectionState.value = ConnectionState.Error(
+                            reason = handshakeResult.error.message,
+                            recoverable = true
+                        )
+                        handshakeResult
+                    }
+
+                    is AppResult.Success -> {
+                        activeChannel?.close()
+                        val channel = handshakeResult.data
+                        activeChannel = channel
+                        val connectedPeer = channel.remotePeer.copy(
+                            isTrusted = isCryptographicallyTrusted(
+                                channel.remotePeer.deviceId,
+                                channel.remotePeer.publicKeyFingerprint
+                            ),
+                            connectionStatus = PeerConnectionStatus.CONNECTED
+                        )
+                        updatePeerStatus(connectedPeer.deviceId, PeerConnectionStatus.CONNECTED)
+                        val connectedState = ConnectionState.Connected(
+                            peer = connectedPeer,
+                            sessionId = channel.sessionId,
+                            sasVerificationCode = channel.sasVerificationCode,
+                            isEncrypted = true,
+                            transport = endpoint.connectionType,
+                            isInitiator = true
+                        )
+                        _connectionState.value = connectedState
+                        AppResult.Success(connectedState)
+                    }
                 }
             }
+        } catch (ce: CancellationException) {
+            runCatching { activeConnectingSocket?.close() }
+            activeConnectingSocket = null
+            updatePeerStatus(peer.deviceId, PeerConnectionStatus.AVAILABLE)
+            throw ce
+        } finally {
+            activeConnectJob = null
+            activeConnectingSocket = null
         }
     }
 

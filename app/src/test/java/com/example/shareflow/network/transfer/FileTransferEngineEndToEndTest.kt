@@ -763,4 +763,46 @@ class FileTransferEngineEndToEndTest {
         assertEquals(0, audited.transferItems.single().nextChunkIndex)
         assertEquals(0L, audited.transferItems.single().bytesTransferred)
     }
+
+    @Test
+    fun `transfer completes cleanly when FRAME_PING and FRAME_PONG keepalives interleave before offer`() = runBlocking {
+        val srcDir = tempFolder.newFolder("keepalive_src")
+        val dstRoot = tempFolder.newFolder("keepalive_dst")
+        val file = createDeterministicFile(srcDir, "payload.bin", 256 * 1024, seed = 404L)
+
+        val pair = openAuthenticatedLoopbackChannels()
+        val (sender, receiver, _) = createEnginePair()
+        val config = TransferConfig(chunkSizeBytes = 64 * 1024, maxChunkRetries = 2)
+        val session = buildSession("tx_keepalive_1", pair.senderChannel.remotePeer, listOf(file to ""), config.chunkSizeBytes)
+
+        val recvJob = async(Dispatchers.IO) {
+            receiver.receiveNextSession(pair.receiverChannel, dstRoot, config)
+        }
+
+        // Send a keepalive ping while receiver is idling for FRAME_TRANSFER_OFFER
+        val pingRes = pair.senderChannel.sendEncryptedFrame(EncryptedPeerChannel.FRAME_PING, ByteArray(0))
+        assertTrue("Ping frame send failed: $pingRes", pingRes is AppResult.Success)
+        val pongRes = pair.senderChannel.receiveEncryptedFrame()
+        assertTrue("Pong frame receive failed: $pongRes", pongRes is AppResult.Success)
+        assertEquals(EncryptedPeerChannel.FRAME_PONG, (pongRes as AppResult.Success).data.frameType)
+
+        // Also send an unsolicited PONG frame to confirm receiver discards it cleanly
+        val unsolicitedPong = pair.senderChannel.sendEncryptedFrame(EncryptedPeerChannel.FRAME_PONG, ByteArray(0))
+        assertTrue("Unsolicited pong send failed: $unsolicitedPong", unsolicitedPong is AppResult.Success)
+
+        val sendJob = async(Dispatchers.IO) {
+            sender.sendSession(pair.senderChannel, session, config)
+        }
+
+        val recvRes = recvJob.await()
+        val sendRes = sendJob.await()
+        pair.closeQuietly()
+
+        assertTrue("Receive failed after keepalive exchange: $recvRes", recvRes is AppResult.Success)
+        assertTrue("Send failed after keepalive exchange: $sendRes", sendRes is AppResult.Success)
+
+        val receivedFile = File(dstRoot, "payload.bin")
+        assertTrue(receivedFile.exists())
+        assertArrayEquals(file.readBytes(), receivedFile.readBytes())
+    }
 }

@@ -68,11 +68,14 @@ class AndroidDeviceIdentityManager(
         } ?: throw IllegalStateException("Device identity private key unavailable")
 
         return try {
-            val signer = Signature.getInstance(SIGNATURE_ALGORITHM)
-            signer.initSign(privateKey)
-            signer.update(data)
-            signer.sign()
+            signWithKey(privateKey, data)
         } catch (_: Throwable) {
+            // Retry once on the same key before concluding the Keystore alias is invalidated.
+            val retrySameKey = runCatching { signWithKey(privateKey, data) }
+            if (retrySameKey.isSuccess) {
+                return retrySameKey.getOrThrow()
+            }
+
             val refreshedKey = synchronized(lock) {
                 cachedPrivateKey = null
                 cachedIdentity = null
@@ -88,11 +91,15 @@ class AndroidDeviceIdentityManager(
                 cachedPrivateKey
             } ?: throw IllegalStateException("Device identity private key unavailable after recovery")
 
-            val signer = Signature.getInstance(SIGNATURE_ALGORITHM)
-            signer.initSign(refreshedKey)
-            signer.update(data)
-            signer.sign()
+            signWithKey(refreshedKey, data)
         }
+    }
+
+    private fun signWithKey(privateKey: PrivateKey, data: ByteArray): ByteArray {
+        val signer = Signature.getInstance(SIGNATURE_ALGORITHM)
+        signer.initSign(privateKey)
+        signer.update(data)
+        return signer.sign()
     }
 
     override fun verify(
@@ -101,28 +108,39 @@ class AndroidDeviceIdentityManager(
         signatureBytes: ByteArray
     ): Boolean = verifyEcdsaSignature(publicKeyBytes, data, signatureBytes)
 
+    private fun testKeyPairWorks(pair: KeyPair): Boolean = runCatching {
+        val probe = "ShareFlow-Identity-Probe".toByteArray(Charsets.UTF_8)
+        val sig = signWithKey(pair.private, probe)
+        verifyEcdsaSignature(pair.public.encoded, probe, sig)
+    }.getOrDefault(false)
+
     private fun loadOrGenerateKeyPair(): Pair<KeyPair, Boolean> {
         if (preferAndroidKeystore) {
             val keystoreResult = runCatching {
                 val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
                 val existingEntry = keyStore.getEntry(keyAlias, null) as? KeyStore.PrivateKeyEntry
                 if (existingEntry != null) {
-                    KeyPair(existingEntry.certificate.publicKey, existingEntry.privateKey) to true
-                } else {
-                    val generator = KeyPairGenerator.getInstance(
-                        KeyProperties.KEY_ALGORITHM_EC,
-                        ANDROID_KEYSTORE
-                    )
-                    val spec = KeyGenParameterSpec.Builder(
-                        keyAlias,
-                        KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-                    )
-                        .setAlgorithmParameterSpec(ECGenParameterSpec(EC_CURVE_NAME))
-                        .setDigests(KeyProperties.DIGEST_SHA256)
-                        .build()
-                    generator.initialize(spec)
-                    generator.generateKeyPair() to true
+                    val existingPair = KeyPair(existingEntry.certificate.publicKey, existingEntry.privateKey)
+                    if (testKeyPairWorks(existingPair)) {
+                        return@runCatching existingPair to true
+                    }
+                    runCatching { keyStore.deleteEntry(keyAlias) }
                 }
+                val generator = KeyPairGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_EC,
+                    ANDROID_KEYSTORE
+                )
+                val spec = KeyGenParameterSpec.Builder(
+                    keyAlias,
+                    KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+                )
+                    .setAlgorithmParameterSpec(ECGenParameterSpec(EC_CURVE_NAME))
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .build()
+                generator.initialize(spec)
+                val generatedPair = generator.generateKeyPair()
+                check(testKeyPairWorks(generatedPair)) { "Generated keystore pair failed self-verification" }
+                generatedPair to true
             }
             if (keystoreResult.isSuccess) {
                 return keystoreResult.getOrThrow()

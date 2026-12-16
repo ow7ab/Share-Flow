@@ -89,6 +89,7 @@ class UnifiedConnectionManager(
         if (trimmed.isBlank()) {
             return AppResult.Failure(AppError.Validation("QR code or manual pairing code is empty."))
         }
+        runCatching { discoveryRepository.stopDiscovery() }
         return if (SmartQrPairingProtocol.isSmartV3Payload(trimmed)) {
             smartCoordinator.connectViaSmartQr(
                 rawQrOrManualCode = trimmed,
@@ -117,7 +118,10 @@ class UnifiedConnectionManager(
     suspend fun connectToPeer(
         peer: PeerDevice,
         localDeviceName: String
-    ): AppResult<ConnectionState.Connected> = connectionRepository.connectToPeer(peer, localDeviceName)
+    ): AppResult<ConnectionState.Connected> {
+        runCatching { discoveryRepository.stopDiscovery() }
+        return connectionRepository.connectToPeer(peer, localDeviceName)
+    }
 
     /**
      * Sends selected content over the currently authenticated encrypted peer channel.
