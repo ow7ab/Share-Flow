@@ -44,6 +44,14 @@ test("release.yml preserves name, unified triggers, concurrency, atomic draft->p
   assert.ok(yml.includes("dump badging"), "APK metadata inspection must be present");
   assert.match(yml, /Trying the compatible aapt inspector/);
 
+  // AAB verification must validate the JAR signature and pin its signer to
+  // the already verified APK certificate, without rejecting self-signed trust warnings.
+  assert.match(yml, /jarsigner -verify -verbose -certs "\$AAB_ABS"/);
+  assert.doesNotMatch(yml, /jarsigner -verify -strict/);
+  assert.match(yml, /keytool -printcert -jarfile "\$AAB_ABS"/);
+  assert.match(yml, /AAB_CERT_FINGERPRINT.*CERT_SHA256|AAB_CERT_FINGERPRINT.*\$CERT_SHA256/s);
+  assert.match(yml, /jar verified\\\\\./i);
+
   // Pre-build version check must execute BEFORE Gradle build
   const prebuildIdx = yml.indexOf("validate-prebuild");
   const assembleIdx = yml.indexOf(":app:assembleRelease");
