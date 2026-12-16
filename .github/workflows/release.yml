@@ -768,7 +768,40 @@ jobs:
 
           # 4. Verify AAB signature
           AAB_ABS=$(realpath "$RELEASE_AAB")
-          jarsigner -verify -strict "$AAB_ABS" >/dev/null
+          # Verify the AAB JAR signature cryptographically without treating a
+          # self-signed certificate's trust-chain warning as a signature failure.
+          # Pin the AAB signer to the same SHA-256 certificate already verified on the APK.
+          AAB_VERIFY_LOG="${RUNNER_TEMP}/shareflow-aab-jarsigner-verify.txt"
+          if ! jarsigner -verify -verbose -certs "$AAB_ABS" > "$AAB_VERIFY_LOG" 2>&1; then
+            echo "::error::AAB JAR signature verification failed."
+            tail -n 80 "$AAB_VERIFY_LOG" >&2 || true
+            exit 1
+          fi
+          if ! grep -Eqi 'jar verified\.' "$AAB_VERIFY_LOG"; then
+            echo "::error::Jarsigner did not confirm that the AAB is signed and verified."
+            tail -n 80 "$AAB_VERIFY_LOG" >&2 || true
+            exit 1
+          fi
+
+          AAB_CERT_OUTPUT="$(keytool -printcert -jarfile "$AAB_ABS" 2>&1)" || {
+            echo "::error::Unable to extract the AAB signing certificate."
+            printf '%s\n' "$AAB_CERT_OUTPUT" >&2
+            exit 1
+          }
+          AAB_CERT_FINGERPRINTS="$(printf '%s\n' "$AAB_CERT_OUTPUT" | awk '/SHA256:/ {print $2}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$AAB_CERT_FINGERPRINTS" ]; then
+            echo "::error::No SHA-256 signer certificate was found in the AAB."
+            printf '%s\n' "$AAB_CERT_OUTPUT" >&2
+            exit 1
+          fi
+          while IFS= read -r AAB_CERT_FINGERPRINT; do
+            [ -n "$AAB_CERT_FINGERPRINT" ] || continue
+            if [ "$AAB_CERT_FINGERPRINT" != "$CERT_SHA256" ]; then
+              echo "::error::AAB signing certificate does not match the verified APK signing certificate. Aborting release."
+              exit 1
+            fi
+          done <<< "$AAB_CERT_FINGERPRINTS"
+          echo "Verified AAB signature and confirmed its signer matches the APK certificate pin (${CERT_SHA256})."
 
           # 5. Double-check built APK versionCode/versionName parity with Gradle, monotonic increase, & signing cert continuity
           POSTBUILD_ARGS=(
