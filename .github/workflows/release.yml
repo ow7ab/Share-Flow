@@ -788,7 +788,7 @@ jobs:
             printf '%s\n' "$AAB_CERT_OUTPUT" >&2
             exit 1
           }
-          AAB_CERT_FINGERPRINTS="$(printf '%s\n' "$AAB_CERT_OUTPUT" | awk '/SHA256:/ {print $2}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          AAB_CERT_FINGERPRINTS="$(printf '%s\n' "$AAB_CERT_OUTPUT" | awk '/SHA256:/ {print $2}' | sed 's/://g' | tr '[:upper:]' '[:lower:]')"
           if [ -z "$AAB_CERT_FINGERPRINTS" ]; then
             echo "::error::No SHA-256 signer certificate was found in the AAB."
             printf '%s\n' "$AAB_CERT_OUTPUT" >&2
