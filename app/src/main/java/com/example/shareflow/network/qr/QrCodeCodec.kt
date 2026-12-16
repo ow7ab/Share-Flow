@@ -55,10 +55,28 @@ data class QrDecodeResult(
  */
 object QrCodeCodec {
 
+    private const val ISO_QUIET_ZONE_MODULES = 4
+    private const val MIN_MODULE_SIZE_PX = 4
+    private const val MAX_BITMAP_DECODE_DIM_PX = 2048
+    private const val UPSCALE_FALLBACK_THRESHOLD_PX = 420
+
+    private val encodeHints: Map<EncodeHintType, Any> = mapOf(
+        EncodeHintType.CHARACTER_SET to "UTF-8",
+        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+        EncodeHintType.MARGIN to ISO_QUIET_ZONE_MODULES
+    )
+
     private val decodeHints: Map<DecodeHintType, Any> = mapOf(
         DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+        DecodeHintType.CHARACTER_SET to "UTF-8",
         DecodeHintType.TRY_HARDER to true,
         DecodeHintType.ALSO_INVERTED to true
+    )
+
+    private val pureDecodeHints: Map<DecodeHintType, Any> = mapOf(
+        DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+        DecodeHintType.CHARACTER_SET to "UTF-8",
+        DecodeHintType.PURE_BARCODE to true
     )
 
     private val threadLocalQrReader = ThreadLocal.withInitial { QRCodeReader() }
@@ -66,17 +84,12 @@ object QrCodeCodec {
     fun encodeQrMatrix(payload: String): QrCodeMatrix? {
         if (payload.isBlank()) return null
         return runCatching {
-            val hints = mapOf(
-                EncodeHintType.CHARACTER_SET to "UTF-8",
-                EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
-                EncodeHintType.MARGIN to 2
-            )
             val bitMatrix = QRCodeWriter().encode(
                 payload,
                 BarcodeFormat.QR_CODE,
                 0,
                 0,
-                hints
+                encodeHints
             )
             val width = bitMatrix.width
             val height = bitMatrix.height
@@ -132,7 +145,7 @@ object QrCodeCodec {
                 cropSide,
                 false
             )
-            decodeWithFallbacks(reader, croppedSource)?.let { result ->
+            decodeWithFallbacks(reader, croppedSource, allowPureBarcode = false)?.let { result ->
                 return QrDecodeResult(
                     text = result.text,
                     boundingWidthFraction = estimateBoundingWidthFraction(result, width)
@@ -151,13 +164,17 @@ object QrCodeCodec {
             height,
             false
         )
-        val fullResult = decodeWithFallbacks(reader, fullSource) ?: return null
+        val fullResult = decodeWithFallbacks(reader, fullSource, allowPureBarcode = false) ?: return null
         return QrDecodeResult(
             text = fullResult.text,
             boundingWidthFraction = estimateBoundingWidthFraction(fullResult, width)
         )
     }
 
+    /**
+     * Renders an offline UTF-8 ISO/IEC 18004 QR bitmap with an integer module size and 4-module
+     * quiet zone so dense ShareFlow V3 pairing URIs always stay crisp and cleanly decodable.
+     */
     fun renderQrBitmap(
         payload: String,
         sizePx: Int = 900,
@@ -166,65 +183,190 @@ object QrCodeCodec {
     ): Bitmap? {
         if (payload.isBlank() || sizePx <= 0) return null
         return runCatching {
-            val hints = mapOf(
-                EncodeHintType.CHARACTER_SET to "UTF-8",
-                EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
-                EncodeHintType.MARGIN to 2
-            )
-            val matrix = QRCodeWriter().encode(
+            val rawMatrix = QRCodeWriter().encode(
                 payload,
                 BarcodeFormat.QR_CODE,
-                sizePx,
-                sizePx,
-                hints
+                0,
+                0,
+                encodeHints
             )
-            val w = matrix.width
-            val h = matrix.height
-            val pixels = IntArray(w * h)
-            for (y in 0 until h) {
-                val offset = y * w
-                for (x in 0 until w) {
-                    pixels[offset + x] = if (matrix.get(x, y)) foregroundColor else backgroundColor
+            val modulesW = rawMatrix.width
+            val modulesH = rawMatrix.height
+            val maxModules = maxOf(modulesW, modulesH)
+            if (maxModules <= 0) return@runCatching null
+
+            val minReadableSize = maxModules * MIN_MODULE_SIZE_PX
+            val targetSize = maxOf(sizePx, minReadableSize)
+            val modulePx = (targetSize / maxModules).coerceAtLeast(MIN_MODULE_SIZE_PX)
+            val qrDrawW = modulesW * modulePx
+            val qrDrawH = modulesH * modulePx
+            val outSize = maxOf(targetSize, maxOf(qrDrawW, qrDrawH))
+            val offsetX = (outSize - qrDrawW) / 2
+            val offsetY = (outSize - qrDrawH) / 2
+
+            val pixels = IntArray(outSize * outSize) { backgroundColor }
+            for (my in 0 until modulesH) {
+                val baseY = offsetY + my * modulePx
+                for (mx in 0 until modulesW) {
+                    if (!rawMatrix.get(mx, my)) continue
+                    val baseX = offsetX + mx * modulePx
+                    for (dy in 0 until modulePx) {
+                        val rowStart = (baseY + dy) * outSize + baseX
+                        for (dx in 0 until modulePx) {
+                            pixels[rowStart + dx] = foregroundColor
+                        }
+                    }
                 }
             }
-            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
-                setPixels(pixels, 0, w, 0, 0, w, h)
+
+            Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888).apply {
+                setPixels(pixels, 0, outSize, 0, 0, outSize, outSize)
             }
         }.getOrNull()
     }
 
-    fun decodeFromBitmap(bitmap: Bitmap): String? = runCatching {
-        val width = bitmap.width
-        val height = bitmap.height
-        if (width <= 0 || height <= 0) return@runCatching null
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val source = RGBLuminanceSource(width, height, pixels)
-        val reader = threadLocalQrReader.get() ?: QRCodeReader()
-        decodeWithFallbacks(reader, source)?.text
-    }.getOrNull()
+    /**
+     * Decodes a QR payload from a [Bitmap] with resilience for high-density V3 QR matrices,
+     * pure unskewed QR PNGs, rotated gallery photos, and bounded memory usage.
+     */
+    fun decodeFromBitmap(bitmap: Bitmap?): String? {
+        if (bitmap == null || bitmap.isRecycled) return null
+        val srcW = bitmap.width
+        val srcH = bitmap.height
+        if (srcW <= 0 || srcH <= 0) return null
+
+        var tempBitmap: Bitmap? = null
+        return try {
+            var working = bitmap
+            val maxDim = maxOf(srcW, srcH)
+            if (maxDim > MAX_BITMAP_DECODE_DIM_PX) {
+                val scale = MAX_BITMAP_DECODE_DIM_PX.toFloat() / maxDim.toFloat()
+                val scaledW = (srcW * scale).toInt().coerceAtLeast(1)
+                val scaledH = (srcH * scale).toInt().coerceAtLeast(1)
+                tempBitmap = Bitmap.createScaledBitmap(bitmap, scaledW, scaledH, false)
+                working = tempBitmap
+            } else if (bitmap.config == Bitmap.Config.HARDWARE) {
+                tempBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                if (tempBitmap != null) {
+                    working = tempBitmap
+                }
+            }
+
+            val width = working.width
+            val height = working.height
+            if (width <= 0 || height <= 0) return null
+
+            val pixels = IntArray(width * height)
+            working.getPixels(pixels, 0, width, 0, 0, width, height)
+
+            val reader = threadLocalQrReader.get() ?: QRCodeReader()
+            val primarySource = RGBLuminanceSource(width, height, pixels)
+            decodeWithFallbacks(reader, primarySource, allowPureBarcode = true)?.text?.let {
+                return it
+            }
+
+            // High-density Version 16+ QR codes with dense cryptographic data can occasionally trigger
+            // false finder candidates in ZXing's horizontal row scan order; rotating 90 deg changes
+            // scan order and resolves rotated/padded gallery captures cleanly.
+            val rot90 = rotateClockwise90(pixels, width, height)
+            decodeWithFallbacks(
+                reader,
+                RGBLuminanceSource(height, width, rot90),
+                allowPureBarcode = false
+            )?.text?.let { return it }
+
+            // Low-resolution bitmap fallback: 2x nearest-neighbor upscale helps HybridBinarizer 8x8 blocks.
+            if (minOf(width, height) < UPSCALE_FALLBACK_THRESHOLD_PX) {
+                val upW = width * 2
+                val upH = height * 2
+                val upscaled = upscale2xNearest(pixels, width, height)
+                decodeWithFallbacks(
+                    reader,
+                    RGBLuminanceSource(upW, upH, upscaled),
+                    allowPureBarcode = true
+                )?.text?.let { return it }
+            }
+
+            null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (tempBitmap != null && tempBitmap !== bitmap && !tempBitmap.isRecycled) {
+                tempBitmap.recycle()
+            }
+        }
+    }
 
     private fun decodeWithFallbacks(
         reader: QRCodeReader,
-        source: LuminanceSource
+        source: LuminanceSource,
+        allowPureBarcode: Boolean
     ): Result? {
-        val hybridResult = runCatching {
-            reader.decode(BinaryBitmap(HybridBinarizer(source)), decodeHints)
-        }.getOrNull()
-        reader.reset()
+        val hybridResult = tryDecode(reader, BinaryBitmap(HybridBinarizer(source)), decodeHints)
         if (hybridResult != null && !hybridResult.text.isNullOrBlank()) {
             return hybridResult
         }
 
-        val histogramResult = runCatching {
-            reader.decode(BinaryBitmap(GlobalHistogramBinarizer(source)), decodeHints)
-        }.getOrNull()
-        reader.reset()
+        val histogramResult = tryDecode(reader, BinaryBitmap(GlobalHistogramBinarizer(source)), decodeHints)
         if (histogramResult != null && !histogramResult.text.isNullOrBlank()) {
             return histogramResult
         }
 
+        if (allowPureBarcode) {
+            val pureHybrid = tryDecode(reader, BinaryBitmap(HybridBinarizer(source)), pureDecodeHints)
+            if (pureHybrid != null && !pureHybrid.text.isNullOrBlank()) {
+                return pureHybrid
+            }
+            val pureHistogram = tryDecode(reader, BinaryBitmap(GlobalHistogramBinarizer(source)), pureDecodeHints)
+            if (pureHistogram != null && !pureHistogram.text.isNullOrBlank()) {
+                return pureHistogram
+            }
+        }
+
         return null
+    }
+
+    private fun tryDecode(
+        reader: QRCodeReader,
+        binaryBitmap: BinaryBitmap,
+        hints: Map<DecodeHintType, Any>
+    ): Result? = try {
+        reader.decode(binaryBitmap, hints)
+    } catch (_: Throwable) {
+        null
+    } finally {
+        reader.reset()
+    }
+
+    private fun rotateClockwise90(pixels: IntArray, width: Int, height: Int): IntArray {
+        val rotated = IntArray(width * height)
+        for (y in 0 until height) {
+            val rowOffset = y * width
+            val dstCol = height - 1 - y
+            for (x in 0 until width) {
+                rotated[x * height + dstCol] = pixels[rowOffset + x]
+            }
+        }
+        return rotated
+    }
+
+    private fun upscale2xNearest(pixels: IntArray, width: Int, height: Int): IntArray {
+        val upW = width * 2
+        val out = IntArray(upW * height * 2)
+        for (y in 0 until height) {
+            val srcRow = y * width
+            val dstRow0 = (y * 2) * upW
+            val dstRow1 = dstRow0 + upW
+            for (x in 0 until width) {
+                val p = pixels[srcRow + x]
+                val dx = x * 2
+                out[dstRow0 + dx] = p
+                out[dstRow0 + dx + 1] = p
+                out[dstRow1 + dx] = p
+                out[dstRow1 + dx + 1] = p
+            }
+        }
+        return out
     }
 
     private fun estimateBoundingWidthFraction(result: Result, frameWidth: Int): Float? {
