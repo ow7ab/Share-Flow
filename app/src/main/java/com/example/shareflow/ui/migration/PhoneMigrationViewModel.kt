@@ -188,6 +188,15 @@ class PhoneMigrationViewModel(
         }
     }
 
+    fun onAppResumed() {
+        viewModelScope.launch {
+            val changed = fileManagerRepository.recheckAllFilesAccessAndSync()
+            if (changed) {
+                scanCategories()
+            }
+        }
+    }
+
     fun toggleCategory(category: MigrationCategory, selected: Boolean) {
         _uiState.update { current ->
             current.copy(

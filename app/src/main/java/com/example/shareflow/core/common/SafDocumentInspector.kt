@@ -110,28 +110,44 @@ object SafDocumentInspector {
     fun classifyCategory(mimeType: String, fileName: String): FileCategory {
         val lowerMime = mimeType.lowercase()
         val lowerName = fileName.lowercase()
+        val ext = lowerName.substringAfterLast('.', "")
         return when {
-            lowerMime.startsWith("image/") || lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") ||
-                lowerName.endsWith(".png") || lowerName.endsWith(".webp") || lowerName.endsWith(".gif") ||
-                lowerName.endsWith(".heic") -> FileCategory.IMAGES
-            lowerMime.startsWith("video/") || lowerName.endsWith(".mp4") || lowerName.endsWith(".mkv") ||
-                lowerName.endsWith(".webm") || lowerName.endsWith(".mov") -> FileCategory.VIDEOS
-            lowerMime.startsWith("audio/") || lowerName.endsWith(".mp3") || lowerName.endsWith(".wav") ||
-                lowerName.endsWith(".flac") || lowerName.endsWith(".ogg") || lowerName.endsWith(".m4a") -> FileCategory.AUDIO
-            lowerMime == "application/vnd.android.package-archive" || lowerName.endsWith(".apk") -> FileCategory.APKS
-            lowerMime in ARCHIVE_MIMES || lowerName.endsWith(".zip") || lowerName.endsWith(".rar") ||
-                lowerName.endsWith(".7z") || lowerName.endsWith(".tar") || lowerName.endsWith(".gz") -> FileCategory.ARCHIVES
-            lowerMime.startsWith("text/") || lowerMime == "application/pdf" ||
-                lowerMime.contains("document") || lowerMime.contains("spreadsheet") ||
-                lowerMime.contains("presentation") || lowerName.endsWith(".pdf") ||
-                lowerName.endsWith(".doc") || lowerName.endsWith(".docx") ||
-                lowerName.endsWith(".xls") || lowerName.endsWith(".xlsx") ||
-                lowerName.endsWith(".ppt") || lowerName.endsWith(".pptx") ||
-                lowerName.endsWith(".txt") || lowerName.endsWith(".md") ||
-                lowerName.endsWith(".csv") || lowerName.endsWith(".json") -> FileCategory.DOCUMENTS
+            lowerMime.startsWith("image/") || ext in IMAGE_EXTENSIONS -> FileCategory.IMAGES
+            lowerMime.startsWith("video/") || ext in VIDEO_EXTENSIONS -> FileCategory.VIDEOS
+            lowerMime.startsWith("audio/") || ext in AUDIO_EXTENSIONS -> FileCategory.AUDIO
+            lowerMime == "application/vnd.android.package-archive" || ext in APK_EXTENSIONS -> FileCategory.APKS
+            lowerMime in ARCHIVE_MIMES || ext in ARCHIVE_EXTENSIONS -> FileCategory.ARCHIVES
+            lowerMime.startsWith("text/") ||
+                lowerMime == "application/pdf" ||
+                lowerMime == "application/json" ||
+                lowerMime == "application/xml" ||
+                lowerMime == "application/rtf" ||
+                lowerMime == "application/epub+zip" ||
+                lowerMime.contains("document") ||
+                lowerMime.contains("spreadsheet") ||
+                lowerMime.contains("presentation") ||
+                ext in DOCUMENT_EXTENSIONS -> FileCategory.DOCUMENTS
             else -> FileCategory.OTHER
         }
     }
+
+    private val IMAGE_EXTENSIONS = setOf(
+        "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif", "bmp", "dng", "raw", "svg"
+    )
+    private val VIDEO_EXTENSIONS = setOf(
+        "mp4", "mkv", "webm", "mov", "avi", "3gp", "m4v", "flv", "ts", "wmv"
+    )
+    private val AUDIO_EXTENSIONS = setOf(
+        "mp3", "wav", "flac", "ogg", "m4a", "aac", "opus", "wma", "alac", "aiff", "mid", "midi"
+    )
+    private val APK_EXTENSIONS = setOf("apk", "apks", "xapk", "apkm")
+    private val ARCHIVE_EXTENSIONS = setOf(
+        "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso"
+    )
+    private val DOCUMENT_EXTENSIONS = setOf(
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+        "txt", "md", "csv", "json", "xml", "log", "rtf", "epub", "odt", "ods", "odp", "yaml", "yml"
+    )
 
     fun mimeTypesForCategory(category: FileCategory?): Array<String> = when (category) {
         null -> arrayOf("*/*")

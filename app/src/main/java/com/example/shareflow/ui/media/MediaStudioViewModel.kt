@@ -8,6 +8,7 @@ import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.domain.model.FileCategory
 import com.example.shareflow.domain.model.GrantedDirectory
 import com.example.shareflow.domain.model.LocalFileEntry
+import com.example.shareflow.domain.model.SharedStorageIndexState
 import com.example.shareflow.domain.repository.FileManagerRepository
 import com.example.shareflow.network.LocalSessionController
 import com.example.shareflow.ui.files.isVideoMedia
@@ -52,7 +53,8 @@ data class MediaStudioUiState(
     val isLoading: Boolean = true,
     val previewTarget: LocalFileEntry? = null,
     val detailsTarget: LocalFileEntry? = null,
-    val feedbackMessage: String? = null
+    val feedbackMessage: String? = null,
+    val sharedStorageState: SharedStorageIndexState = SharedStorageIndexState()
 ) {
     val activeAlbum: MediaStudioAlbum?
         get() = selectedAlbumName?.let { name -> albums.firstOrNull { it.name == name } }
@@ -78,10 +80,28 @@ class MediaStudioViewModel(
     private var activeLoadJob: Job? = null
 
     init {
+        observeSharedStorageState()
         observeGrantedDirectories()
         observeSessionRecentMedia()
         observeStorageChanges()
         refreshMedia(silent = false)
+    }
+
+    private fun observeSharedStorageState() {
+        viewModelScope.launch {
+            fileManagerRepository.observeSharedStorageState().collect { shared ->
+                _uiState.update { it.copy(sharedStorageState = shared) }
+            }
+        }
+    }
+
+    fun onAppResumed() {
+        viewModelScope.launch {
+            val changed = fileManagerRepository.recheckAllFilesAccessAndSync()
+            if (changed) {
+                refreshMedia(silent = true)
+            }
+        }
     }
 
     private fun observeGrantedDirectories() {

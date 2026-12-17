@@ -5,6 +5,9 @@
     <external-files-path
         name="shareflow_received_external"
         path="Download/ShareFlowReceived/" />
+    <external-path
+        name="shared_external_storage"
+        path="." />
     <files-path
         name="shareflow_received_internal"
         path="ShareFlowReceived/" />

@@ -8,7 +8,9 @@
       - API 33+: NEARBY_WIFI_DEVICES with neverForLocation (no location access requested on Android 13+).
       - API 24-32: Location permissions strictly capped at maxSdkVersion="32" as required by Android Wi-Fi Direct/Hotspot APIs.
       - CAMERA: Requested at runtime ONLY when the user launches the QR scanner.
-      - Zero broad storage permissions; file access remains strictly SAF & Photo Picker.
+      - MANAGE_EXTERNAL_STORAGE (Android 11+ / API 30+): Checked via Environment.isExternalStorageManager()
+        and granted explicitly by the user in Android Settings for automatic shared-storage indexing,
+        with SAF & MediaStore preserved as fallback when denied or on older Android versions.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -36,6 +38,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Required on Android 11+ for automatic shared-storage file discovery without manual folder selection -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
     <!-- Required on Android 8+ for user-initiated installation of verified P2P received APKs via official system PackageInstaller -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

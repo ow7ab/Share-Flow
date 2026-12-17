@@ -183,6 +183,7 @@ fun FileDetailsSheet(
         FileSource.SAF_DOCUMENT -> stringResource(R.string.files_source_saf_doc)
         FileSource.MEDIA_STORE -> stringResource(R.string.files_source_media_store)
         FileSource.PHOTO_PICKER -> stringResource(R.string.files_source_photo_picker)
+        FileSource.SHARED_STORAGE -> stringResource(R.string.files_source_shared_storage)
     }
 
     com.example.shareflow.core.designsystem.components.ShareFlowModalBottomSheet(

@@ -436,6 +436,21 @@ class SendViewModel(
         }
     }
 
+    fun onAppResumed() {
+        val repo = fileManagerRepository ?: return
+        viewModelScope.launch {
+            val changed = repo.recheckAllFilesAccessAndSync()
+            if (changed) {
+                when (browserState.value.activeTab) {
+                    SendContentTab.PHOTOS -> loadPhotos(forceRefresh = true)
+                    SendContentTab.VIDEOS -> loadVideos(forceRefresh = true)
+                    SendContentTab.FILES -> loadBrowsedFiles(forceRefresh = true)
+                    SendContentTab.APPS -> Unit
+                }
+            }
+        }
+    }
+
     fun selectTab(tab: SendContentTab) {
         browserState.update { it.copy(activeTab = tab) }
         when (tab) {

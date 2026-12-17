@@ -17,7 +17,50 @@ enum class FileSource {
     SAF_TREE,
     SAF_DOCUMENT,
     MEDIA_STORE,
-    PHOTO_PICKER
+    PHOTO_PICKER,
+    SHARED_STORAGE
+}
+
+enum class AllFilesAccessStatus {
+    /** Android 7–10 (API <= 29): MANAGE_EXTERNAL_STORAGE does not exist; uses SAF & MediaStore fallback. */
+    NOT_APPLICABLE_LEGACY,
+
+    /** Android 11+ (API 30+): MANAGE_EXTERNAL_STORAGE permission has not been granted yet. */
+    MISSING,
+
+    /** Android 11+ (API 30+): Environment.isExternalStorageManager() is true. */
+    GRANTED,
+
+    /** Permission was previously granted/active and has been revoked by the user or system. */
+    REVOKED
+}
+
+enum class SharedStorageScanPhase {
+    IDLE,
+    PERMISSION_REQUIRED,
+    PERMISSION_REVOKED,
+    SCANNING,
+    READY,
+    FAILED
+}
+
+@Immutable
+data class SharedStorageIndexState(
+    val permissionStatus: AllFilesAccessStatus = AllFilesAccessStatus.MISSING,
+    val phase: SharedStorageScanPhase = SharedStorageScanPhase.IDLE,
+    val indexedCount: Int = 0,
+    val scannedFilesThisPass: Int = 0,
+    val updatedFilesThisPass: Int = 0,
+    val removedFilesThisPass: Int = 0,
+    val skippedInaccessibleDirs: Int = 0,
+    val skippedSymlinkLoops: Int = 0,
+    val duplicateEntriesSkipped: Int = 0,
+    val lastCompletedAtEpochMillis: Long? = null,
+    val rootPaths: List<String> = emptyList(),
+    val errorMessage: String? = null
+) {
+    val isFullAccessActive: Boolean
+        get() = permissionStatus == AllFilesAccessStatus.GRANTED
 }
 
 @Immutable

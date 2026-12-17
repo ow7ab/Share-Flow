@@ -214,14 +214,15 @@ class ShareFlowDatabaseTest {
         v1Helper.writableDatabase.close()
         v1Helper.close()
 
-        // Open with Room v6 + MIGRATION_1_2 .. MIGRATION_5_6 (without destructive migration)
+        // Open with Room v7 + MIGRATION_1_2 .. MIGRATION_6_7 (without destructive migration)
         val migratedDb = Room.databaseBuilder(context, ShareFlowDatabase::class.java, dbName)
             .addMigrations(
                 ShareFlowDatabase.MIGRATION_1_2,
                 ShareFlowDatabase.MIGRATION_2_3,
                 ShareFlowDatabase.MIGRATION_3_4,
                 ShareFlowDatabase.MIGRATION_4_5,
-                ShareFlowDatabase.MIGRATION_5_6
+                ShareFlowDatabase.MIGRATION_5_6,
+                ShareFlowDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()
@@ -237,12 +238,13 @@ class ShareFlowDatabaseTest {
             val preservedPeer = trustedRepo.getTrustedDevice("peer-legacy")
             assertEquals("Old Phone", preservedPeer?.displayName)
 
-            // Verify newly created v2, v3 & v4 tables are operational
+            // Verify newly created v2..v7 tables are operational
             assertTrue(migratedDb.transferSessionDao().getIncompleteSessions().isEmpty())
             assertTrue(migratedDb.mediaPlaybackDao().getAll().isEmpty())
             assertNull(migratedDb.vaultConfigDao().getConfig())
             assertTrue(migratedDb.favoriteFileDao().observeAll().first().isEmpty())
             assertTrue(migratedDb.storageSnapshotDao().getRecent().isEmpty())
+            assertEquals(0, migratedDb.indexedFileDao().countAll())
         } finally {
             migratedDb.close()
             context.deleteDatabase(dbName)

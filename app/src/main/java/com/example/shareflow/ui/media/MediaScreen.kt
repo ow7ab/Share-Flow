@@ -46,12 +46,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,11 +130,31 @@ fun MediaScreen(
         factory = factory
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showFolderPermissionInfo by rememberSaveable { mutableStateOf(false) }
+    var showAllFilesPermissionInfo by rememberSaveable { mutableStateOf(false) }
 
     val shareChooserTitle = stringResource(R.string.files_share_chooser_title)
     val shareErrorText = stringResource(R.string.files_feedback_share_error)
+    val settingsOpenErrorText = stringResource(R.string.files_all_files_settings_open_error)
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onAppResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun launchAllFilesAccessSettings() {
+        val launched = container.permissionManager.launchManageAllFilesAccessSettings(context)
+        if (!launched) {
+            viewModel.showFeedback(settingsOpenErrorText)
+        }
+    }
 
     val safTreePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -155,6 +179,18 @@ fun MediaScreen(
             snackbarHostState.showSnackbar(msg)
             viewModel.consumeFeedback()
         }
+    }
+
+    if (showAllFilesPermissionInfo) {
+        PermissionExplanationDialog(
+            title = stringResource(R.string.perm_all_files_title),
+            rationale = stringResource(R.string.perm_all_files_body),
+            onGrantClick = {
+                showAllFilesPermissionInfo = false
+                launchAllFilesAccessSettings()
+            },
+            onDismiss = { showAllFilesPermissionInfo = false }
+        )
     }
 
     if (showFolderPermissionInfo) {
@@ -208,6 +244,7 @@ fun MediaScreen(
         onSelectTab = viewModel::selectTab,
         onOpenAlbum = viewModel::openAlbum,
         onCloseAlbum = viewModel::closeSelectedAlbum,
+        onGrantAllFilesAccess = { showAllFilesPermissionInfo = true },
         onGrantFolderAccess = { showFolderPermissionInfo = true },
         onImportMedia = {
             photoPicker.launch(
@@ -239,6 +276,7 @@ internal fun MediaStudioContent(
     onSelectTab: (MediaStudioTab) -> Unit = {},
     onOpenAlbum: (String) -> Unit = {},
     onCloseAlbum: () -> Unit = {},
+    onGrantAllFilesAccess: () -> Unit = {},
     onGrantFolderAccess: () -> Unit = {},
     onImportMedia: () -> Unit = {},
     onPreview: (LocalFileEntry) -> Unit = {},
@@ -423,8 +461,15 @@ internal fun MediaStudioContent(
                     }
                 }
 
-                // 4. Persistent Folder Access Banner (shown once until user links a folder)
-                if (uiState.grantedDirectories.isEmpty()) {
+                // 4. Shared Storage / Persistent Folder Access Banner (hidden automatically when All Files Access is granted)
+                val showFallbackCard = !uiState.sharedStorageState.isFullAccessActive &&
+                    uiState.grantedDirectories.isEmpty()
+                if (showFallbackCard) {
+                    val status = uiState.sharedStorageState.permissionStatus
+                    val isAndroid11Plus =
+                        status != com.example.shareflow.domain.model.AllFilesAccessStatus.NOT_APPLICABLE_LEGACY
+                    val isRevoked =
+                        status == com.example.shareflow.domain.model.AllFilesAccessStatus.REVOKED
                     item(span = { GridItemSpan(maxLineSpan) }, key = "media_persistent_access_card") {
                         SFGlassCard(
                             contentPadding = PaddingValues(spacing.md),
@@ -440,32 +485,66 @@ internal fun MediaStudioContent(
                                     Icon(
                                         imageVector = Icons.Outlined.FolderOpen,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = if (isRevoked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text(
-                                        text = stringResource(R.string.files_persistent_access_title),
+                                        text = stringResource(
+                                            when {
+                                                isRevoked -> R.string.files_all_files_revoked_title
+                                                isAndroid11Plus -> R.string.files_all_files_prompt_title
+                                                else -> R.string.files_persistent_access_title
+                                            }
+                                        ),
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                                 Text(
-                                    text = stringResource(R.string.files_persistent_access_body),
+                                    text = stringResource(
+                                        when {
+                                            isRevoked -> R.string.files_all_files_revoked_body
+                                            isAndroid11Plus -> R.string.files_all_files_prompt_body
+                                            else -> R.string.files_persistent_access_body
+                                        }
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (isAndroid11Plus) {
+                                    PrimaryActionButton(
+                                        text = stringResource(R.string.files_all_files_grant_action),
+                                        onClick = onGrantAllFilesAccess,
+                                        leadingIcon = Icons.Outlined.FolderOpen,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("media_grant_all_files_button")
+                                    )
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                                 ) {
-                                    PrimaryActionButton(
-                                        text = stringResource(R.string.media_studio_grant_folder),
-                                        onClick = onGrantFolderAccess,
-                                        leadingIcon = Icons.Outlined.FolderOpen,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("media_grant_folder_button")
-                                    )
+                                    if (isAndroid11Plus) {
+                                        SecondaryActionButton(
+                                            text = stringResource(R.string.media_studio_grant_folder),
+                                            onClick = onGrantFolderAccess,
+                                            outlined = true,
+                                            leadingIcon = Icons.Outlined.FolderOpen,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("media_grant_folder_button")
+                                        )
+                                    } else {
+                                        PrimaryActionButton(
+                                            text = stringResource(R.string.media_studio_grant_folder),
+                                            onClick = onGrantFolderAccess,
+                                            leadingIcon = Icons.Outlined.FolderOpen,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("media_grant_folder_button")
+                                        )
+                                    }
                                     SecondaryActionButton(
                                         text = stringResource(R.string.media_studio_import_media),
                                         onClick = onImportMedia,

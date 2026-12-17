@@ -61,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +77,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.compose.LazyPagingItems
@@ -88,6 +92,7 @@ import com.example.shareflow.core.designsystem.components.EmptyState
 import com.example.shareflow.core.designsystem.components.ErrorState
 import com.example.shareflow.core.designsystem.components.LoadingState
 import com.example.shareflow.core.designsystem.components.PermissionExplanationDialog
+import com.example.shareflow.core.designsystem.components.PrimaryActionButton
 import com.example.shareflow.core.designsystem.components.SecondaryActionButton
 import com.example.shareflow.core.designsystem.components.SectionHeader
 import com.example.shareflow.core.designsystem.components.ShareFlowSignatureProgressBar
@@ -97,10 +102,14 @@ import com.example.shareflow.core.designsystem.components.StorageIndicator
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.di.LocalAppContainer
 import com.example.shareflow.core.di.shareFlowViewModelFactory
+import com.example.shareflow.core.permissions.PermissionManager
+import com.example.shareflow.domain.model.AllFilesAccessStatus
 import com.example.shareflow.domain.model.FileCategory
 import com.example.shareflow.domain.model.FileSource
 import com.example.shareflow.domain.model.GrantedDirectory
 import com.example.shareflow.domain.model.LocalFileEntry
+import com.example.shareflow.domain.model.SharedStorageIndexState
+import com.example.shareflow.domain.model.SharedStorageScanPhase
 import com.example.shareflow.ui.viewer.CustomFileViewerDialog
 import kotlinx.coroutines.launch
 
@@ -176,6 +185,8 @@ fun FilesScreen(
         onNavigateToSend = onNavigateToSend,
         onNavigateToStorageAnalyzer = onNavigateToStorageAnalyzer,
         onOpenVault = onOpenVault,
+        permissionManager = container.permissionManager,
+        onInstallApkFile = { file -> container.applicationInstallationManager.startInstallationFromFile(file) },
         bottomBarClearance = bottomBarClearance,
         modifier = modifier
     )
@@ -216,6 +227,8 @@ fun FileCategoryDetailScreen(
         onNavigateToSend = onNavigateToSend,
         onNavigateToStorageAnalyzer = {},
         onOpenVault = onOpenVault,
+        permissionManager = container.permissionManager,
+        onInstallApkFile = { file -> container.applicationInstallationManager.startInstallationFromFile(file) },
         modifier = modifier
     )
 }
@@ -230,18 +243,44 @@ internal fun FileManagerHost(
     onNavigateToStorageAnalyzer: () -> Unit,
     onNavigateToRoute: (String) -> Unit = {},
     onOpenVault: () -> Unit = {},
+    permissionManager: PermissionManager? = null,
+    onInstallApkFile: (suspend (java.io.File) -> Unit)? = null,
     bottomBarClearance: androidx.compose.ui.unit.Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resolvedPermissionManager = permissionManager ?: remember(context) {
+        PermissionManager(context.applicationContext)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pagedFiles = viewModel.pagedFiles.collectAsLazyPagingItems()
     val snackbarHostState = remember { SnackbarHostState() }
     var showFolderPermissionInfo by rememberSaveable { mutableStateOf(false) }
+    var showAllFilesPermissionInfo by rememberSaveable { mutableStateOf(false) }
 
     val shareChooserTitle = stringResource(R.string.files_share_chooser_title)
     val shareErrorText = stringResource(R.string.files_feedback_share_error)
+    val settingsOpenErrorText = stringResource(R.string.files_all_files_settings_open_error)
+    val deviceStorageLabel = stringResource(R.string.files_source_shared_storage)
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onAppResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun launchAllFilesAccessSettings() {
+        val launched = resolvedPermissionManager.launchManageAllFilesAccessSettings(context)
+        if (!launched) {
+            viewModel.showFeedback(settingsOpenErrorText)
+        }
+    }
 
     val safTreePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -309,6 +348,18 @@ internal fun FileManagerHost(
     }
 
     // Dialogs & Sheets
+    if (showAllFilesPermissionInfo) {
+        PermissionExplanationDialog(
+            title = stringResource(R.string.perm_all_files_title),
+            rationale = stringResource(R.string.perm_all_files_body),
+            onGrantClick = {
+                showAllFilesPermissionInfo = false
+                launchAllFilesAccessSettings()
+            },
+            onDismiss = { showAllFilesPermissionInfo = false }
+        )
+    }
+
     if (showFolderPermissionInfo) {
         PermissionExplanationDialog(
             title = stringResource(R.string.files_permission_dialog_title),
@@ -377,7 +428,6 @@ internal fun FileManagerHost(
     }
 
     uiState.previewTarget?.let { previewFile ->
-        val container = LocalAppContainer.current
         val isApkFile = previewFile.category == FileCategory.APKS ||
             previewFile.displayName.endsWith(".apk", ignoreCase = true)
         CustomFileViewerDialog(
@@ -405,9 +455,9 @@ internal fun FileManagerHost(
                         val root = com.example.shareflow.network.transfer.ChunkProcessor.defaultReceiveRoot(context)
                         java.io.File(root, previewFile.displayName).takeIf { it.exists() && it.isFile }
                     }
-                    if (directFile != null && directFile.exists()) {
+                    if (directFile != null && directFile.exists() && onInstallApkFile != null) {
                         scope.launch {
-                            container.applicationInstallationManager.startInstallationFromFile(directFile)
+                            onInstallApkFile(directFile)
                         }
                     } else {
                         FileSharesheetHelper.openExternally(context, previewFile)
@@ -562,6 +612,9 @@ internal fun FileManagerHost(
             onNavigateToRoute = onNavigateToRoute,
             onSelectOverviewCategory = viewModel::setOverviewCategoryFilter,
             onOpenGrantedDirectory = viewModel::openGrantedDirectory,
+            onRequestAllFilesAccess = { showAllFilesPermissionInfo = true },
+            onBrowseSharedStorage = { viewModel.openSharedStorageRoot(deviceStorageLabel) },
+            onRescanSharedStorage = viewModel::rescanSharedStorage,
             onNavigateBreadcrumb = viewModel::navigateToBreadcrumb,
             onNavigateToStorageAnalyzer = onNavigateToStorageAnalyzer,
             onItemClick = { entry ->
@@ -609,6 +662,9 @@ private fun FileManagerBody(
     onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
+    onRequestAllFilesAccess: () -> Unit,
+    onBrowseSharedStorage: () -> Unit,
+    onRescanSharedStorage: () -> Unit,
     onNavigateBreadcrumb: (Int) -> Unit,
     onNavigateToStorageAnalyzer: () -> Unit,
     onItemClick: (LocalFileEntry) -> Unit,
@@ -726,6 +782,9 @@ private fun FileManagerBody(
                             onNavigateToRoute = onNavigateToRoute,
                             onSelectOverviewCategory = onSelectOverviewCategory,
                             onOpenGrantedDirectory = onOpenGrantedDirectory,
+                            onRequestAllFilesAccess = onRequestAllFilesAccess,
+                            onBrowseSharedStorage = onBrowseSharedStorage,
+                            onRescanSharedStorage = onRescanSharedStorage,
                             onNavigateToStorageAnalyzer = onNavigateToStorageAnalyzer
                         )
                     } else if (fixedCategory != null) {
@@ -810,6 +869,9 @@ private fun FileManagerBody(
                             onNavigateToRoute = onNavigateToRoute,
                             onSelectOverviewCategory = onSelectOverviewCategory,
                             onOpenGrantedDirectory = onOpenGrantedDirectory,
+                            onRequestAllFilesAccess = onRequestAllFilesAccess,
+                            onBrowseSharedStorage = onBrowseSharedStorage,
+                            onRescanSharedStorage = onRescanSharedStorage,
                             onNavigateToStorageAnalyzer = onNavigateToStorageAnalyzer
                         )
                     } else if (fixedCategory != null) {
@@ -886,6 +948,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewHeaderListIte
     onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
+    onRequestAllFilesAccess: () -> Unit,
+    onBrowseSharedStorage: () -> Unit,
+    onRescanSharedStorage: () -> Unit,
     onNavigateToStorageAnalyzer: () -> Unit
 ) {
     val categoryRows = FilesHubCategory.entries.chunked(2)
@@ -922,8 +987,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewHeaderListIte
     item(key = "overview_directories") {
         OverviewDirectoriesSection(
             grantedDirectories = uiState.grantedDirectories,
+            sharedStorageState = uiState.sharedStorageState,
             onSelectFolder = onSelectFolder,
-            onOpenGrantedDirectory = onOpenGrantedDirectory
+            onOpenGrantedDirectory = onOpenGrantedDirectory,
+            onRequestAllFilesAccess = onRequestAllFilesAccess,
+            onBrowseSharedStorage = onBrowseSharedStorage,
+            onRescanSharedStorage = onRescanSharedStorage
         )
     }
 
@@ -979,6 +1048,9 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.overviewHeaderGr
     onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
+    onRequestAllFilesAccess: () -> Unit,
+    onBrowseSharedStorage: () -> Unit,
+    onRescanSharedStorage: () -> Unit,
     onNavigateToStorageAnalyzer: () -> Unit
 ) {
     val categoryRows = FilesHubCategory.entries.chunked(2)
@@ -1015,8 +1087,12 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.overviewHeaderGr
     item(span = { GridItemSpan(maxLineSpan) }, key = "grid_overview_directories") {
         OverviewDirectoriesSection(
             grantedDirectories = uiState.grantedDirectories,
+            sharedStorageState = uiState.sharedStorageState,
             onSelectFolder = onSelectFolder,
-            onOpenGrantedDirectory = onOpenGrantedDirectory
+            onOpenGrantedDirectory = onOpenGrantedDirectory,
+            onRequestAllFilesAccess = onRequestAllFilesAccess,
+            onBrowseSharedStorage = onBrowseSharedStorage,
+            onRescanSharedStorage = onRescanSharedStorage
         )
     }
 
@@ -1285,53 +1361,205 @@ private fun OverviewQuickActionsRow(
 @Composable
 private fun OverviewDirectoriesSection(
     grantedDirectories: List<GrantedDirectory>,
+    sharedStorageState: SharedStorageIndexState,
     onSelectFolder: () -> Unit,
-    onOpenGrantedDirectory: (GrantedDirectory) -> Unit
+    onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
+    onRequestAllFilesAccess: () -> Unit,
+    onBrowseSharedStorage: () -> Unit,
+    onRescanSharedStorage: () -> Unit
 ) {
     val spacing = ShareFlowDesign.spacing
+    val locale = ShareFlowDesign.locale
     Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
         SectionHeader(title = stringResource(R.string.files_section_directories))
-        if (grantedDirectories.isEmpty()) {
-            com.example.shareflow.core.designsystem.components.SFGlassCard(
-                contentPadding = PaddingValues(spacing.md),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("files_persistent_access_card")
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.FolderOpen,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.files_persistent_access_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+
+        when (sharedStorageState.permissionStatus) {
+            AllFilesAccessStatus.GRANTED -> {
+                com.example.shareflow.core.designsystem.components.SFGlassCard(
+                    contentPadding = PaddingValues(spacing.md),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("files_all_files_active_card")
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FolderOpen,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (sharedStorageState.phase == SharedStorageScanPhase.SCANNING) {
+                                        R.string.files_all_files_scanning_title
+                                    } else {
+                                        R.string.files_all_files_active_title
+                                    }
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (sharedStorageState.phase == SharedStorageScanPhase.SCANNING) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = stringResource(
+                                    R.string.files_all_files_scanning_body,
+                                    ShareFlowFormatters.formatCount(sharedStorageState.scannedFilesThisPass, locale),
+                                    ShareFlowFormatters.formatCount(sharedStorageState.updatedFilesThisPass, locale)
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            val skippedSummary = ShareFlowFormatters.formatCount(
+                                sharedStorageState.rootPaths.size.coerceAtLeast(1),
+                                locale
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.files_all_files_ready_body,
+                                    ShareFlowFormatters.formatCount(sharedStorageState.indexedCount, locale),
+                                    skippedSummary
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                        ) {
+                            com.example.shareflow.core.designsystem.components.PrimaryActionButton(
+                                text = stringResource(R.string.files_all_files_browse_storage),
+                                onClick = onBrowseSharedStorage,
+                                leadingIcon = Icons.Filled.FolderOpen,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("files_browse_shared_storage_button")
+                            )
+                            SecondaryActionButton(
+                                text = stringResource(R.string.files_all_files_rescan_action),
+                                onClick = onRescanSharedStorage,
+                                outlined = true,
+                                leadingIcon = Icons.Filled.Refresh,
+                                modifier = Modifier.testTag("files_rescan_storage_button")
+                            )
+                        }
                     }
-                    Text(
-                        text = stringResource(R.string.files_persistent_access_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("files_directories_empty_hint")
-                    )
-                    com.example.shareflow.core.designsystem.components.PrimaryActionButton(
-                        text = stringResource(R.string.files_persistent_access_action),
-                        onClick = onSelectFolder,
-                        leadingIcon = Icons.Filled.FolderOpen,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("files_persistent_access_button")
-                    )
                 }
             }
-        } else {
+
+            AllFilesAccessStatus.MISSING, AllFilesAccessStatus.REVOKED -> {
+                val isRevoked = sharedStorageState.permissionStatus == AllFilesAccessStatus.REVOKED
+                com.example.shareflow.core.designsystem.components.SFGlassCard(
+                    contentPadding = PaddingValues(spacing.md),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(
+                            if (isRevoked) "files_all_files_revoked_card" else "files_all_files_access_card"
+                        )
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                        ) {
+                            Icon(
+                                imageVector = if (isRevoked) Icons.Filled.WarningAmber else Icons.Filled.FolderOpen,
+                                contentDescription = null,
+                                tint = if (isRevoked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (isRevoked) R.string.files_all_files_revoked_title
+                                    else R.string.files_all_files_prompt_title
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                if (isRevoked) R.string.files_all_files_revoked_body
+                                else R.string.files_all_files_prompt_body
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("files_directories_empty_hint")
+                        )
+                        com.example.shareflow.core.designsystem.components.PrimaryActionButton(
+                            text = stringResource(R.string.files_all_files_grant_action),
+                            onClick = onRequestAllFilesAccess,
+                            leadingIcon = Icons.Filled.FolderOpen,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("files_all_files_grant_button")
+                        )
+                        SecondaryActionButton(
+                            text = stringResource(R.string.files_all_files_fallback_action),
+                            onClick = onSelectFolder,
+                            outlined = true,
+                            leadingIcon = Icons.Filled.FolderOpen,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("files_persistent_access_button")
+                        )
+                    }
+                }
+            }
+
+            AllFilesAccessStatus.NOT_APPLICABLE_LEGACY -> {
+                if (grantedDirectories.isEmpty()) {
+                    com.example.shareflow.core.designsystem.components.SFGlassCard(
+                        contentPadding = PaddingValues(spacing.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("files_persistent_access_card")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FolderOpen,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.files_persistent_access_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.files_persistent_access_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("files_directories_empty_hint")
+                            )
+                            com.example.shareflow.core.designsystem.components.PrimaryActionButton(
+                                text = stringResource(R.string.files_persistent_access_action),
+                                onClick = onSelectFolder,
+                                leadingIcon = Icons.Filled.FolderOpen,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("files_persistent_access_button")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (grantedDirectories.isNotEmpty()) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 modifier = Modifier.fillMaxWidth()

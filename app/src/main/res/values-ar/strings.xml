@@ -171,6 +171,20 @@
     <string name="files_source_saf_doc">مستند SAF</string>
     <string name="files_source_media_store">MediaStore</string>
     <string name="files_source_photo_picker">منتقي الصور</string>
+    <string name="files_source_shared_storage">تخزين الجهاز</string>
+    <string name="files_all_files_prompt_title">الوصول التلقائي الكامل للتخزين</string>
+    <string name="files_all_files_prompt_body">امنح إذن «الوصول إلى جميع الملفات» في إعدادات Android مرة واحدة ليكتشف ShareFlow ويفهرس تلقائياً الصور والفيديو والصوتيات والمستندات وملفات APK والأرشيف ومجلدات مثل ShareKaro والتنزيلات دون تحديد يدوي.</string>
+    <string name="files_all_files_grant_action">منح الوصول الكامل للملفات</string>
+    <string name="files_all_files_revoked_title">تم إلغاء إذن الوصول الكامل للملفات</string>
+    <string name="files_all_files_revoked_body">توقف فحص التخزين المشترك وتم مسح الفهرس الشامل تلقائياً. أعد تفعيل الإذن من الإعدادات أو واصل استخدام SAF و MediaStore كبديل احتياطي.</string>
+    <string name="files_all_files_fallback_action">استخدام بديل SAF</string>
+    <string name="files_all_files_active_title">الوصول الكامل للتخزين المشترك مفعّل</string>
+    <string name="files_all_files_scanning_title">جارٍ فهرسة التخزين المشترك…</string>
+    <string name="files_all_files_scanning_body">تم فحص %1$s ملف تزايدياً في الخلفية (%2$s جديد/محدّث).</string>
+    <string name="files_all_files_ready_body">تمت فهرسة %1$s ملف تلقائياً في التخزين المشترك • %2$s</string>
+    <string name="files_all_files_browse_storage">تصفح التخزين</string>
+    <string name="files_all_files_rescan_action">إعادة الفحص</string>
+    <string name="files_all_files_settings_open_error">تعذّر فتح شاشة إعدادات الوصول إلى جميع الملفات تلقائياً.</string>
     <string name="files_preview_title">معاينة</string>
     <string name="files_preview_unsupported">المعاينة المدمجة غير متوفرة لهذا النوع من الملفات.</string>
     <string name="files_preview_truncated_note">يتم عرض أول 16 ك.ب فقط للحفاظ على استهلاك منخفض للذاكرة.</string>
@@ -1034,6 +1048,8 @@
     <string name="perm_camera_qr_body">يستخدم ShareFlow الكاميرا حصراً لمسح رمز QR الخاص بالمستقبِل للاقتران التلقائي الفوري.</string>
     <string name="perm_install_unknown_title">السماح بتثبيت التطبيقات</string>
     <string name="perm_install_unknown_body">يتطلب نظام Android إذن تثبيت التطبيقات المستلَمة الموثّقة عبر مثبّت الحزم الرسمي للنظام. سيُطلب تأكيدك دائماً لكل تثبيت.</string>
+    <string name="perm_all_files_title">إذن الوصول إلى جميع الملفات مطلوب</string>
+    <string name="perm_all_files_body">يتطلب نظام Android تفعيل إذن «الوصول إلى جميع الملفات» لتطبيق ShareFlow من الإعدادات ليتمكن من فهرسة التخزين المشترك تلقائياً (بما في ذلك التنزيلات والمستندات و APK والأرشيف و ShareKaro) دون اختيار المجلدات يدوياً.</string>
     <string name="perm_notifications_title">إشعارات النقل</string>
     <string name="perm_notifications_body">اسمح بالإشعارات لعرض تقدم نقل الملفات وحالة الاكتمال مباشرة.</string>
 

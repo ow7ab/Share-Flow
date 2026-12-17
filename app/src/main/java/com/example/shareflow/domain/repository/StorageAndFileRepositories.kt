@@ -2,18 +2,24 @@ package com.example.shareflow.domain.repository
 
 import android.content.Intent
 import android.graphics.drawable.Drawable
+import androidx.paging.PagingSource
 import com.example.shareflow.core.common.AppResult
+import com.example.shareflow.domain.model.AllFilesAccessStatus
 import com.example.shareflow.domain.model.ExtractedApkArtifact
 import com.example.shareflow.domain.model.FileCategory
 import com.example.shareflow.domain.model.FileOperationResult
+import com.example.shareflow.domain.model.FileSortSpec
 import com.example.shareflow.domain.model.GrantedDirectory
 import com.example.shareflow.domain.model.InstalledAppInfo
 import com.example.shareflow.domain.model.LocalFileEntry
 import com.example.shareflow.domain.model.ReceivedApkInfo
 import com.example.shareflow.domain.model.ShareableAppInfo
+import com.example.shareflow.domain.model.SharedStorageIndexState
+import com.example.shareflow.domain.model.StorageCategoryUsage
 import com.example.shareflow.domain.model.StorageSummary
 import java.io.File
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Contract for SAF + MediaStore compliant local file management.
@@ -76,6 +82,44 @@ interface FileManagerRepository {
 
     /** Streams a content URI through SHA-256 verification without buffering whole file in memory. */
     suspend fun computeSha256(documentUriString: String): AppResult<String>
+
+    /** Emits current Android 11+ shared-storage permission & incremental indexing state. */
+    fun observeSharedStorageState(): Flow<SharedStorageIndexState> = flowOf(
+        SharedStorageIndexState(permissionStatus = AllFilesAccessStatus.NOT_APPLICABLE_LEGACY)
+    )
+
+    /** Snapshot of the current shared-storage index state. */
+    fun getSharedStorageState(): SharedStorageIndexState =
+        SharedStorageIndexState(permissionStatus = AllFilesAccessStatus.NOT_APPLICABLE_LEGACY)
+
+    /** Triggers an incremental (or full) shared-storage index pass when All Files Access is granted. */
+    suspend fun syncSharedStorage(forceFullRescan: Boolean = false): AppResult<SharedStorageIndexState> =
+        AppResult.Success(getSharedStorageState())
+
+    /**
+     * Rechecks `Environment.isExternalStorageManager()` (for instance on `ON_RESUME`):
+     * triggers automatic scan if newly granted or purges index gracefully if revoked.
+     */
+    suspend fun recheckAllFilesAccessAndSync(forceRescan: Boolean = false): Boolean = false
+
+    /** Returns shared-storage root paths (`file://` URIs) currently accessible without SAF folder selection. */
+    fun getSharedStorageRootUris(): List<String> = emptyList()
+
+    /**
+     * Returns an SQL-backed Paging 3 [PagingSource] over the persisted shared-storage index when
+     * broad access is active, or null to fall back cleanly to in-memory/SAF paging.
+     */
+    fun createIndexedPagingSource(
+        category: FileCategory?,
+        searchQuery: String,
+        sortSpec: FileSortSpec
+    ): PagingSource<Int, LocalFileEntry>? = null
+
+    /**
+     * Computes aggregated category counts and sizes directly from the persistent database index
+     * using SQL GROUP BY when broad access is active.
+     */
+    suspend fun queryIndexedCategorySummary(): Map<FileCategory, StorageCategoryUsage>? = null
 }
 
 /**

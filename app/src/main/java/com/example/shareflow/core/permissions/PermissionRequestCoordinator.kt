@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Security
@@ -70,7 +71,9 @@ class PermissionRequestCoordinator internal constructor(
     ) {
         val status = permissionManager.evaluateFeature(feature)
         val ready = if (requireStrictRuntimeOnly) {
-            status.missingRuntimePermissions.isEmpty() && !status.requiresUnknownSourcesSetting
+            status.missingRuntimePermissions.isEmpty() &&
+                !status.requiresUnknownSourcesSetting &&
+                !status.requiresAllFilesAccessSetting
         } else {
             status.isReady
         }
@@ -88,6 +91,7 @@ class PermissionRequestCoordinator internal constructor(
         onRegisterPendingResume(pending)
 
         if (status.requiresUnknownSourcesSetting ||
+            status.requiresAllFilesAccessSetting ||
             (status.missingRuntimePermissions.isNotEmpty() && !status.canAskRuntimePermissionAgain)
         ) {
             onShowSettingsFallback(pending)
@@ -144,7 +148,10 @@ fun rememberPermissionRequestCoordinator(
                 waitingForSettingsReturn = false
                 val pending = activePendingRequest ?: return@LifecycleEventObserver
                 val refreshed = permissionManager.evaluateFeature(pending.feature)
-                if (refreshed.missingRuntimePermissions.isEmpty() && !refreshed.requiresUnknownSourcesSetting) {
+                if (refreshed.missingRuntimePermissions.isEmpty() &&
+                    !refreshed.requiresUnknownSourcesSetting &&
+                    !refreshed.requiresAllFilesAccessSetting
+                ) {
                     permissionManager.recordPermissionResult(pending.feature, true)
                     activePendingRequest = null
                     pending.onGranted()
@@ -246,17 +253,26 @@ fun rememberPermissionRequestCoordinator(
                     onClick = {
                         settingsDialogRequest = null
                         waitingForSettingsReturn = true
-                        val intent = if (req.status.requiresUnknownSourcesSetting) {
-                            permissionManager.createManageUnknownSourcesIntent()
-                        } else {
-                            permissionManager.createAppSettingsIntent()
-                        }
-                        runCatching { context.startActivity(intent) }
-                            .onFailure {
+                        if (req.status.requiresAllFilesAccessSetting) {
+                            val launched = permissionManager.launchManageAllFilesAccessSettings(context)
+                            if (!launched) {
                                 waitingForSettingsReturn = false
                                 activePendingRequest = null
                                 req.onDenied()
                             }
+                        } else {
+                            val intent = if (req.status.requiresUnknownSourcesSetting) {
+                                permissionManager.createManageUnknownSourcesIntent()
+                            } else {
+                                permissionManager.createAppSettingsIntent()
+                            }
+                            runCatching { context.startActivity(intent) }
+                                .onFailure {
+                                    waitingForSettingsReturn = false
+                                    activePendingRequest = null
+                                    req.onDenied()
+                                }
+                        }
                     },
                     modifier = Modifier.testTag("permission_open_settings_button")
                 ) {
@@ -305,6 +321,12 @@ private fun permissionCopyFor(feature: ShareFlowPermissionFeature): Triple<Image
             Icons.Filled.InstallMobile,
             R.string.perm_install_unknown_title,
             R.string.perm_install_unknown_body
+        )
+
+        ShareFlowPermissionFeature.ALL_FILES_ACCESS -> Triple(
+            Icons.Filled.FolderOpen,
+            R.string.perm_all_files_title,
+            R.string.perm_all_files_body
         )
 
         ShareFlowPermissionFeature.NOTIFICATIONS -> Triple(

@@ -601,16 +601,8 @@ class MediaCenterRepository(
     suspend fun deleteMediaUri(uriString: String): AppResult<FileOperationResult> = withContext(dispatchers.io) {
         val uri = runCatching { Uri.parse(uriString) }.getOrNull()
             ?: return@withContext AppResult.Failure(AppError.Validation("Invalid media URI."))
-        if (uri.scheme == "file") {
-            val file = uri.path?.let { File(it) }
-            if (file != null && file.exists() && file.delete()) {
-                mediaPlaybackDao.deleteByUri(uriString)
-                evictCachedUri(uriString)
-                return@withContext AppResult.Success(
-                    FileOperationResult(succeededUris = listOf(uriString), failures = emptyList())
-                )
-            }
-            return@withContext AppResult.Failure(AppError.PermissionDenied("Unable to delete local file."))
+        if (uri.scheme == null) {
+            return@withContext AppResult.Failure(AppError.Validation("Invalid media URI."))
         }
         val res = fileManagerRepository.deleteFiles(listOf(uriString))
         if (res is AppResult.Success && res.data.succeededCount > 0) {

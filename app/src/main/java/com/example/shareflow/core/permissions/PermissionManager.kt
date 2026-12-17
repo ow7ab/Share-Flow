@@ -1,11 +1,13 @@
 package com.example.shareflow.core.permissions
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.example.shareflow.domain.model.ConnectionType
@@ -41,6 +43,9 @@ enum class ShareFlowPermissionFeature {
     /** Launching Android PackageInstaller for verified received APKs (special unknown-sources setting). */
     APP_INSTALL,
 
+    /** Full shared-storage access on Android 11+ via Settings All Files Access (no silent grant). */
+    ALL_FILES_ACCESS,
+
     /** Optional transfer progress / foreground notification channel on Android 13+. */
     NOTIFICATIONS
 }
@@ -52,6 +57,7 @@ data class FeaturePermissionStatus(
     val feature: ShareFlowPermissionFeature,
     val missingRuntimePermissions: List<String> = emptyList(),
     val requiresUnknownSourcesSetting: Boolean = false,
+    val requiresAllFilesAccessSetting: Boolean = false,
     val requiresLocationServicesToggle: Boolean = false,
     val requiresWifiToggle: Boolean = false,
     val denialCount: Int = 0
@@ -59,6 +65,7 @@ data class FeaturePermissionStatus(
     val isReady: Boolean
         get() = missingRuntimePermissions.isEmpty() &&
             !requiresUnknownSourcesSetting &&
+            !requiresAllFilesAccessSetting &&
             !requiresLocationServicesToggle &&
             !requiresWifiToggle
 
@@ -82,7 +89,8 @@ class PermissionManager(
     private val networkPermissionHelper: NetworkPermissionHelper = NetworkPermissionHelper(context),
     private val sdkInt: Int = Build.VERSION.SDK_INT,
     private val permissionChecker: ((String) -> Boolean)? = null,
-    private val canInstallPackagesChecker: (() -> Boolean)? = null
+    private val canInstallPackagesChecker: (() -> Boolean)? = null,
+    private val externalStorageManagerChecker: (() -> Boolean)? = null
 ) {
     private val appContext = context.applicationContext
 
@@ -109,11 +117,12 @@ class PermissionManager(
             }
         }
 
-        // Play-policy compliant: Android Photo Picker, SAF, and <queries> require zero runtime permissions.
+        // Photo Picker, SAF, <queries>, and special Settings-driven access require zero runtime permissions.
         ShareFlowPermissionFeature.PHOTOS_MEDIA,
         ShareFlowPermissionFeature.VIDEOS_MEDIA,
         ShareFlowPermissionFeature.APP_DISCOVERY,
-        ShareFlowPermissionFeature.APP_INSTALL -> emptyList()
+        ShareFlowPermissionFeature.APP_INSTALL,
+        ShareFlowPermissionFeature.ALL_FILES_ACCESS -> emptyList()
     }
 
     fun missingRuntimePermissions(feature: ShareFlowPermissionFeature): List<String> =
@@ -134,10 +143,34 @@ class PermissionManager(
         }
     }
 
+    /**
+     * Returns true on Android 11+ (API 30+) where MANAGE_EXTERNAL_STORAGE / All Files Access is supported.
+     */
+    fun isAllFilesAccessSupported(): Boolean = sdkInt >= Build.VERSION_CODES.R
+
+    /**
+     * Inspects real Android All Files Access state via [Environment.isExternalStorageManager] on API 30+.
+     * Never attempts to grant or bypass system settings.
+     */
+    fun isAllFilesAccessGranted(): Boolean {
+        if (!isAllFilesAccessSupported()) return false
+        externalStorageManagerChecker?.let { return it() }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Environment.isExternalStorageManager()
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+    }
+
     fun evaluateFeature(feature: ShareFlowPermissionFeature): FeaturePermissionStatus {
         val missingRuntime = missingRuntimePermissions(feature)
         val needsUnknownSources = feature == ShareFlowPermissionFeature.APP_INSTALL &&
             !canRequestPackageInstalls()
+        val needsAllFilesAccess = feature == ShareFlowPermissionFeature.ALL_FILES_ACCESS &&
+            isAllFilesAccessSupported() &&
+            !isAllFilesAccessGranted()
         val needsLocationToggle = (feature == ShareFlowPermissionFeature.RECEIVE_WIFI_HOTSPOT ||
             feature == ShareFlowPermissionFeature.SEND_WIFI_NEARBY) &&
             networkPermissionHelper.isLocationServicesRequiredForWifiP2p() &&
@@ -152,6 +185,7 @@ class PermissionManager(
             feature = feature,
             missingRuntimePermissions = missingRuntime,
             requiresUnknownSourcesSetting = needsUnknownSources,
+            requiresAllFilesAccessSetting = needsAllFilesAccess,
             requiresLocationServicesToggle = needsLocationToggle,
             requiresWifiToggle = needsWifiToggle,
             denialCount = _denialCounts.value[feature] ?: 0
@@ -174,11 +208,59 @@ class PermissionManager(
         _denialCounts.update { it - feature }
     }
 
-    fun createAppSettingsIntent(): Intent =
+    fun createAppSettingsIntent(addNewTaskFlag: Boolean = true): Intent =
         Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.fromParts("package", appContext.packageName, null)
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ).apply {
+            if (addNewTaskFlag) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    fun createManageAllFilesAccessIntent(addNewTaskFlag: Boolean = true): Intent =
+        if (isAllFilesAccessSupported()) {
+            Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.fromParts("package", appContext.packageName, null)
+            ).apply {
+                if (addNewTaskFlag) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } else {
+            createAppSettingsIntent(addNewTaskFlag)
+        }
+
+    fun createManageAllFilesAccessFallbackIntent(addNewTaskFlag: Boolean = true): Intent =
+        if (isAllFilesAccessSupported()) {
+            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
+                if (addNewTaskFlag) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } else {
+            createAppSettingsIntent(addNewTaskFlag)
+        }
+
+    /**
+     * Redirects the user cleanly to Android's All Files Access settings screen using the per-app
+     * action first, then the system-wide All Files Access action, and finally App Details if needed.
+     */
+    fun launchManageAllFilesAccessSettings(context: Context): Boolean {
+        val addNewTask = context !is Activity
+        val candidates = listOf(
+            createManageAllFilesAccessIntent(addNewTask),
+            createManageAllFilesAccessFallbackIntent(addNewTask),
+            createAppSettingsIntent(addNewTask)
+        )
+        for (candidate in candidates) {
+            val resolved = runCatching {
+                candidate.resolveActivity(context.packageManager) != null
+            }.getOrDefault(false)
+            if (!resolved && candidate.action != Settings.ACTION_APPLICATION_DETAILS_SETTINGS) continue
+            val launched = runCatching {
+                context.startActivity(candidate)
+                true
+            }.getOrDefault(false)
+            if (launched) return true
+        }
+        return false
+    }
 
     fun createManageUnknownSourcesIntent(): Intent =
         if (sdkInt >= Build.VERSION_CODES.O) {

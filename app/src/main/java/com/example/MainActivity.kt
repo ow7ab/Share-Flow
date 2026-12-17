@@ -20,13 +20,16 @@ import androidx.fragment.app.FragmentActivity
 import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.example.shareflow.core.di.LocalAppContainer
 import com.example.shareflow.data.update.fcm.ShareFlowUpdateNotificationManager
 import com.example.shareflow.domain.model.ThemeMode
 import com.example.shareflow.navigation.ShareFlowApp
 import com.example.shareflow.navigation.ShareFlowRoutes
 import com.example.shareflow.network.transfer.TransferNotificationBuilder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
 
@@ -124,6 +127,16 @@ class MainActivity : FragmentActivity() {
         setIntent(intent)
         extractDeepLinkRoute(intent)?.let { route ->
             pendingNavigationRoute.value = route
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val appContainer = (application as ShareFlowApplication).container
+        if (appContainer.isDatabaseInitialized) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching { appContainer.fileManagerRepository.recheckAllFilesAccessAndSync() }
+            }
         }
     }
 

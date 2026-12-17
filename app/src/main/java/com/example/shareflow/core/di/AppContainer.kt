@@ -252,7 +252,9 @@ class DefaultAppContainer(context: Context) : AppContainer {
         AndroidFileManagerRepository(
             context = appContext,
             checksumVerifier = checksumVerifier,
-            dispatchers = dispatchers
+            dispatchers = dispatchers,
+            indexedFileDao = database.indexedFileDao(),
+            permissionManager = permissionManager
         )
     }
 

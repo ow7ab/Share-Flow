@@ -11,12 +11,14 @@ import com.example.shareflow.core.common.AppError
 import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.data.files.FileListPagingSource
 import com.example.shareflow.data.files.FileSortAndFilter
+import com.example.shareflow.domain.model.AllFilesAccessStatus
 import com.example.shareflow.domain.model.DirectoryBreadcrumb
 import com.example.shareflow.domain.model.FileCategory
 import com.example.shareflow.domain.model.FileSortField
 import com.example.shareflow.domain.model.FileSortSpec
 import com.example.shareflow.domain.model.GrantedDirectory
 import com.example.shareflow.domain.model.LocalFileEntry
+import com.example.shareflow.domain.model.SharedStorageIndexState
 import com.example.shareflow.domain.model.SortDirection
 import com.example.shareflow.domain.model.StorageSummary
 import com.example.shareflow.domain.repository.FileManagerRepository
@@ -96,7 +98,8 @@ data class FileManagerUiState(
     val deleteTargets: List<LocalFileEntry> = emptyList(),
     val pendingTransferOperation: PendingTransferOperation? = null,
     val pendingTransferTargets: List<LocalFileEntry> = emptyList(),
-    val feedbackMessage: String? = null
+    val feedbackMessage: String? = null,
+    val sharedStorageState: SharedStorageIndexState = SharedStorageIndexState()
 ) {
     val isSelectionMode: Boolean get() = selectedUris.isNotEmpty()
     val currentDirectoryUri: String? get() = breadcrumbs.lastOrNull()?.uriString
@@ -147,7 +150,8 @@ class FileManagerViewModel(
         val entries: List<LocalFileEntry>,
         val query: String,
         val category: FileCategory?,
-        val sortSpec: FileSortSpec
+        val sortSpec: FileSortSpec,
+        val sharedAccessRevision: Long
     )
 
     private val pagingFilterFlow: Flow<PagingFilterParams> = _uiState
@@ -169,11 +173,20 @@ class FileManagerViewModel(
             if (params.searchQuery.isBlank()) 0L else SEARCH_DEBOUNCE_MS
         }
 
+    private val sharedAccessRevisionFlow: Flow<Long> = _uiState
+        .map { state ->
+            val s = state.sharedStorageState
+            val base = s.lastCompletedAtEpochMillis ?: 0L
+            (base * 31L) + (s.permissionStatus.ordinal * 7L) + s.indexedCount
+        }
+        .distinctUntilChanged()
+
     val pagedFiles: Flow<PagingData<LocalFileEntry>> = combine(
         pagingFilterFlow,
         allAccessibleEntries,
-        directoryEntries
-    ) { filter, accessible, dirEntries ->
+        directoryEntries,
+        sharedAccessRevisionFlow
+    ) { filter, accessible, dirEntries, revision ->
         val raw = when (filter.browseMode) {
             FileBrowseMode.DIRECTORY -> dirEntries
             FileBrowseMode.CATEGORY, FileBrowseMode.OVERVIEW -> accessible
@@ -182,7 +195,8 @@ class FileManagerViewModel(
             entries = raw,
             query = filter.searchQuery,
             category = filter.effectiveCategory,
-            sortSpec = filter.sortSpec
+            sortSpec = filter.sortSpec,
+            sharedAccessRevision = revision
         )
     }.distinctUntilChanged().flatMapLatest { key ->
         Pager(
@@ -193,23 +207,100 @@ class FileManagerViewModel(
                 enablePlaceholders = false
             ),
             pagingSourceFactory = {
-                FileListPagingSource(
-                    loadAllEntries = { key.entries },
-                    query = key.query,
-                    categoryFilter = key.category,
-                    sortSpec = key.sortSpec
-                )
+                val filter = _uiState.value
+                val useIndexedSql = filter.browseMode != FileBrowseMode.DIRECTORY &&
+                    sessionController.recentFiles.value.isEmpty() &&
+                    filter.sharedStorageState.isFullAccessActive
+                if (useIndexedSql) {
+                    fileManagerRepository.createIndexedPagingSource(
+                        category = key.category,
+                        searchQuery = key.query,
+                        sortSpec = key.sortSpec
+                    ) ?: FileListPagingSource(
+                        loadAllEntries = { key.entries },
+                        query = key.query,
+                        categoryFilter = key.category,
+                        sortSpec = key.sortSpec
+                    )
+                } else {
+                    FileListPagingSource(
+                        loadAllEntries = { key.entries },
+                        query = key.query,
+                        categoryFilter = key.category,
+                        sortSpec = key.sortSpec
+                    )
+                }
             }
         ).flow
     }.cachedIn(viewModelScope)
 
     init {
         val warmEntries = seedFromWarmCache()
+        observeSharedStorageState()
         observeStorageSummary()
         observeGrantedDirectories()
         observeSessionRecentFiles()
         observeStorageChanges()
         refreshCurrentView(silent = warmEntries.isNotEmpty())
+    }
+
+    private fun observeSharedStorageState() {
+        viewModelScope.launch {
+            var previousStatus: AllFilesAccessStatus? = null
+            fileManagerRepository.observeSharedStorageState().collect { sharedState ->
+                val wasFullAccess = previousStatus == AllFilesAccessStatus.GRANTED
+                previousStatus = sharedState.permissionStatus
+                _uiState.update { state ->
+                    state.copy(sharedStorageState = sharedState)
+                }
+                if (wasFullAccess && !sharedState.isFullAccessActive) {
+                    val curUri = _uiState.value.currentDirectoryUri
+                    if (_uiState.value.browseMode == FileBrowseMode.DIRECTORY &&
+                        curUri?.startsWith("file://") == true
+                    ) {
+                        directoryEntries.value = emptyList()
+                        exitToOverview()
+                    }
+                    refreshCurrentView(silent = true)
+                }
+            }
+        }
+    }
+
+    fun onAppResumed() {
+        viewModelScope.launch {
+            val changed = fileManagerRepository.recheckAllFilesAccessAndSync()
+            if (changed) {
+                refreshCurrentView(silent = true)
+            }
+        }
+    }
+
+    fun rescanSharedStorage() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            fileManagerRepository.recheckAllFilesAccessAndSync(forceRescan = true)
+            scanAccessibleMediaInternal()
+        }
+    }
+
+    fun openSharedStorageRoot(fallbackLabel: String = "Device Storage") {
+        val rootUri = fileManagerRepository.getSharedStorageRootUris().firstOrNull() ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    browseMode = FileBrowseMode.DIRECTORY,
+                    activeCategory = null,
+                    breadcrumbs = listOf(DirectoryBreadcrumb(rootUri, fallbackLabel)),
+                    currentDirectoryWritable = true,
+                    selectedUris = emptySet(),
+                    isLoading = true,
+                    errorMessage = null,
+                    isPermissionRevoked = false
+                )
+            }
+            loadDirectoryInternal(rootUri)
+        }
     }
 
     private fun seedFromWarmCache(): List<LocalFileEntry> {
@@ -340,6 +431,7 @@ class FileManagerViewModel(
             }
         }
 
+        val indexedSqlSummary = fileManagerRepository.queryIndexedCategorySummary()
         val (combinedList, summaries) = withContext(defaultDispatcher) {
             val combined: List<LocalFileEntry> = if (recent.isEmpty()) {
                 mediaList
@@ -349,7 +441,20 @@ class FileManagerViewModel(
                 for (item in mediaList) merged[item.uriString] = item
                 ArrayList(merged.values)
             }
-            combined to computeCategorySummaries(combined)
+            val computed = if (indexedSqlSummary != null && indexedSqlSummary.values.any { it.itemCount > 0 }) {
+                FileCategory.entries.associateWith { cat ->
+                    val sqlUsage = indexedSqlSummary[cat]
+                    val memFallback = computeCategorySummaries(combined)[cat]
+                    if (sqlUsage != null && sqlUsage.itemCount >= (memFallback?.count ?: 0)) {
+                        CategoryCountSummary(count = sqlUsage.itemCount, totalBytes = sqlUsage.bytesUsed)
+                    } else {
+                        memFallback ?: CategoryCountSummary()
+                    }
+                }
+            } else {
+                computeCategorySummaries(combined)
+            }
+            combined to computed
         }
 
         allAccessibleEntries.value = combinedList

@@ -171,6 +171,20 @@
     <string name="files_source_saf_doc">SAF Document</string>
     <string name="files_source_media_store">MediaStore</string>
     <string name="files_source_photo_picker">Photo Picker</string>
+    <string name="files_source_shared_storage">Device Storage</string>
+    <string name="files_all_files_prompt_title">Automatic Full Storage Access</string>
+    <string name="files_all_files_prompt_body">Grant All Files Access in Android Settings once so ShareFlow automatically discovers and indexes your photos, videos, audio, documents, APKs, archives, ShareKaro, and Downloads without picking folders manually.</string>
+    <string name="files_all_files_grant_action">Grant All Files Access</string>
+    <string name="files_all_files_revoked_title">All Files Access Was Revoked</string>
+    <string name="files_all_files_revoked_body">Direct shared-storage scanning stopped and cached broad-storage entries were cleared. Re-enable All Files Access in Settings or continue using SAF &amp; MediaStore fallback.</string>
+    <string name="files_all_files_fallback_action">Use SAF Fallback</string>
+    <string name="files_all_files_active_title">Full Shared Storage Active</string>
+    <string name="files_all_files_scanning_title">Indexing Shared Storage…</string>
+    <string name="files_all_files_scanning_body">Scanning %1$s files incrementally in the background (%2$s new/updated).</string>
+    <string name="files_all_files_ready_body">%1$s files indexed automatically across shared storage • %2$s</string>
+    <string name="files_all_files_browse_storage">Browse Storage</string>
+    <string name="files_all_files_rescan_action">Rescan</string>
+    <string name="files_all_files_settings_open_error">Could not open Android All Files Access settings automatically.</string>
     <string name="files_preview_title">Preview</string>
     <string name="files_preview_unsupported">Inline preview is not available for this file format.</string>
     <string name="files_preview_truncated_note">Showing up to the first 16 KB to keep memory usage low.</string>
@@ -1034,6 +1048,8 @@
     <string name="perm_camera_qr_body">ShareFlow uses the camera strictly to scan the receiver QR code for instant automatic pairing.</string>
     <string name="perm_install_unknown_title">Allow App Installations</string>
     <string name="perm_install_unknown_body">Android requires permission to install verified received applications via the system PackageInstaller. You will always confirm each installation.</string>
+    <string name="perm_all_files_title">All Files Access Required</string>
+    <string name="perm_all_files_body">Android requires enabling All Files Access for ShareFlow in Settings so it can automatically index shared storage (including Downloads, Documents, APKs, Archives, and ShareKaro) without manual folder selection.</string>
     <string name="perm_notifications_title">Transfer Notifications</string>
     <string name="perm_notifications_body">Allow notifications to display live file transfer progress and completion status.</string>
 

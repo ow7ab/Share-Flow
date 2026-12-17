@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.shareflow.data.local.database.dao.FavoriteFileDao
+import com.example.shareflow.data.local.database.dao.IndexedFileDao
 import com.example.shareflow.data.local.database.dao.MediaPlaybackDao
 import com.example.shareflow.data.local.database.dao.MusicPlaylistDao
 import com.example.shareflow.data.local.database.dao.StorageSnapshotDao
@@ -16,6 +17,7 @@ import com.example.shareflow.data.local.database.dao.TrustedDeviceDao
 import com.example.shareflow.data.local.database.dao.VaultConfigDao
 import com.example.shareflow.data.local.database.dao.VaultItemDao
 import com.example.shareflow.data.local.database.entity.FavoriteFileEntity
+import com.example.shareflow.data.local.database.entity.IndexedFileEntity
 import com.example.shareflow.data.local.database.entity.MediaPlaybackStateEntity
 import com.example.shareflow.data.local.database.entity.MusicPlaylistEntity
 import com.example.shareflow.data.local.database.entity.MusicPlaylistTrackEntity
@@ -46,9 +48,10 @@ import com.example.shareflow.data.local.database.entity.VaultItemEntity
         MusicPlaylistTrackEntity::class,
         VaultConfigEntity::class,
         FavoriteFileEntity::class,
-        StorageSnapshotEntity::class
+        StorageSnapshotEntity::class,
+        IndexedFileEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class ShareFlowDatabase : RoomDatabase() {
@@ -61,6 +64,7 @@ abstract class ShareFlowDatabase : RoomDatabase() {
     abstract fun vaultConfigDao(): VaultConfigDao
     abstract fun favoriteFileDao(): FavoriteFileDao
     abstract fun storageSnapshotDao(): StorageSnapshotDao
+    abstract fun indexedFileDao(): IndexedFileDao
 
     companion object {
         const val DATABASE_NAME = "shareflow_local.db"
@@ -385,6 +389,59 @@ abstract class ShareFlowDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Safe non-destructive migration from v6 to v7:
+         * - Creates `indexed_files` table and composite query indexes for incremental
+         *   shared-storage discovery and paginated File Manager browsing.
+         * - Preserves 100% of existing rows across all tables.
+         */
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `indexed_files` (
+                        `canonical_path` TEXT NOT NULL,
+                        `uri_string` TEXT NOT NULL,
+                        `display_name` TEXT NOT NULL,
+                        `mime_type` TEXT NOT NULL,
+                        `size_bytes` INTEGER NOT NULL,
+                        `last_modified_epoch_millis` INTEGER NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `is_directory` INTEGER NOT NULL,
+                        `parent_path` TEXT NOT NULL,
+                        `root_path` TEXT NOT NULL,
+                        `is_download` INTEGER NOT NULL,
+                        `can_read` INTEGER NOT NULL,
+                        `can_write` INTEGER NOT NULL,
+                        `indexed_at_epoch_millis` INTEGER NOT NULL,
+                        PRIMARY KEY(`canonical_path`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_indexed_files_category_last_modified` ON `indexed_files` (`category`, `last_modified_epoch_millis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_indexed_files_is_download_last_modified` ON `indexed_files` (`is_download`, `last_modified_epoch_millis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_indexed_files_parent_path_display_name` ON `indexed_files` (`parent_path`, `display_name`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_indexed_files_display_name` ON `indexed_files` (`display_name`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_indexed_files_size_bytes` ON `indexed_files` (`size_bytes`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_indexed_files_last_modified_epoch_millis` ON `indexed_files` (`last_modified_epoch_millis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_indexed_files_uri_string` ON `indexed_files` (`uri_string`)"
+                )
+            }
+        }
+
         fun create(context: Context): ShareFlowDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -397,7 +454,8 @@ abstract class ShareFlowDatabase : RoomDatabase() {
                     MIGRATION_2_3,
                     MIGRATION_3_4,
                     MIGRATION_4_5,
-                    MIGRATION_5_6
+                    MIGRATION_5_6,
+                    MIGRATION_6_7
                 )
                 .build()
     }
