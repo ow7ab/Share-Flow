@@ -2,8 +2,8 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <!--
         Android 12+ Splash Screen icon safe circle is 160dp inside a 288dp drawable.
-        With 14% transparent padding built into ic_shareflow_foreground_art, 160dp renders
-        the emblem cleanly at ~115dp with generous breathing room and zero edge clipping.
+        With 12.5% transparent padding built into ic_shareflow_foreground_art.png, 160dp renders
+        the official logo cleanly at ~120dp with generous breathing room and zero edge clipping.
     -->
     <item
         android:width="160dp"

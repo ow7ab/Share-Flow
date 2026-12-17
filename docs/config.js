@@ -19,7 +19,7 @@ window.SHAREFLOW_PORTAL_CONFIG = Object.freeze({
   // Real bundled project visuals; add real phone captures under docs/screenshots/ to extend the gallery automatically.
   galleryItems: Object.freeze([
     Object.freeze({
-      src: "assets/shareflow-icon.webp",
+      src: "assets/shareflow-icon.png",
       altAr: "شعار تطبيق Share Flow الرسمي لأندرويد",
       altEn: "Official Share Flow Android app icon",
       titleAr: "هوية Share Flow البصرية",

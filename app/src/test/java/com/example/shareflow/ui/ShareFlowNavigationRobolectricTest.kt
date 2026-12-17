@@ -119,7 +119,7 @@ class ShareFlowNavigationRobolectricTest {
         // Media tab is merged into Files & Media — no separate nav_item_media tab
         composeTestRule.onNodeWithTag("nav_item_media").assertDoesNotExist()
 
-        // 1. Unified Files & Media tab — Media Studio players + all 8 categories + drill-in
+        // 1. Unified Files & Media tab — Media Studio players + inline filters (Categories section removed)
         composeTestRule.onNodeWithTag("nav_item_files").performClick()
         waitForTag("files_screen_list")
         val filesList = composeTestRule.onNodeWithTag("files_screen_list")
@@ -142,14 +142,15 @@ class ShareFlowNavigationRobolectricTest {
             "files_category_downloads",
             "files_category_other_files"
         ).forEach { categoryTag ->
-            filesList.performScrollToNode(hasTestTag(categoryTag))
-            composeTestRule.onNodeWithTag(categoryTag).assertIsDisplayed()
+            org.junit.Assert.assertTrue(
+                "Removed category card $categoryTag must not appear in Files & Media",
+                composeTestRule.onAllNodesWithTag(categoryTag, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+            )
         }
-        filesList.performScrollToNode(hasTestTag("files_category_documents"))
-        composeTestRule.onNodeWithTag("files_category_documents").performClick()
-        waitForTag("files_category_detail_documents")
-        composeTestRule.onNodeWithTag("top_bar_back_button").performClick()
-        waitForTag("files_screen_list")
+        filesList.performScrollToNode(hasTestTag("files_inline_category_filters"))
+        composeTestRule.onNodeWithTag("files_inline_category_filters").assertIsDisplayed()
 
         // 2. Tools tab — streamlined 6 tools without Ready badges or removed utilities
         composeTestRule.onNodeWithTag("nav_item_tools").performClick()

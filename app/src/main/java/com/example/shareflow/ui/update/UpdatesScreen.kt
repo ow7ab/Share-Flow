@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,7 +70,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -95,7 +95,6 @@ import com.example.shareflow.core.designsystem.components.SecondaryActionButton
 import com.example.shareflow.core.designsystem.components.ShareFlowSignatureProgressBar
 import com.example.shareflow.core.designsystem.components.StatusPill
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
-import com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors
 import com.example.shareflow.core.designsystem.theme.ShareFlowMonoStyle
 import com.example.shareflow.core.di.LocalAppContainer
 import com.example.shareflow.data.update.CloudUpdateManager
@@ -273,19 +272,9 @@ fun UpdatesScreenContent(
     modifier: Modifier = Modifier
 ) {
     val spacing = ShareFlowDesign.spacing
-    val semantic = ShareFlowDesign.semanticColors
+    val glass = ShareFlowDesign.glass
     val locale = ShareFlowDesign.locale
     val isArabicLocale = locale.language.equals("ar", ignoreCase = true)
-
-    val brandGradient = remember {
-        Brush.linearGradient(
-            colors = listOf(
-                ShareFlowMarpleColors.Ruby,
-                ShareFlowMarpleColors.Coral,
-                ShareFlowMarpleColors.Peach
-            )
-        )
-    }
 
     val lastCheckedText = remember(diagnostics.lastCheckEpochMillis, locale) {
         if (diagnostics.lastCheckEpochMillis <= 0L) {
@@ -397,14 +386,13 @@ fun UpdatesScreenContent(
                                     modifier = Modifier
                                         .size(64.dp)
                                         .clip(RoundedCornerShape(18.dp))
-                                        .then(
-                                            if (semantic.isDark) {
-                                                Modifier.background(ShareFlowMarpleColors.Ruby)
-                                            } else {
-                                                Modifier.background(brandGradient)
-                                            }
+                                        .background(glass.cardElevatedBackground)
+                                        .border(
+                                            width = 1.dp,
+                                            color = glass.borderTop,
+                                            shape = RoundedCornerShape(18.dp)
                                         )
-                                        .padding(6.dp),
+                                        .padding(4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     ShareFlowBrandLogoImage(

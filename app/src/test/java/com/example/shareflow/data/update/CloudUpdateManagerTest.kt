@@ -60,8 +60,8 @@ class CloudUpdateManagerTest {
 
     @Test
     fun `version metadata and default official website manifest URL are valid and consistent`() {
-        assertTrue("VERSION_CODE must be monotonic >= 1", BuildConfig.VERSION_CODE >= 1)
-        assertEquals("0.0.1", BuildConfig.VERSION_NAME)
+        assertTrue("VERSION_CODE must be monotonic >= 2", BuildConfig.VERSION_CODE >= 2)
+        assertEquals("0.0.2", BuildConfig.VERSION_NAME)
         assertTrue(
             "VERSION_NAME must follow semantic versioning X.Y.Z",
             Regex("^[0-9]+\\.[0-9]+\\.[0-9]+$").matches(BuildConfig.VERSION_NAME)

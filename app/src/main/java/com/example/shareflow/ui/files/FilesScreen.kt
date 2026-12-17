@@ -86,7 +86,6 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.example.R
 import com.example.shareflow.core.common.SafDocumentInspector
-import com.example.shareflow.core.designsystem.components.CategoryCard
 import com.example.shareflow.core.designsystem.components.ConfirmationDialog
 import com.example.shareflow.core.designsystem.components.EmptyState
 import com.example.shareflow.core.designsystem.components.ErrorState
@@ -237,7 +236,7 @@ fun FileCategoryDetailScreen(
 internal fun FileManagerHost(
     viewModel: FileManagerViewModel,
     fixedCategory: FilesHubCategory?,
-    onOpenCategoryRoute: (FilesHubCategory) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onOpenCategoryRoute: (FilesHubCategory) -> Unit = {},
     onNavigateBack: (() -> Unit)?,
     onNavigateToSend: () -> Unit,
     onNavigateToStorageAnalyzer: () -> Unit,
@@ -608,7 +607,6 @@ internal fun FileManagerHost(
                 )
             },
             onScanMedia = viewModel::scanAccessibleMedia,
-            onOpenCategory = onOpenCategoryRoute,
             onNavigateToRoute = onNavigateToRoute,
             onSelectOverviewCategory = viewModel::setOverviewCategoryFilter,
             onOpenGrantedDirectory = viewModel::openGrantedDirectory,
@@ -658,7 +656,6 @@ private fun FileManagerBody(
     onPickFiles: () -> Unit,
     onPickMedia: () -> Unit,
     onScanMedia: () -> Unit,
-    onOpenCategory: (FilesHubCategory) -> Unit,
     onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
@@ -778,7 +775,6 @@ private fun FileManagerBody(
                             onPickFiles = onPickFiles,
                             onPickMedia = onPickMedia,
                             onScanMedia = onScanMedia,
-                            onOpenCategory = onOpenCategory,
                             onNavigateToRoute = onNavigateToRoute,
                             onSelectOverviewCategory = onSelectOverviewCategory,
                             onOpenGrantedDirectory = onOpenGrantedDirectory,
@@ -865,7 +861,6 @@ private fun FileManagerBody(
                             onPickFiles = onPickFiles,
                             onPickMedia = onPickMedia,
                             onScanMedia = onScanMedia,
-                            onOpenCategory = onOpenCategory,
                             onNavigateToRoute = onNavigateToRoute,
                             onSelectOverviewCategory = onSelectOverviewCategory,
                             onOpenGrantedDirectory = onOpenGrantedDirectory,
@@ -944,7 +939,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewHeaderListIte
     onPickFiles: () -> Unit,
     onPickMedia: () -> Unit,
     onScanMedia: () -> Unit,
-    onOpenCategory: (FilesHubCategory) -> Unit,
     onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
@@ -953,8 +947,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewHeaderListIte
     onRescanSharedStorage: () -> Unit,
     onNavigateToStorageAnalyzer: () -> Unit
 ) {
-    val categoryRows = FilesHubCategory.entries.chunked(2)
-
     item(key = "overview_media_players") {
         OverviewMediaPlayersSection(
             summaries = uiState.categorySummaries,
@@ -996,20 +988,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewHeaderListIte
         )
     }
 
-    item(key = "overview_categories_header") {
-        SectionHeader(title = stringResource(R.string.files_section_categories))
-    }
-
-    categoryRows.forEachIndexed { rowIdx, pair ->
-        item(key = "overview_category_row_$rowIdx") {
-            CategoryPairRow(
-                pair = pair,
-                summaries = uiState.categorySummaries,
-                onOpenCategory = onOpenCategory
-            )
-        }
-    }
-
     item(key = "overview_accessible_header") {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1044,7 +1022,6 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.overviewHeaderGr
     onPickFiles: () -> Unit,
     onPickMedia: () -> Unit,
     onScanMedia: () -> Unit,
-    onOpenCategory: (FilesHubCategory) -> Unit,
     onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
@@ -1053,8 +1030,6 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.overviewHeaderGr
     onRescanSharedStorage: () -> Unit,
     onNavigateToStorageAnalyzer: () -> Unit
 ) {
-    val categoryRows = FilesHubCategory.entries.chunked(2)
-
     item(span = { GridItemSpan(maxLineSpan) }, key = "grid_overview_media_players") {
         OverviewMediaPlayersSection(
             summaries = uiState.categorySummaries,
@@ -1094,20 +1069,6 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.overviewHeaderGr
             onBrowseSharedStorage = onBrowseSharedStorage,
             onRescanSharedStorage = onRescanSharedStorage
         )
-    }
-
-    item(span = { GridItemSpan(maxLineSpan) }, key = "grid_overview_categories_header") {
-        SectionHeader(title = stringResource(R.string.files_section_categories))
-    }
-
-    categoryRows.forEachIndexed { rowIdx, pair ->
-        item(span = { GridItemSpan(maxLineSpan) }, key = "grid_overview_category_row_$rowIdx") {
-            CategoryPairRow(
-                pair = pair,
-                summaries = uiState.categorySummaries,
-                onOpenCategory = onOpenCategory
-            )
-        }
     }
 
     item(span = { GridItemSpan(maxLineSpan) }, key = "grid_overview_accessible_header") {
@@ -1605,46 +1566,6 @@ private fun OverviewDirectoriesSection(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun CategoryPairRow(
-    pair: List<FilesHubCategory>,
-    summaries: Map<FileCategory, CategoryCountSummary>,
-    onOpenCategory: (FilesHubCategory) -> Unit
-) {
-    val spacing = ShareFlowDesign.spacing
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
-    ) {
-        pair.forEach { cat ->
-            val summaryData = summaries[cat.domainCategory] ?: CategoryCountSummary()
-            val (catContainer, catContent) = when (cat.domainCategory) {
-                FileCategory.IMAGES, FileCategory.APKS ->
-                    MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                FileCategory.VIDEOS, FileCategory.AUDIO ->
-                    MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-                else ->
-                    MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-            }
-            CategoryCard(
-                title = stringResource(cat.titleRes),
-                icon = cat.icon,
-                itemCount = summaryData.count,
-                totalBytes = summaryData.totalBytes,
-                accentContainerColor = catContainer,
-                accentContentColor = catContent,
-                onClick = { onOpenCategory(cat) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("files_category_${cat.name.lowercase()}")
-            )
-        }
-        if (pair.size == 1) {
-            Spacer(modifier = Modifier.weight(1f))
         }
     }
 }

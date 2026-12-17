@@ -248,52 +248,27 @@ private fun OnboardingWelcomePage(
         Spacer(modifier = Modifier.height(spacing.xs))
 
         // Official ShareFlow hero badge
-        val isDarkWelcome = ShareFlowDesign.glass.isDark
-        val darkActiveBorder = ShareFlowDesign.glass.activeBorder
+        val glass = ShareFlowDesign.glass
         Box(
             modifier = Modifier
                 .size(78.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .then(
-                    if (isDarkWelcome) {
-                        Modifier.background(ShareFlowMarpleColors.Ruby)
-                    } else {
-                        Modifier.background(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    ShareFlowMarpleColors.Ruby,
-                                    ShareFlowMarpleColors.Coral,
-                                    ShareFlowMarpleColors.Peach
-                                )
-                            )
-                        )
-                    }
-                )
-                .then(
-                    if (isDarkWelcome) {
-                        Modifier.border(
-                            width = 1.5.dp,
-                            color = darkActiveBorder,
-                            shape = RoundedCornerShape(24.dp)
-                        )
-                    } else {
-                        Modifier.border(
-                            width = 1.5.dp,
-                            brush = ShareFlowBrandGradients.signatureBorder(alpha = 0.9f),
-                            shape = RoundedCornerShape(24.dp)
-                        )
-                    }
+                .background(glass.cardElevatedBackground)
+                .border(
+                    width = 1.dp,
+                    color = glass.borderTop,
+                    shape = RoundedCornerShape(24.dp)
                 ),
             contentAlignment = Alignment.Center
         ) {
             ShareFlowBrandLogoImage(
                 drawableResId = R.drawable.ic_shareflow_foreground_art,
                 contentDescription = stringResource(R.string.onboarding_app_icon_cd),
-                targetSize = 60.dp,
+                targetSize = 64.dp,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(60.dp)
-                    .padding(3.dp)
+                    .size(64.dp)
+                    .padding(2.dp)
             )
         }
 

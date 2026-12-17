@@ -532,10 +532,10 @@ private fun CompactHomeHeaderRow(
                 ShareFlowBrandLogoImage(
                     drawableResId = R.drawable.ic_shareflow_foreground_art,
                     contentDescription = stringResource(R.string.cd_app_logo),
-                    targetSize = 32.dp,
+                    targetSize = 36.dp,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(36.dp)
                         .testTag("home_brand_logo")
                 )
             }

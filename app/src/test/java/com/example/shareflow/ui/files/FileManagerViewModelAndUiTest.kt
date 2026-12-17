@@ -244,15 +244,16 @@ class FileManagerViewModelAndUiTest {
             advanceUntilIdle()
             composeTestRule.waitForIdle()
 
-            // Verify unified Media Players, storage indicator & all 8 categories exist in one screen
+            // Verify unified Media Players, storage indicator & inline filters without removed Categories grid
             composeTestRule.onNodeWithTag("files_unified_media_players").assertIsDisplayed()
             composeTestRule.onNodeWithTag("media_card_photos").assertIsDisplayed()
             composeTestRule.onNodeWithTag("media_card_videos").assertIsDisplayed()
             composeTestRule.onNodeWithTag("media_card_music").assertIsDisplayed()
             composeTestRule.onNodeWithTag("files_storage_indicator").assertIsDisplayed()
             composeTestRule.onNodeWithTag("files_screen_list")
-                .performScrollToNode(hasTestTag("files_category_archives"))
-            composeTestRule.onNodeWithTag("files_category_archives").assertIsDisplayed()
+                .performScrollToNode(hasTestTag("files_inline_category_filters"))
+            composeTestRule.onNodeWithTag("files_inline_category_filters").assertIsDisplayed()
+            assertTrue(composeTestRule.onAllNodesWithTag("files_category_archives").fetchSemanticsNodes().isEmpty())
 
             // Toggle to Grid view and back to List view
             composeTestRule.onNodeWithTag("files_layout_toggle").performClick()

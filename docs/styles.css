@@ -335,7 +335,6 @@ html[data-theme="light"] .ambient-orb {
   background: transparent;
   border: none;
   flex-shrink: 0;
-  filter: drop-shadow(0 6px 14px rgba(var(--color-primary-rgb), 0.42));
 }
 
 .brand-text {
@@ -813,7 +812,6 @@ html[data-theme="light"] .ambient-orb {
   object-fit: contain;
   background: transparent;
   border: none;
-  filter: drop-shadow(0 16px 32px rgba(var(--color-primary-rgb), 0.55));
 }
 
 .spotlight-title {

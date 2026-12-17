@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -292,6 +294,10 @@ object TransferNotificationBuilder {
             ensureNotificationChannels(appCtx)
         }
 
+        val largeIcon: Bitmap? = runCatching {
+            BitmapFactory.decodeResource(appCtx.resources, R.mipmap.ic_launcher)
+        }.getOrNull()
+
         return NotificationCompat.Builder(appCtx, CHANNEL_ID_PROGRESS)
             .setSmallIcon(R.drawable.ic_notification_transfer)
             .setColor(ContextCompat.getColor(appCtx, R.color.shareflow_brand_ruby))
@@ -305,6 +311,11 @@ object TransferNotificationBuilder {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(buildOpenTransferProgressPendingIntent(appCtx))
+            .apply {
+                if (largeIcon != null) {
+                    setLargeIcon(largeIcon)
+                }
+            }
             .addAction(
                 0,
                 appCtx.getString(R.string.transfer_notif_action_cancel),
@@ -342,6 +353,10 @@ object TransferNotificationBuilder {
             )
         }
 
+        val largeIcon: Bitmap? = runCatching {
+            BitmapFactory.decodeResource(appCtx.resources, R.mipmap.ic_launcher)
+        }.getOrNull()
+
         return NotificationCompat.Builder(appCtx, CHANNEL_ID_STATUS)
             .setSmallIcon(R.drawable.ic_notification_transfer)
             .setColor(ContextCompat.getColor(appCtx, R.color.shareflow_brand_ruby))
@@ -352,6 +367,11 @@ object TransferNotificationBuilder {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(buildOpenTransferProgressPendingIntent(appCtx))
+            .apply {
+                if (largeIcon != null) {
+                    setLargeIcon(largeIcon)
+                }
+            }
             .build()
     }
 }
