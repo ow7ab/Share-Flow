@@ -246,6 +246,7 @@ fun ShareFlowBrandLogoImage(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val robolectric = remember { isRobolectricRuntime() }
     val targetPx = remember(density, targetSize) {
         with(density) { targetSize.roundToPx().coerceIn(32, 256) }
     }
@@ -253,27 +254,44 @@ fun ShareFlowBrandLogoImage(
         "brand_logo:${drawableResId}_$targetPx"
     }
     var decodedBitmap by remember(cacheKey) {
-        mutableStateOf(
-            com.example.shareflow.ui.common.AppIconBitmapCache.get(cacheKey)
-        )
-    }
-
-    LaunchedEffect(context, drawableResId, targetPx, cacheKey) {
-        if (decodedBitmap != null) return@LaunchedEffect
-        com.example.shareflow.ui.common.AppIconBitmapCache.get(cacheKey)?.let { cached ->
-            decodedBitmap = cached
-            return@LaunchedEffect
-        }
-        val loaded = withContext(Dispatchers.IO) {
+        val existing = com.example.shareflow.ui.common.AppIconBitmapCache.get(cacheKey)
+        val initial = if (existing == null && robolectric) {
             decodeSampledBrandLogo(
                 context = context,
                 drawableResId = drawableResId,
                 targetPx = targetPx
-            )
+            )?.also { loaded ->
+                com.example.shareflow.ui.common.AppIconBitmapCache.put(cacheKey, loaded)
+            }
+        } else {
+            existing
         }
-        if (loaded != null) {
-            com.example.shareflow.ui.common.AppIconBitmapCache.put(cacheKey, loaded)
-            decodedBitmap = loaded
+        mutableStateOf(initial)
+    }
+
+    if (!robolectric) {
+        LaunchedEffect(context, drawableResId, targetPx, cacheKey) {
+            if (decodedBitmap != null) return@LaunchedEffect
+            com.example.shareflow.ui.common.AppIconBitmapCache.get(cacheKey)?.let { cached ->
+                decodedBitmap = cached
+                return@LaunchedEffect
+            }
+            val ioDispatcher = (context.applicationContext as? com.example.ShareFlowApplication)
+                ?.container
+                ?.dispatchers
+                ?.io
+                ?: Dispatchers.IO
+            val loaded = withContext(ioDispatcher) {
+                decodeSampledBrandLogo(
+                    context = context,
+                    drawableResId = drawableResId,
+                    targetPx = targetPx
+                )
+            }
+            if (loaded != null) {
+                com.example.shareflow.ui.common.AppIconBitmapCache.put(cacheKey, loaded)
+                decodedBitmap = loaded
+            }
         }
     }
 

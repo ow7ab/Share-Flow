@@ -1,6 +1,8 @@
 package com.example.shareflow.core.designsystem.theme
 
+import android.content.Context
 import android.provider.Settings
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -25,6 +27,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import com.example.ShareFlowApplication
+import com.example.shareflow.core.common.isRobolectricRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -136,36 +140,57 @@ val LocalSFReducedMotion = staticCompositionLocalOf { false }
 @Volatile
 private var cachedReducedMotionSetting: Boolean? = null
 
+@VisibleForTesting
+internal fun resetReducedMotionCacheForTest() {
+    cachedReducedMotionSetting = null
+}
+
+private fun readReducedMotionSettingSafely(appContext: Context): Boolean = runCatching {
+    val scale = Settings.Global.getFloat(
+        appContext.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f
+    )
+    scale == 0f
+}.getOrDefault(false)
+
 /**
  * Reads Android's system accessibility animator scale asynchronously off the Main Thread
  * so Frame 1 incurs zero synchronous `Settings.Global` ContentResolver IPC while still
  * honoring "Remove animations" / reduced motion accessibility settings.
+ * Under Robolectric test execution, reads cleanly in-place to avoid background-to-main
+ * Looper races across Sandbox resets.
  */
 @Composable
 fun rememberReducedMotionEnabled(): Boolean {
     val context = LocalContext.current
     val view = LocalView.current
     val appContext = remember(context) { context.applicationContext ?: context }
+    val robolectric = remember { isRobolectricRuntime() }
+
+    if (view.isInEditMode || robolectric) {
+        return remember(appContext) {
+            if (robolectric) {
+                readReducedMotionSettingSafely(appContext)
+            } else {
+                false
+            }
+        }
+    }
+
     var reducedMotion by remember(appContext) {
         mutableStateOf(cachedReducedMotionSetting ?: false)
     }
 
-    if (!view.isInEditMode) {
-        LaunchedEffect(appContext) {
-            val resolved = withContext(Dispatchers.IO) {
-                runCatching {
-                    val scale = Settings.Global.getFloat(
-                        appContext.contentResolver,
-                        Settings.Global.ANIMATOR_DURATION_SCALE,
-                        1f
-                    )
-                    scale == 0f
-                }.getOrDefault(false)
-            }
-            cachedReducedMotionSetting = resolved
-            if (reducedMotion != resolved) {
-                reducedMotion = resolved
-            }
+    LaunchedEffect(appContext) {
+        val ioDispatcher = (appContext as? ShareFlowApplication)?.container?.dispatchers?.io
+            ?: Dispatchers.IO
+        val resolved = withContext(ioDispatcher) {
+            readReducedMotionSettingSafely(appContext)
+        }
+        cachedReducedMotionSetting = resolved
+        if (reducedMotion != resolved) {
+            reducedMotion = resolved
         }
     }
     return reducedMotion

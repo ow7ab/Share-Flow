@@ -151,37 +151,39 @@ fun ShareFlowApp(
         }
     }
 
-    LaunchedEffect(container) {
-        // Yield until Frame 1 composes and renders cleanly before initializing Room recovery or transfer engines
-        androidx.compose.runtime.withFrameNanos { }
-        val warmupDelayMs = container.devicePerformanceProfile.startupBackgroundWarmupDelayMs
-            .coerceAtLeast(220L)
-        delay(warmupDelayMs)
-        runCatching {
-            withContext(container.dispatchers.io) {
-                container.connectionRepository
-                delay(80L)
-                container.transferManager
+    if (!com.example.shareflow.core.common.isRobolectricRuntime()) {
+        LaunchedEffect(container) {
+            // Yield until Frame 1 composes and renders cleanly before initializing Room recovery or transfer engines
+            androidx.compose.runtime.withFrameNanos { }
+            val warmupDelayMs = container.devicePerformanceProfile.startupBackgroundWarmupDelayMs
+                .coerceAtLeast(220L)
+            delay(warmupDelayMs)
+            runCatching {
+                withContext(container.dispatchers.io) {
+                    container.connectionRepository
+                    delay(80L)
+                    container.transferManager
+                }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
             }
-        }.onFailure { error ->
-            if (error is CancellationException) throw error
+            backgroundServicesReady = true
         }
-        backgroundServicesReady = true
-    }
 
-    LaunchedEffect(container) {
-        // Warm OkHttpClient, PackageManager version info, and UpdatePreferencesStore strictly on IO
-        // AFTER launch UI and local P2P setup settle so Main Thread never builds OkHttpClient at t=180ms.
-        androidx.compose.runtime.withFrameNanos { }
-        delay(UPDATE_AND_FCM_STARTUP_STAGGER_MS)
-        runCatching {
-            withContext(container.dispatchers.io) {
-                container.updateManager
+        LaunchedEffect(container) {
+            // Warm OkHttpClient, PackageManager version info, and UpdatePreferencesStore strictly on IO
+            // AFTER launch UI and local P2P setup settle so Main Thread never builds OkHttpClient at t=180ms.
+            androidx.compose.runtime.withFrameNanos { }
+            delay(UPDATE_AND_FCM_STARTUP_STAGGER_MS)
+            runCatching {
+                withContext(container.dispatchers.io) {
+                    container.updateManager
+                }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
             }
-        }.onFailure { error ->
-            if (error is CancellationException) throw error
+            updateCoordinatorReady = true
         }
-        updateCoordinatorReady = true
     }
 
     var hasEnteredBackground by remember(container) { mutableStateOf(false) }

@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -20,6 +19,7 @@ import com.example.shareflow.data.update.GitHubReleasesParser
 import com.example.shareflow.data.update.UpdateManager
 import com.example.shareflow.data.update.UpdatePreferencesStore
 import com.example.shareflow.navigation.ShareFlowRoutes
+import com.example.shareflow.network.transfer.TransferNotificationBuilder
 
 enum class PushNotificationHandlingOutcome {
     IGNORED_ALREADY_UP_TO_DATE,
@@ -129,9 +129,7 @@ class ShareFlowUpdateNotificationManager(
                 GitHubReleasesParser.formatVersionToken(payload.versionName)
             )
 
-        val largeIcon = runCatching {
-            BitmapFactory.decodeResource(appContext.resources, R.mipmap.ic_launcher)
-        }.getOrNull()
+        val largeIcon = TransferNotificationBuilder.getOrDecodeLauncherLargeIcon(appContext)
 
         val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_update)

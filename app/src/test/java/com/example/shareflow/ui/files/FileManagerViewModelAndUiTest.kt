@@ -229,12 +229,13 @@ class FileManagerViewModelAndUiTest {
                 defaultDispatcher = testDispatcher
             )
 
+            var openedCategory: FilesHubCategory? = null
             composeTestRule.setContent {
                 ShareFlowTheme {
                     FileManagerHost(
                         viewModel = viewModel,
                         fixedCategory = null,
-                        onOpenCategoryRoute = {},
+                        onOpenCategoryRoute = { openedCategory = it },
                         onNavigateBack = null,
                         onNavigateToSend = {},
                         onNavigateToStorageAnalyzer = {}
@@ -254,6 +255,27 @@ class FileManagerViewModelAndUiTest {
                 .performScrollToNode(hasTestTag("files_inline_category_filters"))
             composeTestRule.onNodeWithTag("files_inline_category_filters").assertIsDisplayed()
             assertTrue(composeTestRule.onAllNodesWithTag("files_category_archives").fetchSemanticsNodes().isEmpty())
+
+            // Filter inline by Archives and verify open-category callback action is wired
+            composeTestRule.onNodeWithTag("files_inline_category_filters")
+                .performScrollToNode(hasTestTag("files_filter_chip_archives"))
+            composeTestRule.onNodeWithTag("files_filter_chip_archives").performClick()
+            advanceUntilIdle()
+            composeTestRule.waitForIdle()
+            assertEquals(FileCategory.ARCHIVES, viewModel.uiState.value.overviewCategoryFilter)
+            assertEquals(1, viewModel.uiState.value.visibleEntriesCount)
+
+            composeTestRule.onNodeWithTag("files_open_filtered_category_button").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(FilesHubCategory.ARCHIVES, openedCategory)
+
+            composeTestRule.onNodeWithTag("files_inline_category_filters")
+                .performScrollToNode(hasTestTag("files_filter_chip_all"))
+            composeTestRule.onNodeWithTag("files_filter_chip_all").performClick()
+            advanceUntilIdle()
+            composeTestRule.waitForIdle()
+            org.junit.Assert.assertNull(viewModel.uiState.value.overviewCategoryFilter)
+            assertEquals(2, viewModel.uiState.value.visibleEntriesCount)
 
             // Toggle to Grid view and back to List view
             composeTestRule.onNodeWithTag("files_layout_toggle").performClick()

@@ -259,9 +259,9 @@ fun ShareFlowTheme(
     }
 
     val view = androidx.compose.ui.platform.LocalView.current
-    if (!view.isInEditMode) {
+    if (!view.isInEditMode && hostActivity != null) {
         androidx.compose.runtime.LaunchedEffect(isDarkTheme, hostActivity, view) {
-            val window = hostActivity?.window ?: return@LaunchedEffect
+            val window = hostActivity.window ?: return@LaunchedEffect
             val targetBgColor = if (isDarkTheme) {
                 ShareFlowMarpleColors.DarkBackground.toArgb()
             } else {

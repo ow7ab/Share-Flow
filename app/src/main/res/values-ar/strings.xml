@@ -1480,6 +1480,7 @@
     <string name="transfer_app_incomplete_package_warning">حزمة غير مكتملة — مكونات مطلوبة مفقودة</string>
     <string name="transfer_app_install_verified_action">تثبيت التطبيق</string>
     <string name="history_load_more_action">تحميل المزيد من السجل</string>
+    <string name="files_cd_open_category_detail">فتح عرض الفئة</string>
 </resources>
 
 

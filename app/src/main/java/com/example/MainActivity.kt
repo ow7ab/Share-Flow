@@ -134,7 +134,7 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         val appContainer = (application as ShareFlowApplication).container
         if (appContainer.isDatabaseInitialized) {
-            lifecycleScope.launch(Dispatchers.IO) {
+            lifecycleScope.launch(appContainer.dispatchers.io) {
                 runCatching { appContainer.fileManagerRepository.recheckAllFilesAccessAndSync() }
             }
         }

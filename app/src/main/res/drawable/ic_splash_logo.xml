@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <!--
-        Android 12+ Splash Screen icon safe circle is 160dp inside a 288dp drawable.
-        With 12.5% transparent padding built into ic_shareflow_foreground_art.png, 160dp renders
-        the official logo cleanly at ~120dp with generous breathing room and zero edge clipping.
+        Android 12+ SplashScreen icon container is 288dp x 288dp (masked to 240dp/192dp circle,
+        160dp safe zone). ic_shareflow_splash_art is a 1152x1152 (4x xxxhdpi) nodpi RGBA PNG with
+        the official ShareFlow swirl centered at 144dp height inside the 288dp canvas, preventing
+        system 160dp->288dp upscaling, blur, and circular-mask edge cropping across all densities.
     -->
     <item
-        android:width="160dp"
-        android:height="160dp"
-        android:drawable="@drawable/ic_shareflow_foreground_art"
-        android:gravity="center" />
+        android:width="288dp"
+        android:height="288dp"
+        android:gravity="center">
+        <bitmap
+            android:antialias="true"
+            android:filter="true"
+            android:gravity="fill"
+            android:src="@drawable/ic_shareflow_splash_art" />
+    </item>
 </layer-list>

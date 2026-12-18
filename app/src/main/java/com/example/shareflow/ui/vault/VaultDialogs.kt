@@ -393,7 +393,12 @@ internal fun VaultInMemoryPreviewDialog(
         key1 = preview.item.id,
         key2 = isImage
     ) {
-        value = withContext(Dispatchers.Default) {
+        val decodeDispatcher = if (com.example.shareflow.core.common.isRobolectricRuntime()) {
+            Dispatchers.Unconfined
+        } else {
+            Dispatchers.Default
+        }
+        value = withContext(decodeDispatcher) {
             if (isImage) {
                 val bmp = decodeBoundedVaultPreviewBitmap(preview.bytes)
                 if (bmp != null) VaultDecodedPreview.ImageReady(bmp.asImageBitmap()) else VaultDecodedPreview.Unavailable

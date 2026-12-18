@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Android
@@ -236,7 +237,7 @@ fun FileCategoryDetailScreen(
 internal fun FileManagerHost(
     viewModel: FileManagerViewModel,
     fixedCategory: FilesHubCategory?,
-    @Suppress("UNUSED_PARAMETER") onOpenCategoryRoute: (FilesHubCategory) -> Unit = {},
+    onOpenCategoryRoute: (FilesHubCategory) -> Unit = {},
     onNavigateBack: (() -> Unit)?,
     onNavigateToSend: () -> Unit,
     onNavigateToStorageAnalyzer: () -> Unit,
@@ -609,6 +610,7 @@ internal fun FileManagerHost(
             onScanMedia = viewModel::scanAccessibleMedia,
             onNavigateToRoute = onNavigateToRoute,
             onSelectOverviewCategory = viewModel::setOverviewCategoryFilter,
+            onOpenCategoryRoute = onOpenCategoryRoute,
             onOpenGrantedDirectory = viewModel::openGrantedDirectory,
             onRequestAllFilesAccess = { showAllFilesPermissionInfo = true },
             onBrowseSharedStorage = { viewModel.openSharedStorageRoot(deviceStorageLabel) },
@@ -658,6 +660,7 @@ private fun FileManagerBody(
     onScanMedia: () -> Unit,
     onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
+    onOpenCategoryRoute: (FilesHubCategory) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
     onRequestAllFilesAccess: () -> Unit,
     onBrowseSharedStorage: () -> Unit,
@@ -777,6 +780,7 @@ private fun FileManagerBody(
                             onScanMedia = onScanMedia,
                             onNavigateToRoute = onNavigateToRoute,
                             onSelectOverviewCategory = onSelectOverviewCategory,
+                            onOpenCategoryRoute = onOpenCategoryRoute,
                             onOpenGrantedDirectory = onOpenGrantedDirectory,
                             onRequestAllFilesAccess = onRequestAllFilesAccess,
                             onBrowseSharedStorage = onBrowseSharedStorage,
@@ -863,6 +867,7 @@ private fun FileManagerBody(
                             onScanMedia = onScanMedia,
                             onNavigateToRoute = onNavigateToRoute,
                             onSelectOverviewCategory = onSelectOverviewCategory,
+                            onOpenCategoryRoute = onOpenCategoryRoute,
                             onOpenGrantedDirectory = onOpenGrantedDirectory,
                             onRequestAllFilesAccess = onRequestAllFilesAccess,
                             onBrowseSharedStorage = onBrowseSharedStorage,
@@ -941,6 +946,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewHeaderListIte
     onScanMedia: () -> Unit,
     onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
+    onOpenCategoryRoute: (FilesHubCategory) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
     onRequestAllFilesAccess: () -> Unit,
     onBrowseSharedStorage: () -> Unit,
@@ -989,23 +995,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewHeaderListIte
     }
 
     item(key = "overview_accessible_header") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            SectionHeader(
-                title = stringResource(R.string.files_section_accessible),
-                modifier = Modifier.weight(1f)
-            )
-            if (uiState.visibleEntriesCount > 0) {
-                com.example.shareflow.core.designsystem.components.StatusPill(
-                    label = stringResource(R.string.files_auto_indexed_count_format, uiState.visibleEntriesCount),
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
-        }
+        OverviewAccessibleFilesHeader(
+            visibleEntriesCount = uiState.visibleEntriesCount,
+            overviewCategoryFilter = uiState.overviewCategoryFilter,
+            onOpenCategoryRoute = onOpenCategoryRoute
+        )
     }
 
     item(key = "overview_inline_category_chips") {
@@ -1024,6 +1018,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.overviewHeaderGr
     onScanMedia: () -> Unit,
     onNavigateToRoute: (String) -> Unit,
     onSelectOverviewCategory: (FileCategory?) -> Unit,
+    onOpenCategoryRoute: (FilesHubCategory) -> Unit,
     onOpenGrantedDirectory: (GrantedDirectory) -> Unit,
     onRequestAllFilesAccess: () -> Unit,
     onBrowseSharedStorage: () -> Unit,
@@ -1072,23 +1067,11 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.overviewHeaderGr
     }
 
     item(span = { GridItemSpan(maxLineSpan) }, key = "grid_overview_accessible_header") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            SectionHeader(
-                title = stringResource(R.string.files_section_accessible),
-                modifier = Modifier.weight(1f)
-            )
-            if (uiState.visibleEntriesCount > 0) {
-                com.example.shareflow.core.designsystem.components.StatusPill(
-                    label = stringResource(R.string.files_auto_indexed_count_format, uiState.visibleEntriesCount),
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
-        }
+        OverviewAccessibleFilesHeader(
+            visibleEntriesCount = uiState.visibleEntriesCount,
+            overviewCategoryFilter = uiState.overviewCategoryFilter,
+            onOpenCategoryRoute = onOpenCategoryRoute
+        )
     }
 
     item(span = { GridItemSpan(maxLineSpan) }, key = "grid_overview_inline_category_chips") {
@@ -1096,6 +1079,55 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.overviewHeaderGr
             selectedCategory = uiState.overviewCategoryFilter,
             onSelectCategory = onSelectOverviewCategory
         )
+    }
+}
+
+@Composable
+private fun OverviewAccessibleFilesHeader(
+    visibleEntriesCount: Int,
+    overviewCategoryFilter: FileCategory?,
+    onOpenCategoryRoute: (FilesHubCategory) -> Unit
+) {
+    val activeHubCategory = remember(overviewCategoryFilter) {
+        overviewCategoryFilter?.let { active ->
+            FilesHubCategory.entries.firstOrNull { it.domainCategory == active }
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        SectionHeader(
+            title = stringResource(R.string.files_section_accessible),
+            modifier = Modifier.weight(1f)
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (visibleEntriesCount > 0) {
+                StatusPill(
+                    label = stringResource(R.string.files_auto_indexed_count_format, visibleEntriesCount),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+            if (activeHubCategory != null) {
+                IconButton(
+                    onClick = { onOpenCategoryRoute(activeHubCategory) },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("files_open_filtered_category_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = stringResource(R.string.files_cd_open_category_detail),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1242,6 +1274,13 @@ private fun OverviewInlineCategoryFilterBar(
             androidx.compose.material3.FilterChip(
                 selected = selected,
                 onClick = { onSelectCategory(hubCat.domainCategory) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = hubCat.icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
                 label = { Text(stringResource(hubCat.titleRes)) },
                 shape = ShareFlowDesign.shapes.chip,
                 modifier = Modifier

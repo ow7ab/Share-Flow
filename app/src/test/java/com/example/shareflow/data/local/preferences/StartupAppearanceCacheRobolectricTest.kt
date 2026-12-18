@@ -46,6 +46,7 @@ class StartupAppearanceCacheRobolectricTest {
 
     @Before
     fun setUp() {
+        com.example.shareflow.core.designsystem.theme.resetReducedMotionCacheForTest()
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("shareflow_startup_appearance", Context.MODE_PRIVATE)
             .edit()
@@ -56,6 +57,7 @@ class StartupAppearanceCacheRobolectricTest {
     @org.junit.After
     fun tearDown() {
         shadowOf(Looper.getMainLooper()).idle()
+        com.example.shareflow.core.designsystem.theme.resetReducedMotionCacheForTest()
     }
 
     @Test

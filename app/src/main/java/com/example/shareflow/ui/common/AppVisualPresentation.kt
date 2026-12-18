@@ -69,6 +69,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Scale
 import com.example.R
+import com.example.shareflow.core.common.isRobolectricRuntime
 import com.example.shareflow.core.designsystem.theme.ShareFlowBrandGradients
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors
@@ -81,6 +82,7 @@ import com.example.shareflow.domain.model.TransferState
 import android.graphics.BitmapFactory
 import com.example.shareflow.data.apps.LogicalTransferGrouper
 import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,6 +95,9 @@ import kotlinx.coroutines.withContext
 object AppIconBitmapCache {
     private val cache = LruCache<String, ImageBitmap>(96)
 
+    private fun decodeDispatcher(): CoroutineDispatcher =
+        if (isRobolectricRuntime()) Dispatchers.Unconfined else Dispatchers.IO
+
     fun get(key: String): ImageBitmap? = synchronized(cache) { cache.get(key) }
 
     fun put(key: String, bitmap: ImageBitmap) {
@@ -103,7 +108,7 @@ object AppIconBitmapCache {
         if (packageName.isBlank()) return null
         val key = "pkg:$packageName"
         get(key)?.let { return it }
-        return withContext(Dispatchers.IO) {
+        return withContext(decodeDispatcher()) {
             runCatching {
                 val drawable = context.packageManager.getApplicationIcon(packageName)
                 val bitmap = drawable.toBitmap(width = sizePx, height = sizePx).asImageBitmap()
@@ -122,7 +127,7 @@ object AppIconBitmapCache {
         if (iconCachePath.isBlank()) return null
         val key = "cache:$iconCachePath:$maxSizePx"
         get(key)?.let { return it }
-        return withContext(Dispatchers.IO) {
+        return withContext(decodeDispatcher()) {
             runCatching {
                 val file = File(iconCachePath)
                 if (!file.exists() || !file.isFile || file.length() <= 0L) return@runCatching null
@@ -153,7 +158,7 @@ object AppIconBitmapCache {
         if (pathOrUri.isBlank()) return null
         val uriKey = "apk_uri:$pathOrUri"
         get(uriKey)?.let { return it }
-        return withContext(Dispatchers.IO) {
+        return withContext(decodeDispatcher()) {
             val resolvedFile = resolveLocalApkFile(pathOrUri) ?: return@withContext null
             val fileKey = "apk:${resolvedFile.absolutePath}:${resolvedFile.lastModified()}"
             get(fileKey)?.let { cached ->
@@ -213,7 +218,7 @@ object AppIconBitmapCache {
         val resolvedFile = resolveLocalApkFile(pathOrUri) ?: return null
         val key = "${resolvedFile.absolutePath}:${resolvedFile.lastModified()}"
         synchronized(labelCache) { labelCache.get(key) }?.let { return it }
-        return withContext(Dispatchers.IO) {
+        return withContext(decodeDispatcher()) {
             runCatching {
                 val pm = context.packageManager
                 val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -240,7 +245,7 @@ object AppIconBitmapCache {
         val resolvedFile = resolveLocalApkFile(pathOrUri) ?: return null
         val key = "${resolvedFile.absolutePath}:${resolvedFile.lastModified()}"
         synchronized(packageNameCache) { packageNameCache.get(key) }?.let { return it }
-        return withContext(Dispatchers.IO) {
+        return withContext(decodeDispatcher()) {
             runCatching {
                 val pm = context.packageManager
                 val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

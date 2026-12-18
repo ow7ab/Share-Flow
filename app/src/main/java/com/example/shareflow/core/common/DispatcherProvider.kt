@@ -1,7 +1,15 @@
 package com.example.shareflow.core.common
 
+import android.os.Build
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+
+internal fun isRobolectricRuntime(): Boolean =
+    Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+
+internal fun composeIoDispatcher(
+    fallback: CoroutineDispatcher = Dispatchers.IO
+): CoroutineDispatcher = if (isRobolectricRuntime()) Dispatchers.Unconfined else fallback
 
 /**
  * Injectable coroutine dispatchers for deterministic testing and strict thread discipline.

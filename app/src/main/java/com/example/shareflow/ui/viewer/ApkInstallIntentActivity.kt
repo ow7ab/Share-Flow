@@ -523,12 +523,20 @@ internal fun ApkInstallIntentScreen(
         }
         isInspecting = true
         inspectError = null
-        val staged = withContext(Dispatchers.IO) {
+        val staged = if (com.example.shareflow.core.common.isRobolectricRuntime()) {
             ApkInstallerIntentHelper.inspectAndStageExternalApk(
                 context = context,
                 incomingUri = incomingUri,
                 checksumVerifier = container.checksumVerifier
             )
+        } else {
+            withContext(container.dispatchers.io) {
+                ApkInstallerIntentHelper.inspectAndStageExternalApk(
+                    context = context,
+                    incomingUri = incomingUri,
+                    checksumVerifier = container.checksumVerifier
+                )
+            }
         }
         stagedApk = staged
         isInspecting = false

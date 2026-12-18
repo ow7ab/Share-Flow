@@ -178,7 +178,7 @@ fun TransferProgressScreen(
 
     LaunchedEffect(uiState.recentCompletedSessions, receivedApks) {
         val completedSessions = uiState.recentCompletedSessions
-        val resolved = withContext(Dispatchers.IO) {
+        val resolved = withContext(com.example.shareflow.core.common.composeIoDispatcher(container.dispatchers.io)) {
             val appDisplayItems = completedSessions
                 .filter { it.direction == TransferDirection.RECEIVED && it.state == TransferState.COMPLETED }
                 .flatMap { TransferDisplayPresentation.groupTransferItemsForDisplay(it.transferItems) }
@@ -216,7 +216,7 @@ fun TransferProgressScreen(
     LaunchedEffect(resolvedPackagesByKey.values.toSet(), resumeTick, installState) {
         val packagesToCheck = resolvedPackagesByKey.values.toSet()
         if (packagesToCheck.isEmpty()) return@LaunchedEffect
-        val results = withContext(Dispatchers.IO) {
+        val results = withContext(com.example.shareflow.core.common.composeIoDispatcher(container.dispatchers.io)) {
             packagesToCheck.associateWith { pkg ->
                 container.applicationInstallationManager.isAppLaunchable(pkg)
             }

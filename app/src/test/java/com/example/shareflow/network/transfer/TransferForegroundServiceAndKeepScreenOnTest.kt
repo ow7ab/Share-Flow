@@ -212,6 +212,38 @@ class TransferForegroundServiceAndKeepScreenOnTest {
     }
 
     @Test
+    fun `TransferNotificationBuilder caches launcher large icon bitmap and reuses same instance across updates`() {
+        TransferNotificationBuilder.clearLauncherLargeIconCacheForTest()
+        val firstBitmap = TransferNotificationBuilder.getOrDecodeLauncherLargeIcon(context)
+        val secondBitmap = TransferNotificationBuilder.getOrDecodeLauncherLargeIcon(context)
+
+        assertNotNull(firstBitmap)
+        assertFalse(firstBitmap!!.isRecycled)
+        org.junit.Assert.assertSame(firstBitmap, secondBitmap)
+
+        val snapshot = TransferNotificationBuilder.buildSnapshot(
+            context,
+            listOf(sampleSession()),
+            Locale.US
+        )
+        val progressA = TransferNotificationBuilder.buildProgressNotification(context, snapshot)
+        val progressB = TransferNotificationBuilder.buildProgressNotification(context, snapshot)
+        val completion = TransferNotificationBuilder.buildCompletionNotification(
+            context,
+            sampleSession(direction = TransferDirection.SENT, state = TransferState.COMPLETED)
+        )
+
+        val iconA = progressA.getLargeIcon()
+        val iconB = progressB.getLargeIcon()
+        val iconDone = completion.getLargeIcon()
+
+        assertNotNull(iconA)
+        assertNotNull(iconB)
+        assertNotNull(iconDone)
+        assertFalse(firstBitmap.isRecycled)
+    }
+
+    @Test
     fun `MainActivity extractDeepLinkRoute resolves transfer progress action and explicit route extra`() {
         val actionIntent = Intent(TransferNotificationBuilder.ACTION_OPEN_TRANSFER_PROGRESS)
         assertEquals(ShareFlowRoutes.TRANSFER_PROGRESS, MainActivity.extractDeepLinkRoute(actionIntent))

@@ -691,4 +691,122 @@ class UiFixesAndMediaStudioRobolectricTest {
         assertEquals("0.0.2", BuildConfig.VERSION_NAME)
         assertTrue("VERSION_CODE must be monotonic >= 2", BuildConfig.VERSION_CODE >= 2)
     }
+
+    @Test
+    fun `adaptive launcher icon and splash drawables preserve high resolution and stay within safe circular zones`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val res = context.resources
+
+        val adaptiveFgDrawable = androidx.core.content.ContextCompat.getDrawable(
+            context,
+            com.example.R.drawable.ic_launcher_foreground
+        )!!
+        assertEquals(adaptiveFgDrawable.intrinsicWidth, adaptiveFgDrawable.intrinsicHeight)
+
+        val splashDrawable = androidx.core.content.ContextCompat.getDrawable(
+            context,
+            com.example.R.drawable.ic_splash_logo
+        )!!
+        assertEquals(splashDrawable.intrinsicWidth, splashDrawable.intrinsicHeight)
+        assertTrue(
+            "Splash intrinsic bounds (288dp) must be larger than adaptive foreground bounds (108dp)",
+            splashDrawable.intrinsicWidth > adaptiveFgDrawable.intrinsicWidth
+        )
+
+        val adaptiveBmp = android.graphics.BitmapFactory.decodeResource(
+            res,
+            com.example.R.drawable.ic_shareflow_adaptive_fg
+        )!!
+        assertTrue("Adaptive foreground must be >= 864px", adaptiveBmp.width >= 864 && adaptiveBmp.height >= 864)
+        assertOpaquePixelsWithinSafeCircle(
+            bitmap = adaptiveBmp,
+            safeRadiusRatio = 33f / 108f,
+            label = "ic_shareflow_adaptive_fg (66dp safe circle inside 108dp)"
+        )
+
+        val splashBmp = android.graphics.BitmapFactory.decodeResource(
+            res,
+            com.example.R.drawable.ic_shareflow_splash_art
+        )!!
+        assertTrue("Splash art must be >= 1024px", splashBmp.width >= 1024 && splashBmp.height >= 1024)
+        assertOpaquePixelsWithinSafeCircle(
+            bitmap = splashBmp,
+            safeRadiusRatio = 96f / 288f,
+            label = "ic_shareflow_splash_art (192dp safe circle inside 288dp)"
+        )
+
+        val brandLogoBmp = android.graphics.BitmapFactory.decodeResource(
+            res,
+            com.example.R.drawable.ic_shareflow_foreground_art
+        )!!
+        assertTrue("Brand art must be >= 1024px", brandLogoBmp.width >= 1024 && brandLogoBmp.height >= 1024)
+
+        val adaptiveLauncher = androidx.core.content.ContextCompat.getDrawable(
+            context,
+            com.example.R.mipmap.ic_launcher
+        )
+        assertTrue(
+            "API 36 launcher icon must resolve as AdaptiveIconDrawable",
+            adaptiveLauncher is android.graphics.drawable.AdaptiveIconDrawable
+        )
+        val adaptiveIcon = adaptiveLauncher as android.graphics.drawable.AdaptiveIconDrawable
+        val bgDrawable = adaptiveIcon.background as android.graphics.drawable.GradientDrawable
+        assertEquals(Color.WHITE, bgDrawable.color?.defaultColor)
+        val fgDrawable = adaptiveIcon.foreground!!
+        assertEquals(fgDrawable.intrinsicWidth, fgDrawable.intrinsicHeight)
+        assertTrue(fgDrawable.intrinsicWidth > 0)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [25])
+    fun `legacy pre-API-26 launcher and round mipmap bitmaps render centered uncropped artwork with round mask`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val res = context.resources
+
+        val squareBmp = android.graphics.BitmapFactory.decodeResource(
+            res,
+            com.example.R.mipmap.ic_launcher
+        )!!
+        assertEquals(Color.WHITE, squareBmp.getPixel(0, 0))
+        assertEquals(Color.WHITE, squareBmp.getPixel(squareBmp.width - 1, squareBmp.height - 1))
+
+        val roundBmp = android.graphics.BitmapFactory.decodeResource(
+            res,
+            com.example.R.mipmap.ic_launcher_round
+        )!!
+        assertEquals(0, Color.alpha(roundBmp.getPixel(0, 0)))
+        assertEquals(255, Color.alpha(roundBmp.getPixel(roundBmp.width / 2, roundBmp.height / 2)))
+    }
+
+    private fun assertOpaquePixelsWithinSafeCircle(
+        bitmap: Bitmap,
+        safeRadiusRatio: Float,
+        label: String
+    ) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val cx = (w - 1) / 2f
+        val cy = (h - 1) / 2f
+        val maxAllowedRadius = w * safeRadiusRatio
+        var maxObservedRadius = 0f
+        var opaqueCount = 0
+        val row = IntArray(w)
+        for (y in 0 until h) {
+            bitmap.getPixels(row, 0, w, 0, y, w, 1)
+            for (x in 0 until w) {
+                if (Color.alpha(row[x]) > 16) {
+                    opaqueCount++
+                    val dx = x - cx
+                    val dy = y - cy
+                    val r = kotlin.math.sqrt(dx * dx + dy * dy)
+                    if (r > maxObservedRadius) maxObservedRadius = r
+                }
+            }
+        }
+        assertTrue("$label must contain artwork pixels", opaqueCount > 0)
+        assertTrue(
+            "$label had opaque pixel at radius $maxObservedRadius > safe limit $maxAllowedRadius",
+            maxObservedRadius <= maxAllowedRadius
+        )
+    }
 }

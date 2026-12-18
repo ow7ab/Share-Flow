@@ -1,14 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <!--
-        ic_shareflow_foreground_art is a transparent 512x512 RGBA PNG containing the official
-        approved Share Flow swirl logo scaled with aspect-ratio preservation (75% of canvas,
-        12.5% transparent safe margin on all sides). At 80dp inside the 108dp adaptive canvas,
-        the emblem spans ~60dp — safely inside Android's 66dp circular safe zone and 72dp mask.
+        ic_shareflow_adaptive_fg is a high-resolution (864x864 nodpi = 108dp @ 8x) transparent RGBA
+        PNG built from the official lossless logo master. The emblem spans 54dp inside the 108dp
+        adaptive canvas (75% of the 72dp visible viewport, safely inside the 66dp circular safe zone),
+        and the 108dp explicit layer dimensions prevent AdaptiveIconDrawable or OEM launchers from
+        upscaling a smaller intrinsic drawable and clipping the edges.
     -->
     <item
-        android:width="80dp"
-        android:height="80dp"
-        android:drawable="@drawable/ic_shareflow_foreground_art"
-        android:gravity="center" />
+        android:width="108dp"
+        android:height="108dp"
+        android:gravity="center">
+        <bitmap
+            android:antialias="true"
+            android:filter="true"
+            android:gravity="fill"
+            android:src="@drawable/ic_shareflow_adaptive_fg" />
+    </item>
 </layer-list>

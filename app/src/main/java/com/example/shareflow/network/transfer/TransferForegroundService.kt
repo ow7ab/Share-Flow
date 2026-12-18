@@ -284,6 +284,40 @@ object TransferNotificationBuilder {
         )
     }
 
+    @Volatile
+    private var cachedLauncherLargeIcon: Bitmap? = null
+    private val launcherIconLock = Any()
+
+    internal fun getOrDecodeLauncherLargeIcon(context: Context): Bitmap? {
+        cachedLauncherLargeIcon?.takeIf { !it.isRecycled }?.let { return it }
+        synchronized(launcherIconLock) {
+            cachedLauncherLargeIcon?.takeIf { !it.isRecycled }?.let { return it }
+            val appCtx = context.applicationContext ?: context
+            val decoded = runCatching {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = 8 // 1024x1024 nodpi -> compact crisp 128x128 notification largeIcon
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                BitmapFactory.decodeResource(
+                    appCtx.resources,
+                    R.drawable.ic_shareflow_foreground_art,
+                    opts
+                ) ?: BitmapFactory.decodeResource(appCtx.resources, R.mipmap.ic_launcher, opts)
+            }.getOrNull()
+            if (decoded != null && !decoded.isRecycled) {
+                cachedLauncherLargeIcon = decoded
+            }
+            return decoded
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun clearLauncherLargeIconCacheForTest() {
+        synchronized(launcherIconLock) {
+            cachedLauncherLargeIcon = null
+        }
+    }
+
     fun buildProgressNotification(
         context: Context,
         snapshot: TransferNotificationSnapshot,
@@ -294,9 +328,7 @@ object TransferNotificationBuilder {
             ensureNotificationChannels(appCtx)
         }
 
-        val largeIcon: Bitmap? = runCatching {
-            BitmapFactory.decodeResource(appCtx.resources, R.mipmap.ic_launcher)
-        }.getOrNull()
+        val largeIcon: Bitmap? = getOrDecodeLauncherLargeIcon(appCtx)
 
         return NotificationCompat.Builder(appCtx, CHANNEL_ID_PROGRESS)
             .setSmallIcon(R.drawable.ic_notification_transfer)
@@ -353,9 +385,7 @@ object TransferNotificationBuilder {
             )
         }
 
-        val largeIcon: Bitmap? = runCatching {
-            BitmapFactory.decodeResource(appCtx.resources, R.mipmap.ic_launcher)
-        }.getOrNull()
+        val largeIcon: Bitmap? = getOrDecodeLauncherLargeIcon(appCtx)
 
         return NotificationCompat.Builder(appCtx, CHANNEL_ID_STATUS)
             .setSmallIcon(R.drawable.ic_notification_transfer)
