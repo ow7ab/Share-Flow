@@ -1,15 +1,23 @@
 package com.example.shareflow.ui.media
 
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -30,28 +38,39 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,22 +103,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.R
 import com.example.shareflow.core.common.ShareFlowFormatters
+import com.example.shareflow.core.common.rememberPreviewImageRequest
+import com.example.shareflow.core.common.rememberThumbnailImageRequest
 import com.example.shareflow.core.designsystem.components.ConfirmationDialog
 import com.example.shareflow.core.designsystem.components.EmptyState
 import com.example.shareflow.core.designsystem.components.ErrorState
 import com.example.shareflow.core.designsystem.components.LoadingState
+import com.example.shareflow.core.designsystem.components.SFSnackbar
+import com.example.shareflow.core.designsystem.components.ShareFlowChipDefaults
 import com.example.shareflow.core.designsystem.components.ShareFlowTopBar
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMonoStyle
@@ -114,6 +137,22 @@ private val GALLERY_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(
     colors = listOf(
         Color.Transparent,
         Color.Black.copy(alpha = 0.66f)
+    )
+)
+
+private val GALLERY_VIEWER_TOP_SCRIM = Brush.verticalGradient(
+    colors = listOf(
+        Color.Black.copy(alpha = 0.78f),
+        Color.Black.copy(alpha = 0.35f),
+        Color.Transparent
+    )
+)
+
+private val GALLERY_VIEWER_BOTTOM_SCRIM = Brush.verticalGradient(
+    colors = listOf(
+        Color.Transparent,
+        Color.Black.copy(alpha = 0.55f),
+        Color.Black.copy(alpha = 0.85f)
     )
 )
 
@@ -140,6 +179,7 @@ fun ImageGalleryScreen(
     val spacing = ShareFlowDesign.spacing
     val locale = ShareFlowDesign.locale
     var vaultInspectImage by remember { mutableStateOf<MediaImageItem?>(null) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 50)
@@ -166,6 +206,14 @@ fun ImageGalleryScreen(
         }
     }
 
+    fun sendImages(images: List<MediaImageItem>) {
+        if (images.isEmpty()) return
+        container.localSessionController.addSelectedFiles(images.map { it.toViewerFileEntry() })
+        viewModel.clearSelection()
+        viewModel.closeViewer()
+        onNavigateToSend()
+    }
+
     vaultInspectImage?.let { img ->
         val entry = remember(img) { img.toViewerFileEntry() }
         CustomFileViewerDialog(
@@ -188,202 +236,339 @@ fun ImageGalleryScreen(
     }
 
     val viewerIdx = uiState.viewerIndex
-    if (viewerIdx != null && uiState.visibleImages.isNotEmpty()) {
-        BackHandler { viewModel.closeViewer() }
-        FullScreenImageViewer(
-            images = uiState.visibleImages,
-            initialIndex = viewerIdx,
-            showMetadata = uiState.showMetadataSheet,
-            onPageChanged = viewModel::updateViewerPage,
-            onClose = viewModel::closeViewer,
-            onToggleMetadata = viewModel::toggleMetadataSheet,
-            onShare = ::shareImage,
-            onSendWithShareFlow = { image ->
-                viewModel.closeViewer()
-                container.localSessionController.addSelectedFiles(listOf(image.toViewerFileEntry()))
-                onNavigateToSend()
-            },
-            onMoveToVault = { image -> vaultInspectImage = image },
-            onRequestDelete = viewModel::requestDelete
-        )
-    } else {
-        Scaffold(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("image_gallery_screen"),
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = {
-                SnackbarHost(hostState = snackbarHostState) { data ->
-                    com.example.shareflow.core.designsystem.components.SFSnackbar(snackbarData = data)
-                }
-            },
-            topBar = {
-                ShareFlowTopBar(
-                    title = stringResource(R.string.media_gallery_title),
-                    onNavigateBack = onNavigateBack,
-                    actions = {
-                        IconButton(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("gallery_add_photos_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AddPhotoAlternate,
-                                contentDescription = stringResource(R.string.media_gallery_pick_photos)
-                            )
-                        }
-                        IconButton(
-                            onClick = viewModel::refresh,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("gallery_refresh_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = stringResource(R.string.action_refresh)
-                            )
-                        }
-                    }
-                )
-            }
-        ) { innerPadding ->
-            Column(
+    val isViewerOpen = viewerIdx != null && uiState.visibleImages.isNotEmpty()
+
+    if (uiState.isSelectionMode && !isViewerOpen) {
+        BackHandler { viewModel.clearSelection() }
+    }
+
+    AnimatedContent(
+        targetState = isViewerOpen,
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "gallery_viewer_transition",
+        modifier = modifier.fillMaxSize()
+    ) { showFullscreen ->
+        if (showFullscreen && viewerIdx != null && uiState.visibleImages.isNotEmpty()) {
+            BackHandler { viewModel.closeViewer() }
+            FullScreenImageViewer(
+                images = uiState.visibleImages,
+                initialIndex = viewerIdx,
+                showMetadata = uiState.showMetadataSheet,
+                onPageChanged = viewModel::updateViewerPage,
+                onClose = viewModel::closeViewer,
+                onToggleMetadata = viewModel::toggleMetadataSheet,
+                onShare = ::shareImage,
+                onSendWithShareFlow = { image -> sendImages(listOf(image)) },
+                onMoveToVault = { image -> vaultInspectImage = image },
+                onRequestDelete = viewModel::requestDelete
+            )
+        } else {
+            Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (uiState.albums.isNotEmpty()) {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("gallery_album_chips"),
-                        contentPadding = PaddingValues(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
-                    ) {
-                        item(key = "album_all") {
-                            FilterChip(
-                                selected = uiState.selectedAlbum == null,
-                                onClick = { viewModel.selectAlbum(null) },
-                                label = {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.media_gallery_all_photos,
-                                            uiState.allImages.size
-                                        )
-                                    )
-                                },
-                                shape = ShareFlowDesign.shapes.chip,
-                                colors = com.example.shareflow.core.designsystem.components.ShareFlowChipDefaults.filterChipColors(),
-                                border = com.example.shareflow.core.designsystem.components.ShareFlowChipDefaults.filterChipBorder(selected = uiState.selectedAlbum == null),
-                                modifier = Modifier.testTag("gallery_album_chip_all")
-                            )
-                        }
-                        items(uiState.albums, key = { it.first }) { (albumName, count) ->
-                            val albumSelected = uiState.selectedAlbum == albumName
-                            FilterChip(
-                                selected = albumSelected,
-                                onClick = { viewModel.selectAlbum(albumName) },
-                                label = { Text(text = "$albumName ($count)") },
-                                shape = ShareFlowDesign.shapes.chip,
-                                colors = com.example.shareflow.core.designsystem.components.ShareFlowChipDefaults.filterChipColors(),
-                                border = com.example.shareflow.core.designsystem.components.ShareFlowChipDefaults.filterChipBorder(selected = albumSelected),
-                                modifier = Modifier.testTag("gallery_album_chip_${albumName.lowercase().replace(' ', '_')}")
-                            )
-                        }
+                    .testTag("image_gallery_screen"),
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState) { data ->
+                        SFSnackbar(snackbarData = data)
                     }
-                }
-
-                when {
-                    uiState.isLoading -> {
-                        LoadingState(
-                            message = stringResource(R.string.media_gallery_loading),
-                            modifier = Modifier.testTag("gallery_loading")
+                },
+                topBar = {
+                    if (uiState.isSelectionMode) {
+                        ShareFlowTopBar(
+                            title = stringResource(
+                                R.string.media_gallery_selected_count,
+                                uiState.selectedUris.size
+                            ),
+                            onNavigateBack = viewModel::clearSelection,
+                            actions = {
+                                IconButton(
+                                    onClick = viewModel::selectAllVisible,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("gallery_select_all_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.SelectAll,
+                                        contentDescription = stringResource(R.string.media_gallery_select_all)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { sendImages(uiState.selectedImages) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("gallery_selection_send_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = stringResource(R.string.files_action_send)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = viewModel::requestDeleteSelected,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("gallery_selection_delete_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DeleteOutline,
+                                        contentDescription = stringResource(R.string.action_delete),
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                IconButton(
+                                    onClick = viewModel::clearSelection,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("gallery_selection_close_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.media_gallery_clear_selection)
+                                    )
+                                }
+                            }
+                        )
+                    } else {
+                        ShareFlowTopBar(
+                            title = stringResource(R.string.media_gallery_title),
+                            onNavigateBack = onNavigateBack,
+                            actions = {
+                                Box {
+                                    IconButton(
+                                        onClick = { sortMenuExpanded = true },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("gallery_sort_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Sort,
+                                            contentDescription = stringResource(R.string.media_gallery_sort)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = sortMenuExpanded,
+                                        onDismissRequest = { sortMenuExpanded = false }
+                                    ) {
+                                        SortMenuItem(
+                                            label = stringResource(R.string.media_gallery_sort_newest),
+                                            selected = uiState.sortOrder == GallerySortOrder.NEWEST_FIRST,
+                                            testTag = "gallery_sort_newest",
+                                            onClick = {
+                                                sortMenuExpanded = false
+                                                viewModel.setSortOrder(GallerySortOrder.NEWEST_FIRST)
+                                            }
+                                        )
+                                        SortMenuItem(
+                                            label = stringResource(R.string.media_gallery_sort_oldest),
+                                            selected = uiState.sortOrder == GallerySortOrder.OLDEST_FIRST,
+                                            testTag = "gallery_sort_oldest",
+                                            onClick = {
+                                                sortMenuExpanded = false
+                                                viewModel.setSortOrder(GallerySortOrder.OLDEST_FIRST)
+                                            }
+                                        )
+                                        SortMenuItem(
+                                            label = stringResource(R.string.media_gallery_sort_largest),
+                                            selected = uiState.sortOrder == GallerySortOrder.LARGEST_FIRST,
+                                            testTag = "gallery_sort_largest",
+                                            onClick = {
+                                                sortMenuExpanded = false
+                                                viewModel.setSortOrder(GallerySortOrder.LARGEST_FIRST)
+                                            }
+                                        )
+                                        SortMenuItem(
+                                            label = stringResource(R.string.media_gallery_sort_name),
+                                            selected = uiState.sortOrder == GallerySortOrder.NAME_ASC,
+                                            testTag = "gallery_sort_name",
+                                            onClick = {
+                                                sortMenuExpanded = false
+                                                viewModel.setSortOrder(GallerySortOrder.NAME_ASC)
+                                            }
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("gallery_add_photos_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AddPhotoAlternate,
+                                        contentDescription = stringResource(R.string.media_gallery_pick_photos)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.refresh() },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("gallery_refresh_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = stringResource(R.string.action_refresh)
+                                    )
+                                }
+                            }
                         )
                     }
-                    uiState.errorMessage != null -> {
-                        Box(modifier = Modifier.padding(spacing.screenHorizontal)) {
-                            ErrorState(
-                                message = uiState.errorMessage.orEmpty(),
-                                onRetry = viewModel::refresh,
-                                modifier = Modifier.testTag("gallery_error")
-                            )
-                        }
-                    }
-                    uiState.visibleImages.isEmpty() -> {
-                        Box(modifier = Modifier.padding(spacing.screenHorizontal)) {
-                            EmptyState(
-                                icon = Icons.Filled.PhotoLibrary,
-                                title = stringResource(R.string.media_gallery_empty_title),
-                                body = stringResource(R.string.media_gallery_empty_body),
-                                actionLabel = stringResource(R.string.media_gallery_pick_photos),
-                                onAction = {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                                modifier = Modifier.testTag("gallery_empty_state")
-                            )
-                        }
-                    }
-                    else -> {
-                        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 112.dp),
+                }
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (uiState.albums.isNotEmpty()) {
+                        LazyRow(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("gallery_image_grid"),
+                                .fillMaxWidth()
+                                .testTag("gallery_album_chips"),
                             contentPadding = PaddingValues(
-                                start = spacing.sm,
-                                top = spacing.sm,
-                                end = spacing.sm,
-                                bottom = spacing.md + navBarBottom
+                                horizontal = spacing.screenHorizontal,
+                                vertical = spacing.xs
                             ),
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(spacing.xs)
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                         ) {
-                            itemsIndexed(
-                                items = uiState.visibleImages,
-                                key = { _, img -> img.uriString }
-                            ) { index, image ->
-                                val formattedSize = remember(image.sizeBytes, locale) {
-                                    ShareFlowFormatters.formatBytes(image.sizeBytes, locale)
-                                }
-                                val onTileClick = remember(index) { { viewModel.openViewer(index) } }
-                                val onTileDetails = remember(index) {
-                                    {
-                                        viewModel.openViewer(index)
-                                        viewModel.toggleMetadataSheet(true)
-                                    }
-                                }
-                                val onTileShare = remember(image.uriString) { { shareImage(image) } }
-                                val onTileSend = remember(image.uriString) {
-                                    {
-                                        container.localSessionController.addSelectedFiles(
-                                            listOf(image.toViewerFileEntry())
+                            item(key = "album_all") {
+                                FilterChip(
+                                    selected = uiState.selectedAlbum == null,
+                                    onClick = { viewModel.selectAlbum(null) },
+                                    label = {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.media_gallery_all_photos,
+                                                uiState.allImages.size
+                                            )
                                         )
-                                        onNavigateToSend()
-                                    }
-                                }
-                                val onTileMoveToVault = remember(image.uriString) { { vaultInspectImage = image } }
-                                val onTileDelete = remember(image.uriString) { { viewModel.requestDelete(image) } }
-                                GalleryGridTile(
-                                    image = image,
-                                    index = index,
-                                    formattedSize = formattedSize,
-                                    onClick = onTileClick,
-                                    onDetails = onTileDetails,
-                                    onShare = onTileShare,
-                                    onSend = onTileSend,
-                                    onMoveToVault = onTileMoveToVault,
-                                    onDelete = onTileDelete,
-                                    modifier = Modifier.testTag("gallery_grid_item_$index")
+                                    },
+                                    shape = ShareFlowDesign.shapes.chip,
+                                    colors = ShareFlowChipDefaults.filterChipColors(),
+                                    border = ShareFlowChipDefaults.filterChipBorder(
+                                        selected = uiState.selectedAlbum == null
+                                    ),
+                                    modifier = Modifier.testTag("gallery_album_chip_all")
                                 )
+                            }
+                            items(uiState.albums, key = { it.first }) { (albumName, count) ->
+                                val albumSelected = uiState.selectedAlbum == albumName
+                                FilterChip(
+                                    selected = albumSelected,
+                                    onClick = { viewModel.selectAlbum(albumName) },
+                                    label = { Text(text = "$albumName ($count)") },
+                                    shape = ShareFlowDesign.shapes.chip,
+                                    colors = ShareFlowChipDefaults.filterChipColors(),
+                                    border = ShareFlowChipDefaults.filterChipBorder(selected = albumSelected),
+                                    modifier = Modifier.testTag(
+                                        "gallery_album_chip_${albumName.lowercase().replace(' ', '_')}"
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    when {
+                        uiState.isLoading -> {
+                            LoadingState(
+                                message = stringResource(R.string.media_gallery_loading),
+                                modifier = Modifier.testTag("gallery_loading")
+                            )
+                        }
+                        uiState.errorMessage != null -> {
+                            Box(modifier = Modifier.padding(spacing.screenHorizontal)) {
+                                ErrorState(
+                                    message = uiState.errorMessage.orEmpty(),
+                                    onRetry = { viewModel.refresh() },
+                                    modifier = Modifier.testTag("gallery_error")
+                                )
+                            }
+                        }
+                        uiState.visibleImages.isEmpty() -> {
+                            Box(modifier = Modifier.padding(spacing.screenHorizontal)) {
+                                EmptyState(
+                                    icon = Icons.Filled.PhotoLibrary,
+                                    title = stringResource(R.string.media_gallery_empty_title),
+                                    body = stringResource(R.string.media_gallery_empty_body),
+                                    actionLabel = stringResource(R.string.media_gallery_pick_photos),
+                                    onAction = {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("gallery_empty_state")
+                                )
+                            }
+                        }
+                        else -> {
+                            val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 112.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("gallery_image_grid"),
+                                contentPadding = PaddingValues(
+                                    start = spacing.sm,
+                                    top = spacing.xs,
+                                    end = spacing.sm,
+                                    bottom = spacing.md + navBarBottom
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xs)
+                            ) {
+                                itemsIndexed(
+                                    items = uiState.visibleImages,
+                                    key = { _, img -> img.uriString }
+                                ) { index, image ->
+                                    val formattedSize = remember(image.sizeBytes, locale) {
+                                        ShareFlowFormatters.formatBytes(image.sizeBytes, locale)
+                                    }
+                                    val isSelected = image.uriString in uiState.selectedUris
+                                    val onTileClick = remember(index, image.uriString, uiState.isSelectionMode) {
+                                        {
+                                            if (uiState.isSelectionMode) {
+                                                viewModel.toggleSelection(image.uriString)
+                                            } else {
+                                                viewModel.openViewer(index)
+                                            }
+                                        }
+                                    }
+                                    val onTileLongClick = remember(image.uriString) {
+                                        { viewModel.toggleSelection(image.uriString) }
+                                    }
+                                    val onTileDetails = remember(index) {
+                                        {
+                                            viewModel.openViewer(index)
+                                            viewModel.toggleMetadataSheet(true)
+                                        }
+                                    }
+                                    val onTileShare = remember(image.uriString) { { shareImage(image) } }
+                                    val onTileSend = remember(image.uriString) {
+                                        { sendImages(listOf(image)) }
+                                    }
+                                    val onTileMoveToVault = remember(image.uriString) { { vaultInspectImage = image } }
+                                    val onTileDelete = remember(image.uriString) { { viewModel.requestDelete(image) } }
+                                    GalleryGridTile(
+                                        image = image,
+                                        index = index,
+                                        formattedSize = formattedSize,
+                                        isSelectionMode = uiState.isSelectionMode,
+                                        isSelected = isSelected,
+                                        onClick = onTileClick,
+                                        onLongClick = onTileLongClick,
+                                        onDetails = onTileDetails,
+                                        onShare = onTileShare,
+                                        onSend = onTileSend,
+                                        onMoveToVault = onTileMoveToVault,
+                                        onDelete = onTileDelete,
+                                        modifier = Modifier.testTag("gallery_grid_item_$index")
+                                    )
+                                }
                             }
                         }
                     }
@@ -393,9 +578,18 @@ fun ImageGalleryScreen(
     }
 
     uiState.pendingDeleteImage?.let { pending ->
+        val isBatch = uiState.pendingDeleteBatchCount > 1
         ConfirmationDialog(
-            title = stringResource(R.string.media_gallery_delete_title),
-            body = stringResource(R.string.media_gallery_delete_body, pending.displayName),
+            title = if (isBatch) {
+                stringResource(R.string.media_gallery_delete_batch_title, uiState.pendingDeleteBatchCount)
+            } else {
+                stringResource(R.string.media_gallery_delete_title)
+            },
+            body = if (isBatch) {
+                stringResource(R.string.media_gallery_delete_batch_body)
+            } else {
+                stringResource(R.string.media_gallery_delete_body, pending.displayName)
+            },
             confirmLabel = stringResource(R.string.action_delete),
             onConfirm = viewModel::confirmDelete,
             onDismiss = viewModel::dismissDelete,
@@ -410,6 +604,12 @@ fun ImageGalleryScreen(
             ImageMetadataDialog(
                 image = img,
                 formattedSize = ShareFlowFormatters.formatBytes(img.sizeBytes, locale),
+                formattedDate = if (img.dateModifiedEpochMillis > 0L) {
+                    ShareFlowFormatters.formatTimestamp(img.dateModifiedEpochMillis, locale)
+                } else {
+                    null
+                },
+                isHydrating = uiState.isHydratingMetadata,
                 onDismiss = { viewModel.toggleMetadataSheet(false) }
             )
         }
@@ -417,11 +617,44 @@ fun ImageGalleryScreen(
 }
 
 @Composable
+private fun SortMenuItem(
+    label: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = label,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            )
+        },
+        trailingIcon = if (selected) {
+            {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        } else null,
+        onClick = onClick,
+        modifier = Modifier.testTag(testTag)
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun GalleryGridTile(
     image: MediaImageItem,
     index: Int,
     formattedSize: String,
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onDetails: () -> Unit,
     onShare: () -> Unit,
     onSend: () -> Unit,
@@ -430,31 +663,56 @@ private fun GalleryGridTile(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val thumbnailRequest = com.example.shareflow.core.common.rememberThumbnailImageRequest(
+    val thumbnailRequest = rememberThumbnailImageRequest(
         uriString = image.uriString,
         targetSizePx = ShareFlowDesign.performanceProfile.gridThumbnailMaxPx,
-        isVideo = false
+        isVideo = false,
+        lastModifiedEpochMillis = image.dateModifiedEpochMillis
     )
     val cardShape = ShareFlowDesign.shapes.card
     Surface(
         modifier = modifier
             .aspectRatio(0.92f)
             .clip(cardShape)
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
         shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        border = BorderStroke(
+            width = if (isSelected) 2.5.dp else 0.75.dp,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            }
+        )
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // 1. Full-bleed edge-to-edge thumbnail
+            // 1. Full-bleed edge-to-edge downsampled thumbnail
             AsyncImage(
                 model = thumbnailRequest,
                 contentDescription = stringResource(R.string.files_category_images),
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val targetScale = if (isSelected) 0.92f else 1f
+                        scaleX = targetScale
+                        scaleY = targetScale
+                    }
             )
 
-            // 2. Bottom gradient scrim displaying ONLY file size (no file name)
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+                )
+            }
+
+            // 2. Bottom gradient scrim displaying ONLY file size (never file name on grid cards)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -477,73 +735,103 @@ private fun GalleryGridTile(
                 )
             }
 
-            // 3. Top-end action icon
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(2.dp)
-            ) {
-                IconButton(
-                    onClick = { menuExpanded = true },
+            // 3. Top-start selection indicator in multi-select mode
+            if (isSelectionMode) {
+                Box(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("gallery_tile_action_$index")
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                Color.Black.copy(alpha = 0.45f)
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Icon(
+                        imageVector = if (isSelected) {
+                            Icons.Filled.CheckCircle
+                        } else {
+                            Icons.Filled.RadioButtonUnchecked
+                        },
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            } else {
+                // Top-end overflow menu button when browsing normally
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp)
+                ) {
+                    IconButton(
+                        onClick = { menuExpanded = true },
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.44f))
+                            .minimumInteractiveComponentSize()
+                            .testTag("gallery_tile_action_$index")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.files_cd_more_options),
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.44f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.files_cd_more_options),
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.files_action_preview)) },
+                            leadingIcon = { Icon(Icons.Filled.Visibility, contentDescription = null) },
+                            onClick = { menuExpanded = false; onClick() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.files_action_details)) },
+                            leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                            onClick = { menuExpanded = false; onDetails() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.files_action_share)) },
+                            leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                            onClick = { menuExpanded = false; onShare() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.files_action_send)) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) },
+                            onClick = { menuExpanded = false; onSend() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.viewer_action_move_to_vault)) },
+                            leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                            onClick = { menuExpanded = false; onMoveToVault() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_delete)) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            onClick = { menuExpanded = false; onDelete() }
                         )
                     }
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.files_action_preview)) },
-                        leadingIcon = { Icon(Icons.Filled.Visibility, contentDescription = null) },
-                        onClick = { menuExpanded = false; onClick() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.files_action_details)) },
-                        leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
-                        onClick = { menuExpanded = false; onDetails() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.files_action_share)) },
-                        leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
-                        onClick = { menuExpanded = false; onShare() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.files_action_send)) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) },
-                        onClick = { menuExpanded = false; onSend() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.viewer_action_move_to_vault)) },
-                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                        onClick = { menuExpanded = false; onMoveToVault() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_delete)) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Filled.DeleteOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        onClick = { menuExpanded = false; onDelete() }
-                    )
                 }
             }
         }
@@ -563,13 +851,19 @@ private fun FullScreenImageViewer(
     onMoveToVault: (MediaImageItem) -> Unit,
     onRequestDelete: (MediaImageItem) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, images.lastIndex),
         pageCount = { images.size }
     )
+    val filmstripState = rememberLazyListState()
+    var chromeVisible by remember { mutableStateOf(true) }
 
     LaunchedEffect(pagerState.currentPage) {
         onPageChanged(pagerState.currentPage)
+        if (images.size > 1) {
+            runCatching { filmstripState.animateScrollToItem(pagerState.currentPage) }
+        }
     }
 
     val activeImage = images.getOrNull(pagerState.currentPage)
@@ -585,135 +879,201 @@ private fun FullScreenImageViewer(
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val item = images[page]
-            ZoomableImagePage(image = item)
+            ZoomableImagePage(
+                image = item,
+                onSingleTap = { chromeVisible = !chromeVisible }
+            )
         }
 
         // Top overlay bar with real status bar + display cutout insets
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.6f))
-                .statusBarsPadding()
-                .displayCutoutPadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp)
-                .align(Alignment.TopCenter),
-            verticalAlignment = Alignment.CenterVertically
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn() + slideInVertically { -it / 2 },
+            exit = fadeOut() + slideOutVertically { -it / 2 },
+            modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            IconButton(
-                onClick = onClose,
+            Row(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("gallery_viewer_close_button")
+                    .fillMaxWidth()
+                    .background(GALLERY_VIEWER_TOP_SCRIM)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.cd_navigate_back),
-                    tint = Color.White
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = activeImage?.displayName.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${pagerState.currentPage + 1} / ${images.size}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.75f)
-                )
-            }
-            if (activeImage != null) {
                 IconButton(
-                    onClick = { onToggleMetadata(!showMetadata) },
+                    onClick = onClose,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("gallery_viewer_info_button")
+                        .testTag("gallery_viewer_close_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = stringResource(R.string.media_gallery_metadata),
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_navigate_back),
                         tint = Color.White
                     )
                 }
-                IconButton(
-                    onClick = { onShare(activeImage) },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("gallery_viewer_share_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Share,
-                        contentDescription = stringResource(R.string.media_gallery_share),
-                        tint = Color.White
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = activeImage?.displayName.orEmpty(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${pagerState.currentPage + 1} / ${images.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.78f)
                     )
                 }
-                IconButton(
-                    onClick = { onRequestDelete(activeImage) },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("gallery_viewer_delete_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.DeleteOutline,
-                        contentDescription = stringResource(R.string.action_delete),
-                        tint = Color.White
-                    )
+                if (activeImage != null) {
+                    IconButton(
+                        onClick = { onToggleMetadata(!showMetadata) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("gallery_viewer_info_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Info,
+                            contentDescription = stringResource(R.string.media_gallery_metadata),
+                            tint = Color.White
+                        )
+                    }
+                    IconButton(
+                        onClick = { onShare(activeImage) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("gallery_viewer_share_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = stringResource(R.string.media_gallery_share),
+                            tint = Color.White
+                        )
+                    }
+                    IconButton(
+                        onClick = { onRequestDelete(activeImage) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("gallery_viewer_delete_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = stringResource(R.string.action_delete),
+                            tint = Color.White
+                        )
+                    }
                 }
             }
         }
 
-        // Bottom Send + Move to Private Vault action dock with real navigation bar insets
-        if (activeImage != null) {
-            Row(
+        // Bottom filmstrip + action dock
+        AnimatedVisibility(
+            visible = chromeVisible && activeImage != null,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.72f))
+                    .background(GALLERY_VIEWER_BOTTOM_SCRIM)
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .align(Alignment.BottomCenter),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(top = 8.dp, bottom = 12.dp)
             ) {
-                FilledTonalButton(
-                    onClick = { onMoveToVault(activeImage) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .testTag("gallery_viewer_vault_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Lock,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = stringResource(R.string.viewer_action_move_to_vault),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (images.size > 1) {
+                    LazyRow(
+                        state = filmstripState,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("gallery_viewer_filmstrip")
+                    ) {
+                        itemsIndexed(
+                            items = images,
+                            key = { _, img -> "strip_${img.uriString}" }
+                        ) { idx, img ->
+                            val active = idx == pagerState.currentPage
+                            val stripReq = rememberThumbnailImageRequest(
+                                uriString = img.uriString,
+                                targetSizePx = 128,
+                                isVideo = false,
+                                lastModifiedEpochMillis = img.dateModifiedEpochMillis
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(if (active) 48.dp else 40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(
+                                        width = if (active) 2.dp else 0.75.dp,
+                                        color = if (active) Color.White else Color.White.copy(alpha = 0.28f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        scope.launch { pagerState.animateScrollToPage(idx) }
+                                    }
+                            ) {
+                                AsyncImage(
+                                    model = stripReq,
+                                    contentDescription = stringResource(R.string.files_category_images),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
                 }
-                Button(
-                    onClick = { onSendWithShareFlow(activeImage) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .testTag("gallery_viewer_send_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = stringResource(R.string.viewer_action_send_shareflow),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+
+                if (activeImage != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalButton(
+                            onClick = { onMoveToVault(activeImage) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("gallery_viewer_vault_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.viewer_action_move_to_vault),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = { onSendWithShareFlow(activeImage) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("gallery_viewer_send_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.viewer_action_send_shareflow),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -721,26 +1081,45 @@ private fun FullScreenImageViewer(
 }
 
 @Composable
-private fun ZoomableImagePage(image: MediaImageItem) {
+private fun ZoomableImagePage(
+    image: MediaImageItem,
+    onSingleTap: () -> Unit
+) {
     val maxPreviewPx = ShareFlowDesign.performanceProfile.previewMaxSizePx
-    val previewRequest = com.example.shareflow.core.common.rememberPreviewImageRequest(
+    val previewRequest = rememberPreviewImageRequest(
         uriString = image.uriString,
         maxSizePx = maxPreviewPx
     )
     var scale by remember(image.uriString) { mutableFloatStateOf(1f) }
     var offset by remember(image.uriString) { mutableStateOf(Offset.Zero) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    fun clampOffset(raw: Offset, targetScale: Float): Offset {
+        if (targetScale <= 1f || containerSize.width == 0 || containerSize.height == 0) {
+            return Offset.Zero
+        }
+        val maxX = ((targetScale - 1f) * containerSize.width) / 2f
+        val maxY = ((targetScale - 1f) * containerSize.height) / 2f
+        return Offset(
+            x = raw.x.coerceIn(-maxX, maxX),
+            y = raw.y.coerceIn(-maxY, maxY)
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { containerSize = it }
             .pointerInput(image.uriString) {
                 detectTapGestures(
+                    onTap = { onSingleTap() },
                     onDoubleTap = {
                         if (scale > 1.2f) {
                             scale = 1f
                             offset = Offset.Zero
                         } else {
                             scale = 2.5f
+                            offset = Offset.Zero
                         }
                     }
                 )
@@ -749,14 +1128,7 @@ private fun ZoomableImagePage(image: MediaImageItem) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     val nextScale = (scale * zoom).coerceIn(1f, 5f)
                     scale = nextScale
-                    offset = if (nextScale > 1f) {
-                        Offset(
-                            x = (offset.x + pan.x).coerceIn(-600f * nextScale, 600f * nextScale),
-                            y = (offset.y + pan.y).coerceIn(-600f * nextScale, 600f * nextScale)
-                        )
-                    } else {
-                        Offset.Zero
-                    }
+                    offset = clampOffset(offset + pan, nextScale)
                 }
             },
         contentAlignment = Alignment.Center
@@ -781,6 +1153,8 @@ private fun ZoomableImagePage(image: MediaImageItem) {
 private fun ImageMetadataDialog(
     image: MediaImageItem,
     formattedSize: String,
+    formattedDate: String?,
+    isHydrating: Boolean,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -798,6 +1172,9 @@ private fun ImageMetadataDialog(
                 MetadataLine(stringResource(R.string.media_meta_album), image.albumName)
                 MetadataLine(stringResource(R.string.media_meta_mime), image.mimeType)
                 MetadataLine(stringResource(R.string.media_meta_size), formattedSize)
+                formattedDate?.let {
+                    MetadataLine(stringResource(R.string.media_meta_date), it)
+                }
                 if (image.widthPx > 0 && image.heightPx > 0) {
                     MetadataLine(
                         stringResource(R.string.media_meta_resolution),
@@ -809,6 +1186,23 @@ private fun ImageMetadataDialog(
                 }
                 image.orientationLabel?.let {
                     MetadataLine(stringResource(R.string.media_meta_orientation), it)
+                }
+                if (isHydrating) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = stringResource(R.string.media_meta_loading_exif),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         },

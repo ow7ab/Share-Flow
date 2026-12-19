@@ -194,7 +194,9 @@ class LocalOnlyHotspotStrategy(
                 }
 
                 cont.invokeOnCancellation {
-                    runCatching { activeReservation?.close() }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        runCatching { activeReservation?.close() }
+                    }
                     activeReservation = null
                 }
             }
@@ -240,7 +242,9 @@ class LocalOnlyHotspotStrategy(
 
     override suspend fun stopHotspot() {
         stoppingIntentionally = true
-        runCatching { activeReservation?.close() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { activeReservation?.close() }
+        }
         activeReservation = null
         lastPreExistingStaIps = emptySet()
         _activeSession.value = null
@@ -266,6 +270,7 @@ class LocalOnlyHotspotStrategy(
         )
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     @Suppress("DEPRECATION")
     private fun extractCredentials(
         reservation: WifiManager.LocalOnlyHotspotReservation

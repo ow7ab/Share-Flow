@@ -561,15 +561,19 @@ internal fun ApkInstallIntentScreen(
         }
     }
 
-    // Automatically launch Android's official PackageInstaller confirmation dialog when ready
+    // Automatically launch Android's official PackageInstaller confirmation dialog once when ready
     LaunchedEffect(installState) {
         val pending = installState as? AppInstallSessionState.AwaitingUserConfirmation
             ?: return@LaunchedEffect
-        if (launchedConfirmationSessionId != pending.sessionId) {
+        if (launchedConfirmationSessionId != pending.sessionId &&
+            container.applicationInstallationManager.tryConsumeConfirmationLaunch(pending.sessionId)
+        ) {
             launchedConfirmationSessionId = pending.sessionId
-            runCatching {
-                context.startActivity(pending.confirmationIntent)
-            }
+            container.applicationInstallationManager.launchInHostTaskSafely(
+                context = context,
+                hostActivity = context as? android.app.Activity,
+                intent = pending.confirmationIntent
+            )
         }
     }
 
@@ -639,8 +643,12 @@ internal fun ApkInstallIntentScreen(
                                     text = stringResource(R.string.apk_intent_open_settings),
                                     onClick = {
                                         val settingsIntent = container.permissionManager
-                                            .createManageUnknownSourcesIntent()
-                                        runCatching { context.startActivity(settingsIntent) }
+                                            .createManageUnknownSourcesIntent(addNewTaskFlag = context !is android.app.Activity)
+                                        container.applicationInstallationManager.launchInHostTaskSafely(
+                                            context = context,
+                                            hostActivity = context as? android.app.Activity,
+                                            intent = settingsIntent
+                                        )
                                     },
                                     leadingIcon = Icons.Filled.Settings,
                                     modifier = Modifier

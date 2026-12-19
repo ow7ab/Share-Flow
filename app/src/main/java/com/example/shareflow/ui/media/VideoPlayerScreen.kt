@@ -7,6 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -153,6 +156,8 @@ fun VideoPlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var inspectVideoForVault by remember { mutableStateOf<MediaVideoItem?>(null) }
+    var fullscreenControlsVisible by remember { mutableStateOf(true) }
+    var controlsInteractionTick by remember { mutableLongStateOf(0L) }
 
     val videoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25)
@@ -309,6 +314,16 @@ fun VideoPlayerScreen(
             positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             durationMs = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
             delay(500L)
+        }
+    }
+
+    // Auto-hide fullscreen playback controls after 4 seconds of inactivity while playing
+    LaunchedEffect(uiState.isFullScreen, isPlaying, fullscreenControlsVisible, controlsInteractionTick) {
+        if (uiState.isFullScreen && isPlaying && fullscreenControlsVisible) {
+            delay(4_000L)
+            fullscreenControlsVisible = false
+        } else if (!uiState.isFullScreen) {
+            fullscreenControlsVisible = true
         }
     }
 
@@ -487,8 +502,28 @@ fun VideoPlayerScreen(
                                 .testTag("video_player_surface")
                         )
 
-                        // Fullscreen floating controls overlay
+                        // Tap overlay to toggle controls cleanly in fullscreen
                         if (uiState.isFullScreen) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(
+                                        onClickLabel = stringResource(R.string.media_video_controls_show_cd),
+                                        onClick = {
+                                            fullscreenControlsVisible = !fullscreenControlsVisible
+                                            controlsInteractionTick++
+                                        }
+                                    )
+                            )
+                        }
+
+                        // Fullscreen floating controls overlay with smooth fade
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = uiState.isFullScreen && fullscreenControlsVisible,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        ) {
                             VideoControlDeck(
                                 currentVideo = uiState.currentVideo,
                                 isPlaying = isPlaying,
@@ -501,33 +536,54 @@ fun VideoPlayerScreen(
                                 subtitlesEnabled = uiState.subtitlesEnabled,
                                 hasSubtitlesAttached = uiState.subtitleUriString != null,
                                 onTogglePlayPause = {
+                                    controlsInteractionTick++
                                     if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                                 },
                                 onSeekTo = { target ->
+                                    controlsInteractionTick++
                                     exoPlayer.seekTo(target)
                                     positionMs = target
                                 },
                                 onRewind10 = {
+                                    controlsInteractionTick++
                                     val next = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
                                     exoPlayer.seekTo(next)
                                     positionMs = next
                                 },
                                 onForward10 = {
+                                    controlsInteractionTick++
                                     val maxDur = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
                                     val next = (exoPlayer.currentPosition + 10_000L).coerceAtMost(maxDur)
                                     exoPlayer.seekTo(next)
                                     positionMs = next
                                 },
-                                onPrevious = viewModel::playPrevious,
-                                onNext = viewModel::playNext,
-                                onCycleSpeed = viewModel::cyclePlaybackSpeed,
+                                onPrevious = {
+                                    controlsInteractionTick++
+                                    viewModel.playPrevious()
+                                },
+                                onNext = {
+                                    controlsInteractionTick++
+                                    viewModel.playNext()
+                                },
+                                onCycleSpeed = {
+                                    controlsInteractionTick++
+                                    viewModel.cyclePlaybackSpeed()
+                                },
                                 onToggleFullScreen = { viewModel.setFullScreen(false) },
-                                onToggleLandscape = viewModel::toggleLandscape,
-                                onPickSubtitle = { subtitlePickerLauncher.launch(arrayOf("*/*")) },
-                                onToggleSubtitles = viewModel::toggleSubtitles,
+                                onToggleLandscape = {
+                                    controlsInteractionTick++
+                                    viewModel.toggleLandscape()
+                                },
+                                onPickSubtitle = {
+                                    controlsInteractionTick++
+                                    subtitlePickerLauncher.launch(arrayOf("*/*"))
+                                },
+                                onToggleSubtitles = {
+                                    controlsInteractionTick++
+                                    viewModel.toggleSubtitles()
+                                },
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .background(Color.Black.copy(alpha = 0.65f))
+                                    .background(Color.Black.copy(alpha = 0.68f))
                                     .navigationBarsPadding()
                                     .displayCutoutPadding()
                             )
@@ -860,8 +916,22 @@ private fun VideoBrowserCard(
     val thumbnailRequest = com.example.shareflow.core.common.rememberThumbnailImageRequest(
         uriString = video.uriString,
         targetSizePx = 300,
-        isVideo = true
+        isVideo = true,
+        lastModifiedEpochMillis = video.dateModifiedEpochMillis
     )
+    val resolutionBadge = remember(video.widthPx, video.heightPx) {
+        val maxDim = maxOf(video.widthPx, video.heightPx)
+        val minDim = minOf(video.widthPx, video.heightPx)
+        when {
+            maxDim >= 3840 || minDim >= 2160 -> "4K"
+            maxDim >= 1920 || minDim >= 1080 -> "1080p"
+            maxDim >= 1280 || minDim >= 720 -> "720p"
+            else -> null
+        }
+    }
+    val durationLabel = remember(video.durationMs) {
+        if (video.durationMs > 0L) formatMediaDuration(video.durationMs) else null
+    }
     val cardShape = ShareFlowDesign.shapes.card
     Surface(
         modifier = modifier
@@ -908,8 +978,29 @@ private fun VideoBrowserCard(
                 )
             }
 
-            // 3. Bottom gradient scrim displaying ONLY file size (no file name)
-            Box(
+            // Top-start resolution badge when known (e.g. 4K, 1080p, 720p)
+            resolutionBadge?.let { badge ->
+                Surface(
+                    shape = ShareFlowDesign.shapes.badge,
+                    color = Color.Black.copy(alpha = 0.56f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = badge,
+                        style = ShareFlowMonoStyle.copy(
+                            fontSize = MaterialTheme.typography.labelSmall.fontSize,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            // 3. Bottom gradient scrim displaying ONLY file size + optional duration pill (no file name)
+            Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -917,11 +1008,13 @@ private fun VideoBrowserCard(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.68f)
+                                Color.Black.copy(alpha = 0.72f)
                             )
                         )
                     )
-                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = formattedSize,
@@ -932,10 +1025,20 @@ private fun VideoBrowserCard(
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .testTag("video_tile_size_$index")
+                    modifier = Modifier.testTag("video_tile_size_$index")
                 )
+                durationLabel?.let { dur ->
+                    Text(
+                        text = dur,
+                        style = ShareFlowMonoStyle.copy(
+                            fontSize = MaterialTheme.typography.labelSmall.fontSize,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = Color.White.copy(alpha = 0.92f),
+                        maxLines = 1,
+                        modifier = Modifier.testTag("video_tile_duration_$index")
+                    )
+                }
             }
 
             // 4. Top-end action icon

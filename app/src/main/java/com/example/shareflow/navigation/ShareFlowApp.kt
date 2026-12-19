@@ -87,6 +87,7 @@ import com.example.shareflow.ui.files.FilesScreen
 import com.example.shareflow.ui.history.TransferHistoryScreen
 import com.example.shareflow.ui.home.HomeDashboardScreen
 import com.example.shareflow.ui.media.ImageGalleryScreen
+import com.example.shareflow.ui.media.MediaScreen
 import com.example.shareflow.ui.media.MusicPlayerScreen
 import com.example.shareflow.ui.media.VideoPlayerScreen
 import com.example.shareflow.ui.migration.PhoneMigrationScreen
@@ -986,14 +987,11 @@ private fun ShareFlowNavHost(
             )
         }
         composable(route = ShareFlowRoutes.MEDIA_HUB) {
-            FilesScreen(
-                onOpenCategory = { category ->
-                    navigateToRoute(ShareFlowRoutes.fileCategoryRoute(category))
-                },
+            MediaScreen(
                 onNavigateToRoute = navigateToRoute,
                 onNavigateToSend = { navigateToRoute(ShareFlowRoutes.SEND) },
-                onNavigateToStorageAnalyzer = { navigateToRoute(ShareFlowRoutes.STORAGE_ANALYZER) },
                 onOpenVault = { navigateToRoute(ShareFlowRoutes.PRIVATE_VAULT) },
+                topBarClearance = topLevelStatusBarClearance,
                 bottomBarClearance = topLevelBottomBarClearance
             )
         }
@@ -1040,7 +1038,8 @@ private fun ShareFlowNavHost(
                 onNavigateBack = { navController.popBackStack() },
                 onOpenQrPairing = { navigateToRoute(ShareFlowRoutes.QR_PAIRING) },
                 onOpenTransferProgress = { navigateToRoute(ShareFlowRoutes.TRANSFER_PROGRESS) },
-                onOpenDiagnostics = { navigateToRoute(ShareFlowRoutes.CONNECTION_DIAGNOSTICS) }
+                onOpenDiagnostics = { navigateToRoute(ShareFlowRoutes.CONNECTION_DIAGNOSTICS) },
+                onOpenSend = { navigateToRoute(ShareFlowRoutes.SEND) }
             )
         }
         composable(route = ShareFlowRoutes.QR_PAIRING) {

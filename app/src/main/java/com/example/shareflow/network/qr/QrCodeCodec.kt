@@ -2,6 +2,7 @@ package com.example.shareflow.network.qr
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -245,7 +246,7 @@ object QrCodeCodec {
                 val scaledH = (srcH * scale).toInt().coerceAtLeast(1)
                 tempBitmap = Bitmap.createScaledBitmap(bitmap, scaledW, scaledH, false)
                 working = tempBitmap
-            } else if (bitmap.config == Bitmap.Config.HARDWARE) {
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
                 tempBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
                 if (tempBitmap != null) {
                     working = tempBitmap

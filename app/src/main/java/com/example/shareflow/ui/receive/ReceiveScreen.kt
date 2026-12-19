@@ -97,6 +97,7 @@ fun ReceiveScreen(
     onOpenQrPairing: () -> Unit,
     onOpenTransferProgress: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
+    onOpenSend: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -278,6 +279,16 @@ fun ReceiveScreen(
                         ActiveEncryptedConnectionCard(
                             connected = connState,
                             onDisconnect = viewModel::disconnect
+                        )
+                    }
+                    item(key = "active_connection_send_back") {
+                        PrimaryActionButton(
+                            text = stringResource(R.string.home_action_send),
+                            onClick = onOpenSend,
+                            leadingIcon = Icons.Filled.SwapVert,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("receive_send_back_button")
                         )
                     }
                 }

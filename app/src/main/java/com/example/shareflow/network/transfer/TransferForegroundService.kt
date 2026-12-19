@@ -540,6 +540,14 @@ class TransferForegroundService : Service() {
             snapshot = snapshot,
             ensureChannels = false
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         runCatching {
             NotificationManagerCompat.from(this).notify(
                 TransferNotificationBuilder.FOREGROUND_NOTIFICATION_ID,
@@ -565,6 +573,14 @@ class TransferForegroundService : Service() {
             context = this,
             session = finishedSession
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         runCatching {
             NotificationManagerCompat.from(this).notify(
                 TransferNotificationBuilder.COMPLETION_NOTIFICATION_ID,

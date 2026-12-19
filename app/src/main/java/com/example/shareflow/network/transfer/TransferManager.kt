@@ -112,6 +112,7 @@ class TransferManager(
 
     private var receiverListenerJob: Job? = null
     private var observedChannelSessionId: String? = null
+    private val routersBySessionId = ConcurrentHashMap<String, TransferChannelRouter>()
 
     init {
         scope.launch {
@@ -250,13 +251,16 @@ class TransferManager(
         val handle = TransferControlHandle()
         controlHandles[sessionId] = handle
 
+        val router = getOrCreateRouter(channel)
+
         transferScheduler.schedule(sessionId) {
             try {
                 transferSender.sendSession(
                     channel = channel,
                     initialSession = session,
                     config = effectiveConfig,
-                    controlHandle = handle
+                    controlHandle = handle,
+                    router = router
                 ) { updated ->
                     publishLiveSession(updated)
                 }
@@ -354,6 +358,7 @@ class TransferManager(
         val handle = TransferControlHandle()
         controlHandles[sessionId] = handle
         val effectiveConfig = config.copy(chunkSizeBytes = refreshed.chunkSizeBytes)
+        val router = getOrCreateRouter(channel)
 
         transferScheduler.schedule(sessionId) {
             try {
@@ -361,7 +366,8 @@ class TransferManager(
                     channel = channel,
                     initialSession = refreshed,
                     config = effectiveConfig,
-                    controlHandle = handle
+                    controlHandle = handle,
+                    router = router
                 ) { updated ->
                     publishLiveSession(updated)
                 }
@@ -439,15 +445,45 @@ class TransferManager(
         return AppResult.Success(Unit)
     }
 
+    private fun getOrCreateRouter(channel: EncryptedPeerChannel): TransferChannelRouter =
+        synchronized(routersBySessionId) {
+            val existing = routersBySessionId[channel.sessionId]
+            if (existing != null && existing.channel === channel && existing.isOpen) {
+                return existing
+            }
+            val staleKeys = routersBySessionId.keys.filter { it != channel.sessionId }
+            staleKeys.forEach { key ->
+                routersBySessionId.remove(key)?.close()
+            }
+            existing?.close()
+            return TransferChannelRouter(
+                channel = channel,
+                scope = scope,
+                ioDispatcher = dispatchers.io
+            ).also { created ->
+                created.start()
+                routersBySessionId[channel.sessionId] = created
+            }
+        }
+
+    private fun closeAllRouters() {
+        synchronized(routersBySessionId) {
+            val all = routersBySessionId.values.toList()
+            routersBySessionId.clear()
+            all.forEach { runCatching { it.close() } }
+        }
+    }
+
     private fun observeConnectionCoordinator() {
         scope.launch {
             connectionCoordinator.connectionState.collect { state ->
                 when (state) {
                     is ConnectionState.Connected -> {
                         val channel = connectionCoordinator.activeChannel
-                        if (channel != null && !state.isInitiator && observedChannelSessionId != channel.sessionId) {
+                        if (channel != null && channel.isOpen && observedChannelSessionId != channel.sessionId) {
                             observedChannelSessionId = channel.sessionId
-                            startInboundReceiveLoop(channel)
+                            val router = getOrCreateRouter(channel)
+                            startInboundReceiveLoop(channel, router)
                         }
                     }
 
@@ -455,6 +491,9 @@ class TransferManager(
                     is ConnectionState.Advertising,
                     is ConnectionState.Error -> {
                         observedChannelSessionId = null
+                        receiverListenerJob?.cancel()
+                        receiverListenerJob = null
+                        closeAllRouters()
                     }
 
                     else -> Unit
@@ -463,10 +502,13 @@ class TransferManager(
         }
     }
 
-    private fun startInboundReceiveLoop(channel: EncryptedPeerChannel) {
+    private fun startInboundReceiveLoop(
+        channel: EncryptedPeerChannel,
+        router: TransferChannelRouter
+    ) {
         receiverListenerJob?.cancel()
         receiverListenerJob = scope.launch {
-            while (isActive && channel.isOpen) {
+            while (isActive && channel.isOpen && router.isOpen) {
                 val handle = TransferControlHandle()
                 var activeReceiveSessionId: String? = null
 
@@ -492,7 +534,8 @@ class TransferManager(
                                 }
                             }
                         }
-                    }
+                    },
+                    router = router
                 ) { updated ->
                     activeReceiveSessionId = updated.sessionId
                     controlHandles.putIfAbsent(updated.sessionId, handle)
@@ -530,6 +573,7 @@ class TransferManager(
 
     fun shutdown() {
         receiverListenerJob?.cancel()
+        closeAllRouters()
         pendingOfferDecisions.values.forEach { it.complete(false) }
         pendingOfferDecisions.clear()
         _pendingIncomingOffer.value = null

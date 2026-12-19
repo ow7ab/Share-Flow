@@ -136,7 +136,7 @@ class PermissionManager(
 
     fun canRequestPackageInstalls(): Boolean {
         canInstallPackagesChecker?.let { return it() }
-        return if (sdkInt >= Build.VERSION_CODES.O) {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && sdkInt >= Build.VERSION_CODES.O) {
             runCatching { appContext.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
         } else {
             true
@@ -262,14 +262,16 @@ class PermissionManager(
         return false
     }
 
-    fun createManageUnknownSourcesIntent(): Intent =
+    fun createManageUnknownSourcesIntent(addNewTaskFlag: Boolean = true): Intent =
         if (sdkInt >= Build.VERSION_CODES.O) {
             Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${appContext.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ).apply {
+                if (addNewTaskFlag) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         } else {
-            createAppSettingsIntent()
+            createAppSettingsIntent(addNewTaskFlag)
         }
 
     /**

@@ -60,6 +60,9 @@ class ShareFlowApplication : Application(), ImageLoaderFactory {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         runCatching { AppIconBitmapCache.trimMemory(level) }
+        if (::container.isInitialized) {
+            runCatching { container.mediaCenterRepository.clearMemoryCaches(level) }
+        }
         val loader = initializedImageLoader ?: return
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
@@ -76,6 +79,9 @@ class ShareFlowApplication : Application(), ImageLoaderFactory {
     override fun onLowMemory() {
         super.onLowMemory()
         runCatching { AppIconBitmapCache.clear() }
+        if (::container.isInitialized) {
+            runCatching { container.mediaCenterRepository.clearMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_COMPLETE) }
+        }
         runCatching { initializedImageLoader?.memoryCache?.clear() }
     }
 }

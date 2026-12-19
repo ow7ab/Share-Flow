@@ -71,6 +71,7 @@ class TransferSender(
         initialSession: TransferSession,
         config: TransferConfig = TransferConfig(),
         controlHandle: TransferControlHandle = TransferControlHandle(),
+        router: TransferChannelRouter? = null,
         progressListener: TransferProgressListener = TransferProgressListener {}
     ): AppResult<TransferSession> {
         val chunkSize = config.validatedChunkSizeBytes
@@ -180,6 +181,15 @@ class TransferSender(
             files = mutableItems.map { it.toOfferDescriptor() },
             appManifests = appManifests
         )
+        router?.registerOutgoingSession(currentSession.sessionId) { ctrl ->
+            when (ctrl.command) {
+                TransferWireProtocol.ControlCommand.CANCEL -> controlHandle.cancel()
+                TransferWireProtocol.ControlCommand.PAUSE -> controlHandle.pause()
+                TransferWireProtocol.ControlCommand.RESUME -> controlHandle.resume()
+                TransferWireProtocol.ControlCommand.RESEND_CHUNK -> Unit
+            }
+        }
+        try {
         val sendOfferRes = channel.sendEncryptedFrame(
             EncryptedPeerChannel.FRAME_TRANSFER_OFFER,
             TransferWireProtocol.encodeOffer(offer)
@@ -195,8 +205,12 @@ class TransferSender(
         }
 
         // 3. Await receiver's offer acceptance + verified per-item resume offsets
-        channel.setReadTimeout(OFFER_RESPONSE_TIMEOUT_MS)
-        val responseFrameRes = receiveNonKeepaliveFrame(channel)
+        val responseFrameRes = awaitNextReplyFrame(
+            channel = channel,
+            router = router,
+            timeoutMillis = OFFER_RESPONSE_TIMEOUT_MS.toLong(),
+            controlHandle = controlHandle
+        )
         if (responseFrameRes is AppResult.Failure) {
             return failSession(
                 currentSession,
@@ -254,7 +268,6 @@ class TransferSender(
         }
 
         val resumeByItem = offerResponse.resumeDecisions.associateBy { it.itemId }
-        channel.setReadTimeout(TRANSFER_IO_TIMEOUT_MS)
         publish(state = TransferState.TRANSFERRING, error = null, isResumable = true)
         transferRepository.updateSessionState(
             sessionId = currentSession.sessionId,
@@ -302,6 +315,7 @@ class TransferSender(
 
             val fileResult = sendSingleFile(
                 channel = channel,
+                router = router,
                 session = currentSession,
                 itemIndex = index,
                 mutableItems = mutableItems,
@@ -361,10 +375,14 @@ class TransferSender(
         } else {
             AppResult.Failure(AppError.IntegrityMismatch("Transfer session incomplete", "", ""))
         }
+        } finally {
+            router?.unregisterOutgoingSession(currentSession.sessionId)
+        }
     }
 
     private suspend fun sendSingleFile(
         channel: EncryptedPeerChannel,
+        router: TransferChannelRouter?,
         session: TransferSession,
         itemIndex: Int,
         mutableItems: MutableList<TransferItem>,
@@ -387,14 +405,21 @@ class TransferSender(
 
         suspend fun drainAcks(expectedCount: Int): AppResult<Unit> {
             val failedChunksToRetry = mutableListOf<Int>()
-            repeat(expectedCount) {
-                val frameRes = receiveNonKeepaliveFrame(channel)
+            var remainingAcks = expectedCount
+            while (remainingAcks > 0) {
+                val frameRes = awaitNextReplyFrame(
+                    channel = channel,
+                    router = router,
+                    timeoutMillis = TRANSFER_IO_TIMEOUT_MS.toLong(),
+                    controlHandle = controlHandle
+                )
                 if (frameRes is AppResult.Failure) {
                     return AppResult.Failure(AppError.Network("Connection interrupted awaiting chunk ACK", null))
                 }
                 val frame = (frameRes as AppResult.Success).data
                 when (frame.frameType) {
                     EncryptedPeerChannel.FRAME_TRANSFER_CHUNK_ACK -> {
+                        remainingAcks--
                         val ackRes = TransferWireProtocol.decodeChunkAck(frame.payload)
                         if (ackRes is AppResult.Failure) return ackRes
                         val ack = (ackRes as AppResult.Success).data
@@ -466,11 +491,13 @@ class TransferSender(
             for (failedIdx in failedChunksToRetry) {
                 val retryRes = retryRejectedChunk(
                     channel = channel,
+                    router = router,
                     item = mutableItems[itemIndex],
                     sourceUri = sourceUri,
                     chunkSizeBytes = chunkSizeBytes,
                     failedChunkIndex = failedIdx,
                     maxRetries = maxChunkRetries,
+                    controlHandle = controlHandle,
                     speedTracker = speedTracker,
                     mutableItems = mutableItems,
                     itemIndex = itemIndex,
@@ -605,9 +632,12 @@ class TransferSender(
         }
 
         // Await receiver's cryptographic verification confirmation (allow extra time for GB-scale fsync + SHA-256)
-        channel.setReadTimeout(computeVerifyTimeoutMs(item.fileSizeBytes))
-        val verifyFrameRes = receiveNonKeepaliveFrame(channel)
-        channel.setReadTimeout(TRANSFER_IO_TIMEOUT_MS)
+        val verifyFrameRes = awaitNextReplyFrame(
+            channel = channel,
+            router = router,
+            timeoutMillis = computeVerifyTimeoutMs(item.fileSizeBytes).toLong(),
+            controlHandle = controlHandle
+        )
         if (verifyFrameRes is AppResult.Failure) {
             return AppResult.Failure(AppError.Network("Connection lost awaiting file verification"))
         }
@@ -660,11 +690,13 @@ class TransferSender(
 
     private suspend fun retryRejectedChunk(
         channel: EncryptedPeerChannel,
+        router: TransferChannelRouter?,
         item: TransferItem,
         sourceUri: String,
         chunkSizeBytes: Int,
         failedChunkIndex: Int,
         maxRetries: Int,
+        controlHandle: TransferControlHandle,
         speedTracker: TransferSpeedTracker,
         mutableItems: MutableList<TransferItem>,
         itemIndex: Int,
@@ -690,7 +722,12 @@ class TransferSender(
             if (resend is AppResult.Failure) {
                 return AppResult.Failure(AppError.Network("Connection lost retrying chunk $failedChunkIndex"))
             }
-            val ackFrameRes = receiveNonKeepaliveFrame(channel)
+            val ackFrameRes = awaitNextReplyFrame(
+                channel = channel,
+                router = router,
+                timeoutMillis = TRANSFER_IO_TIMEOUT_MS.toLong(),
+                controlHandle = controlHandle
+            )
             if (ackFrameRes is AppResult.Failure) {
                 return AppResult.Failure(AppError.Network("Connection lost awaiting retry ACK"))
             }
@@ -909,6 +946,40 @@ class TransferSender(
         return AppResult.Failure(
             if (isResumable) AppError.Network(reason) else AppError.Storage(reason)
         )
+    }
+
+    private suspend fun awaitNextReplyFrame(
+        channel: EncryptedPeerChannel,
+        router: TransferChannelRouter?,
+        timeoutMillis: Long,
+        controlHandle: TransferControlHandle
+    ): AppResult<com.example.shareflow.network.security.DecryptedFrame> {
+        if (router == null) {
+            channel.setReadTimeout(timeoutMillis.toInt())
+            return receiveNonKeepaliveFrame(channel)
+        }
+        while (true) {
+            val res = router.receiveOutgoingReplyFrame(timeoutMillis)
+            if (res is AppResult.Failure) return res
+            val frame = (res as AppResult.Success).data
+            if (frame.frameType == EncryptedPeerChannel.FRAME_TRANSFER_CONTROL) {
+                val ctrl = (TransferWireProtocol.decodeControl(frame.payload) as? AppResult.Success)?.data
+                if (ctrl != null) {
+                    when (ctrl.command) {
+                        TransferWireProtocol.ControlCommand.CANCEL -> {
+                            controlHandle.cancel()
+                            return AppResult.Failure(AppError.PermissionDenied("Transfer cancelled by peer"))
+                        }
+                        TransferWireProtocol.ControlCommand.PAUSE -> controlHandle.pause()
+                        TransferWireProtocol.ControlCommand.RESUME -> controlHandle.resume()
+                        TransferWireProtocol.ControlCommand.RESEND_CHUNK -> Unit
+                    }
+                    // Continue waiting for expected ACK / OFFER_RESPONSE / FILE_VERIFIED
+                    continue
+                }
+            }
+            return res
+        }
     }
 
     private fun receiveNonKeepaliveFrame(

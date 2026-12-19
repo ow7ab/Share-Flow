@@ -1,16 +1,25 @@
 package com.example.shareflow.media
 
+import android.content.ComponentCallbacks2
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.LruCache
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import com.example.shareflow.core.common.AppError
 import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.core.common.Clock
@@ -34,8 +43,10 @@ import java.io.InputStream
 import java.util.UUID
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
@@ -61,6 +72,111 @@ class MediaCenterRepository(
     private val imageMetaCache = LruCache<String, MediaImageItem>(IMAGE_META_CACHE_MAX)
     private val videoMetaCache = LruCache<String, MediaVideoItem>(VIDEO_META_CACHE_MAX)
     private val audioMetaCache = LruCache<String, MediaAudioTrack>(AUDIO_META_CACHE_MAX)
+
+    /**
+     * Reactive MediaStore observer emitting whenever local images, videos, or audio change.
+     * Safely handles environments where ContentObserver registration is unavailable.
+     */
+    fun observeMediaStoreChanges(): Flow<Unit> = callbackFlow {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                trySend(Unit)
+            }
+        }
+        val uris = listOf(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        )
+        val registered = uris.count { uri ->
+            runCatching {
+                contentResolver.registerContentObserver(uri, true, observer)
+                true
+            }.getOrDefault(false)
+        }
+        awaitClose {
+            if (registered > 0) {
+                runCatching { contentResolver.unregisterContentObserver(observer) }
+            }
+        }
+    }
+
+    /**
+     * Frees bounded metadata LRU caches when Android signals memory pressure.
+     */
+    @Suppress("DEPRECATION")
+    fun clearMemoryCaches(trimLevel: Int = ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+        when {
+            trimLevel >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                trimLevel == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                imageMetaCache.evictAll()
+                videoMetaCache.evictAll()
+                audioMetaCache.evictAll()
+            }
+            trimLevel >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                trimLevel == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                imageMetaCache.trimToSize((IMAGE_META_CACHE_MAX / 2).coerceAtLeast(16))
+                videoMetaCache.trimToSize((VIDEO_META_CACHE_MAX / 2).coerceAtLeast(16))
+                audioMetaCache.trimToSize((AUDIO_META_CACHE_MAX / 2).coerceAtLeast(16))
+            }
+        }
+    }
+
+    /**
+     * Paging 3 stream over an immutable media snapshot for memory-bounded, smooth scrolling.
+     */
+    fun createImagePagerFlow(
+        itemsProvider: () -> List<MediaImageItem>,
+        pageSize: Int = DEFAULT_PAGE_SIZE
+    ): Flow<PagingData<MediaImageItem>> = Pager(
+        config = PagingConfig(
+            pageSize = pageSize.coerceAtLeast(12),
+            prefetchDistance = (pageSize / 2).coerceAtLeast(6),
+            enablePlaceholders = false
+        ),
+        pagingSourceFactory = { InMemoryMediaPagingSource(itemsProvider) }
+    ).flow
+
+    /**
+     * Paging 3 stream over video items for large video libraries.
+     */
+    fun createVideoPagerFlow(
+        itemsProvider: () -> List<MediaVideoItem>,
+        pageSize: Int = DEFAULT_PAGE_SIZE
+    ): Flow<PagingData<MediaVideoItem>> = Pager(
+        config = PagingConfig(
+            pageSize = pageSize.coerceAtLeast(12),
+            prefetchDistance = (pageSize / 2).coerceAtLeast(6),
+            enablePlaceholders = false
+        ),
+        pagingSourceFactory = { InMemoryMediaPagingSource(itemsProvider) }
+    ).flow
+
+    private class InMemoryMediaPagingSource<T : Any>(
+        private val itemsProvider: () -> List<T>
+    ) : PagingSource<Int, T>() {
+        override fun getRefreshKey(state: PagingState<Int, T>): Int? {
+            val anchor = state.anchorPosition ?: return null
+            val page = state.closestPageToPosition(anchor)
+            return page?.prevKey?.plus(1) ?: page?.nextKey?.minus(1)
+        }
+
+        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, T> {
+            val snapshot = itemsProvider()
+            val page = params.key ?: 0
+            val pageSize = params.loadSize.coerceAtLeast(1)
+            val fromIndex = (page * pageSize).coerceAtLeast(0)
+            if (fromIndex >= snapshot.size) {
+                return LoadResult.Page(data = emptyList(), prevKey = if (page == 0) null else page - 1, nextKey = null)
+            }
+            val toIndex = (fromIndex + pageSize).coerceAtMost(snapshot.size)
+            return LoadResult.Page(
+                data = snapshot.subList(fromIndex, toIndex),
+                prevKey = if (page == 0) null else page - 1,
+                nextKey = if (toIndex >= snapshot.size) null else page + 1
+            )
+        }
+    }
 
     private data class BatchImageMeta(
         val albumName: String?,
@@ -196,6 +312,34 @@ class MediaCenterRepository(
             orientationLabel = exif.orientationLabel,
             canDelete = uri.scheme == ContentResolver.SCHEME_CONTENT || uri.scheme == "file"
         )
+    }
+
+    /**
+     * Lazily hydrates full image bounds and EXIF metadata (camera model, orientation)
+     * when a user opens an image info sheet, avoiding expensive per-file I/O during grid loads.
+     */
+    suspend fun hydrateImageDetails(image: MediaImageItem): MediaImageItem = withContext(dispatchers.io) {
+        if (image.widthPx > 0 && image.heightPx > 0 && !image.cameraModel.isNullOrBlank()) {
+            return@withContext image
+        }
+        val uri = runCatching { Uri.parse(image.uriString) }.getOrNull() ?: return@withContext image
+        if (!isUriReadableInternal(uri)) return@withContext image
+
+        val (widthPx, heightPx) = if (image.widthPx <= 0 || image.heightPx <= 0) {
+            readImageBounds(uri)
+        } else {
+            image.widthPx to image.heightPx
+        }
+        val exif = if (image.cameraModel == null) readExifMetadata(uri) else null
+        val updated = image.copy(
+            widthPx = widthPx.takeIf { it > 0 } ?: image.widthPx,
+            heightPx = heightPx.takeIf { it > 0 } ?: image.heightPx,
+            cameraModel = exif?.cameraModel ?: image.cameraModel,
+            orientationLabel = exif?.orientationLabel ?: image.orientationLabel
+        )
+        val cacheKey = "${image.uriString}|${image.sizeBytes}|${image.dateModifiedEpochMillis}"
+        imageMetaCache.put(cacheKey, updated)
+        updated
     }
 
     suspend fun loadVideos(extraUris: List<String> = emptyList()): AppResult<List<MediaVideoItem>> =
@@ -651,7 +795,6 @@ class MediaCenterRepository(
         if (!isUriReadableInternal(uri)) return null
         val album = queryAlbumName(uri) ?: inferFolderNameFromUri(uri) ?: DEFAULT_ALBUM_NAME
         val bounds = readImageBounds(uri)
-        val exif = readExifMetadata(uri)
         return MediaImageItem(
             uriString = entry.uriString,
             displayName = entry.displayName,
@@ -661,8 +804,8 @@ class MediaCenterRepository(
             widthPx = bounds.first,
             heightPx = bounds.second,
             dateModifiedEpochMillis = entry.lastModifiedEpochMillis,
-            cameraModel = exif.cameraModel,
-            orientationLabel = exif.orientationLabel,
+            cameraModel = null,
+            orientationLabel = "Normal",
             canDelete = entry.capabilities.canDelete
         )
     }
@@ -1023,5 +1166,6 @@ class MediaCenterRepository(
         private const val AUDIO_META_CACHE_MAX = 512
         private const val FALLBACK_CONCURRENCY = 6
         private const val VIDEO_RETRIEVER_CONCURRENCY = 4
+        private const val DEFAULT_PAGE_SIZE = 48
     }
 }

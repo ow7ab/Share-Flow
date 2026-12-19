@@ -60,34 +60,53 @@ class TransferReceiver(
         config: TransferConfig = TransferConfig(),
         controlHandle: TransferControlHandle = TransferControlHandle(),
         offerApprovalCallback: IncomingTransferOfferCallback = IncomingTransferOfferCallback { true },
+        router: TransferChannelRouter? = null,
         progressListener: TransferProgressListener = TransferProgressListener {}
     ): AppResult<TransferSession> {
-        channel.setReadTimeout(IDLE_WAIT_TIMEOUT_MS)
         var firstFrame: com.example.shareflow.network.security.DecryptedFrame
-        while (true) {
-            val firstFrameRes = channel.receiveEncryptedFrame(
-                maxPlaintextBytes = EncryptedPeerChannel.MAX_OFFER_FRAME_BYTES
-            )
-            if (firstFrameRes is AppResult.Failure) {
-                return AppResult.Failure(AppError.Network("Channel closed while waiting for transfer offer"))
-            }
-            val candidate = (firstFrameRes as AppResult.Success).data
-            when (candidate.frameType) {
-                EncryptedPeerChannel.FRAME_PING -> {
-                    runCatching { channel.sendEncryptedFrame(EncryptedPeerChannel.FRAME_PONG, ByteArray(0)) }
+        if (router != null) {
+            while (true) {
+                val nextRes = router.receiveInboundFrame(Long.MAX_VALUE)
+                if (nextRes is AppResult.Failure) {
+                    return AppResult.Failure(AppError.Network(nextRes.error.message))
                 }
-                EncryptedPeerChannel.FRAME_PONG -> Unit
-                else -> {
+                val candidate = (nextRes as AppResult.Success).data
+                if (candidate.frameType == EncryptedPeerChannel.FRAME_DISCONNECT) {
+                    return AppResult.Failure(AppError.Network("Peer disconnected cleanly"))
+                }
+                if (candidate.frameType == EncryptedPeerChannel.FRAME_TRANSFER_OFFER) {
                     firstFrame = candidate
                     break
                 }
+                // Ignore stale post-session control frames rather than tearing down the connection
             }
-        }
-        if (firstFrame.frameType == EncryptedPeerChannel.FRAME_DISCONNECT) {
-            return AppResult.Failure(AppError.Network("Peer disconnected cleanly"))
-        }
-        if (firstFrame.frameType != EncryptedPeerChannel.FRAME_TRANSFER_OFFER) {
-            return AppResult.Failure(AppError.Validation("Expected FRAME_TRANSFER_OFFER, got ${firstFrame.frameType}"))
+        } else {
+            channel.setReadTimeout(IDLE_WAIT_TIMEOUT_MS)
+            while (true) {
+                val firstFrameRes = channel.receiveEncryptedFrame(
+                    maxPlaintextBytes = EncryptedPeerChannel.MAX_OFFER_FRAME_BYTES
+                )
+                if (firstFrameRes is AppResult.Failure) {
+                    return AppResult.Failure(AppError.Network("Channel closed while waiting for transfer offer"))
+                }
+                val candidate = (firstFrameRes as AppResult.Success).data
+                when (candidate.frameType) {
+                    EncryptedPeerChannel.FRAME_PING -> {
+                        runCatching { channel.sendEncryptedFrame(EncryptedPeerChannel.FRAME_PONG, ByteArray(0)) }
+                    }
+                    EncryptedPeerChannel.FRAME_PONG -> Unit
+                    else -> {
+                        firstFrame = candidate
+                        break
+                    }
+                }
+            }
+            if (firstFrame.frameType == EncryptedPeerChannel.FRAME_DISCONNECT) {
+                return AppResult.Failure(AppError.Network("Peer disconnected cleanly"))
+            }
+            if (firstFrame.frameType != EncryptedPeerChannel.FRAME_TRANSFER_OFFER) {
+                return AppResult.Failure(AppError.Validation("Expected FRAME_TRANSFER_OFFER, got ${firstFrame.frameType}"))
+            }
         }
         return processOffer(
             channel = channel,
@@ -96,6 +115,7 @@ class TransferReceiver(
             config = config,
             controlHandle = controlHandle,
             offerApprovalCallback = offerApprovalCallback,
+            router = router,
             progressListener = progressListener
         )
     }
@@ -107,6 +127,7 @@ class TransferReceiver(
         config: TransferConfig = TransferConfig(),
         controlHandle: TransferControlHandle = TransferControlHandle(),
         offerApprovalCallback: IncomingTransferOfferCallback = IncomingTransferOfferCallback { true },
+        router: TransferChannelRouter? = null,
         progressListener: TransferProgressListener = TransferProgressListener {}
     ): AppResult<TransferSession> {
         val decoded = TransferWireProtocol.decodeAndValidateOffer(offerPayload)
@@ -335,7 +356,12 @@ class TransferReceiver(
             publish(s, e, r, c)
         }
 
-        channel.setReadTimeout(TRANSFER_IO_TIMEOUT_MS)
+        var inboundReadTimeoutMs = TRANSFER_IO_TIMEOUT_MS.toLong()
+        if (router == null) {
+            channel.setReadTimeout(TRANSFER_IO_TIMEOUT_MS)
+        } else {
+            router.registerIncomingSession(offer.sessionId)
+        }
 
         // 4. Main streaming receive loop (reuses one RandomAccessFile per active item and guarantees closure)
         try {
@@ -347,7 +373,11 @@ class TransferReceiver(
                     return cancelled
                 }
 
-                val frameRes = channel.receiveEncryptedFrame()
+                val frameRes = if (router != null) {
+                    router.receiveInboundFrame(inboundReadTimeoutMs)
+                } else {
+                    channel.receiveEncryptedFrame()
+                }
                 if (frameRes is AppResult.Failure) {
                     closeAllStagingHandles()
                     // Network dropped mid-transfer: preserve verified .part staging files & Room checkpoints
@@ -541,11 +571,17 @@ class TransferReceiver(
                                         updatedAtEpochMillis = clock.nowEpochMillis()
                                     )
                                     // Allow long pause wait without timing out socket prematurely
-                                    channel.setReadTimeout(PAUSED_WAIT_TIMEOUT_MS)
+                                    inboundReadTimeoutMs = PAUSED_WAIT_TIMEOUT_MS.toLong()
+                                    if (router == null) {
+                                        channel.setReadTimeout(PAUSED_WAIT_TIMEOUT_MS)
+                                    }
                                 }
 
                                 TransferWireProtocol.ControlCommand.RESUME -> {
-                                    channel.setReadTimeout(TRANSFER_IO_TIMEOUT_MS)
+                                    inboundReadTimeoutMs = TRANSFER_IO_TIMEOUT_MS.toLong()
+                                    if (router == null) {
+                                        channel.setReadTimeout(TRANSFER_IO_TIMEOUT_MS)
+                                    }
                                     for (i in mutableItems.indices) {
                                         if (mutableItems[i].state == TransferState.PAUSED) {
                                             mutableItems[i] = mutableItems[i].copy(state = TransferState.TRANSFERRING)
@@ -628,6 +664,7 @@ class TransferReceiver(
             }
         } finally {
             closeAllStagingHandles()
+            router?.unregisterIncomingSession(offer.sessionId)
         }
     }
 

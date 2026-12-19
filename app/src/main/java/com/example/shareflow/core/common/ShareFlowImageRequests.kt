@@ -48,7 +48,8 @@ import kotlinx.coroutines.withContext
  */
 data class VideoThumbnailModel(
     val uriString: String,
-    val targetSizePx: Int = 224
+    val targetSizePx: Int = 224,
+    val lastModifiedEpochMillis: Long = 0L
 )
 
 /**
@@ -107,6 +108,11 @@ class AndroidVideoThumbnailFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
+        kotlinx.coroutines.currentCoroutineContext().let { ctx ->
+            if (!ctx[kotlinx.coroutines.Job]?.isActive.let { it != false }) {
+                return@withContext null
+            }
+        }
         val width = options.size.width.pxOrElse { model.targetSizePx }.coerceIn(64, 512)
         val height = options.size.height.pxOrElse { model.targetSizePx }.coerceIn(64, 512)
         val uri = runCatching { Uri.parse(model.uriString) }.getOrNull() ?: return@withContext null
@@ -171,19 +177,28 @@ class AndroidVideoThumbnailFetcher(
 fun rememberThumbnailImageRequest(
     uriString: String,
     targetSizePx: Int = 192,
-    isVideo: Boolean = false
+    isVideo: Boolean = false,
+    lastModifiedEpochMillis: Long = 0L
 ): ImageRequest {
     val context = LocalContext.current
     val perf = ShareFlowDesign.performanceProfile
     val safeSize = targetSizePx.coerceIn(64, perf.gridThumbnailMaxPx)
     val crossfadeMs = perf.thumbnailCrossfadeMs
-    return remember(context, uriString, safeSize, isVideo, crossfadeMs) {
+    return remember(context, uriString, safeSize, isVideo, lastModifiedEpochMillis, crossfadeMs) {
         val data: Any = if (isVideo) {
-            VideoThumbnailModel(uriString = uriString, targetSizePx = safeSize)
+            VideoThumbnailModel(
+                uriString = uriString,
+                targetSizePx = safeSize,
+                lastModifiedEpochMillis = lastModifiedEpochMillis
+            )
         } else {
             Uri.parse(uriString)
         }
-        val cacheKey = if (isVideo) "vid_${safeSize}_$uriString" else "img_${safeSize}_$uriString"
+        val cacheKey = if (isVideo) {
+            "vid_${safeSize}_${lastModifiedEpochMillis}_$uriString"
+        } else {
+            "img_${safeSize}_${lastModifiedEpochMillis}_$uriString"
+        }
         ImageRequest.Builder(context)
             .data(data)
             .size(safeSize, safeSize)

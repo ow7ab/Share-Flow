@@ -128,6 +128,14 @@ import com.example.shareflow.domain.model.TransferFileType
 import com.example.shareflow.domain.model.TransferRecord
 import com.example.shareflow.domain.model.VaultLockState
 import com.example.shareflow.ui.media.formatMediaDuration
+import com.example.shareflow.ui.viewer.documents.DocumentErrorState
+import com.example.shareflow.ui.viewer.documents.DocumentKind
+import com.example.shareflow.ui.viewer.documents.DocumentLoadResult
+import com.example.shareflow.ui.viewer.documents.DocumentLoadingSkeleton
+import com.example.shareflow.ui.viewer.documents.DocumentReaderEngine
+import com.example.shareflow.ui.viewer.documents.PdfDocumentViewer
+import com.example.shareflow.ui.viewer.documents.SpreadsheetDocumentViewer
+import com.example.shareflow.ui.viewer.documents.WordDocumentViewer
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -173,11 +181,17 @@ fun CustomFileViewerDialog(
     val isApk = file.category == FileCategory.APKS ||
         file.displayName.endsWith(".apk", ignoreCase = true) ||
         file.mimeType.equals("application/vnd.android.package-archive", ignoreCase = true)
-    val isText = !isImage && !isVideo && !isAudio && !isApk &&
+    val isOfficeOrPdfCandidate = !isImage && !isVideo && !isAudio && !isApk &&
+        DocumentReaderEngine.isCandidateDocument(file.mimeType, file.displayName)
+    val isText = !isImage && !isVideo && !isAudio && !isApk && !isOfficeOrPdfCandidate &&
         SafDocumentInspector.isPreviewableText(file.mimeType, file.displayName)
 
     var loadedText by remember(file.uriString, textPreview) { mutableStateOf(textPreview) }
     var loadingTextInternal by remember(file.uriString, isLoadingText) { mutableStateOf(isLoadingText) }
+    var detectedDocKind by remember(file.uriString) { mutableStateOf<DocumentKind?>(null) }
+    var docLoadResult by remember(file.uriString) { mutableStateOf<DocumentLoadResult?>(null) }
+    var isLoadingDocument by remember(file.uriString) { mutableStateOf(isOfficeOrPdfCandidate) }
+    var isDocumentFullscreen by remember(file.uriString) { mutableStateOf(false) }
 
     LaunchedEffect(file.uriString, isText, textPreview) {
         if (isText && textPreview == null && loadedText == null) {
@@ -186,6 +200,35 @@ fun CustomFileViewerDialog(
             loadedText = (result as? AppResult.Success)?.data
             loadingTextInternal = false
         }
+    }
+
+    LaunchedEffect(file.uriString, isOfficeOrPdfCandidate) {
+        if (!isOfficeOrPdfCandidate) {
+            detectedDocKind = null
+            docLoadResult = null
+            isLoadingDocument = false
+            return@LaunchedEffect
+        }
+        isLoadingDocument = true
+        val kind = DocumentReaderEngine.detectFormatFromUri(
+            context = context,
+            uriString = file.uriString,
+            displayName = file.displayName,
+            mimeType = file.mimeType
+        )
+        detectedDocKind = kind
+        docLoadResult = when (kind) {
+            DocumentKind.PDF -> DocumentLoadResult.PdfReady(pageCount = 0, searchablePageTexts = emptyList())
+            DocumentKind.DOCX, DocumentKind.DOC, DocumentKind.XLSX, DocumentKind.XLS ->
+                DocumentReaderEngine.loadDocumentFromUri(
+                    context = context,
+                    uriString = file.uriString,
+                    displayName = file.displayName,
+                    mimeType = file.mimeType
+                )
+            DocumentKind.UNKNOWN -> DocumentLoadResult.Unsupported
+        }
+        isLoadingDocument = false
     }
 
     var isMovingToVault by remember { mutableStateOf(false) }
@@ -306,7 +349,8 @@ fun CustomFileViewerDialog(
             }
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Top Bar
+                // Top Bar (hidden during immersive document fullscreen reading)
+                if (!isDocumentFullscreen) {
                 Surface(
                     color = if (isMediaDarkStage) {
                         com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors.DarkSurface.copy(alpha = 0.85f)
@@ -390,6 +434,7 @@ fun CustomFileViewerDialog(
                             }
                         }
                     }
+                }
                 }
 
                 // Inline Vault Feedback Banner
@@ -477,6 +522,72 @@ fun CustomFileViewerDialog(
                             }
                         }
 
+                        isOfficeOrPdfCandidate -> {
+                            when {
+                                isLoadingDocument -> DocumentLoadingSkeleton(
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                detectedDocKind == DocumentKind.PDF -> PdfDocumentViewer(
+                                    uriString = file.uriString,
+                                    isFullscreen = isDocumentFullscreen,
+                                    onToggleFullscreen = { isDocumentFullscreen = !isDocumentFullscreen },
+                                    onOpenExternal = onOpenExternal,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(if (isDocumentFullscreen) Modifier.padding(top = effectiveTopInset) else Modifier)
+                                )
+                                docLoadResult is DocumentLoadResult.Word -> WordDocumentViewer(
+                                    document = (docLoadResult as DocumentLoadResult.Word).document,
+                                    isFullscreen = isDocumentFullscreen,
+                                    onToggleFullscreen = { isDocumentFullscreen = !isDocumentFullscreen },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(if (isDocumentFullscreen) Modifier.padding(top = effectiveTopInset) else Modifier)
+                                )
+                                docLoadResult is DocumentLoadResult.Spreadsheet -> SpreadsheetDocumentViewer(
+                                    document = (docLoadResult as DocumentLoadResult.Spreadsheet).document,
+                                    isFullscreen = isDocumentFullscreen,
+                                    onToggleFullscreen = { isDocumentFullscreen = !isDocumentFullscreen },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(if (isDocumentFullscreen) Modifier.padding(top = effectiveTopInset) else Modifier)
+                                )
+                                docLoadResult is DocumentLoadResult.Error -> {
+                                    val err = docLoadResult as DocumentLoadResult.Error
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        DocumentErrorState(
+                                            message = if (err.tooLarge) {
+                                                stringResource(R.string.doc_viewer_error_too_large)
+                                            } else {
+                                                err.reason.ifBlank { stringResource(R.string.doc_viewer_error_corrupt) }
+                                            },
+                                            onOpenExternal = onOpenExternal
+                                        )
+                                    }
+                                }
+                                else -> Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState()),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    GenericFilePreviewCard(
+                                        file = file,
+                                        isApk = false,
+                                        onInstallApk = null,
+                                        onOpenExternal = onOpenExternal,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = spacing.maxContentWidth)
+                                            .padding(spacing.screenHorizontal, spacing.md)
+                                    )
+                                }
+                            }
+                        }
+
                         isText -> {
                             TextPreviewStage(
                                 textContent = loadedText,
@@ -511,8 +622,8 @@ fun CustomFileViewerDialog(
                 }
 
                 // Bottom Action Dock: Send via ShareFlow + Move to Private Vault (+ Install APK)
-                // Always padded with exact real system navigation bar / IME bottom inset so controls
-                // never hide behind Gesture Navigation or 3-Button Navigation bars.
+                // Hidden during fullscreen document reading so full viewport is dedicated to content.
+                if (!isDocumentFullscreen) {
                 Surface(
                     color = if (isMediaDarkStage) {
                         com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors.DarkSurface
@@ -613,6 +724,7 @@ fun CustomFileViewerDialog(
                             }
                         }
                     }
+                }
                 }
             }
         }

@@ -71,7 +71,7 @@ class NetworkPermissionHelper(
     fun isLocationServicesEnabled(): Boolean = runCatching {
         val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             ?: return@runCatching false
-        if (sdkInt >= Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && sdkInt >= Build.VERSION_CODES.P) {
             lm.isLocationEnabled
         } else {
             @Suppress("DEPRECATION")

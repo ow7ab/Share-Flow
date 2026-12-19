@@ -182,12 +182,16 @@ class LocalHotspotStrategy(
                 }
 
                 cont.invokeOnCancellation {
-                    runCatching { activeReservation?.close() }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        runCatching { activeReservation?.close() }
+                    }
                     activeReservation = null
                 }
             }
         } ?: run {
-            runCatching { activeReservation?.close() }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { activeReservation?.close() }
+            }
             activeReservation = null
             _status.value = _status.value.copy(isAdvertising = false)
             AppResult.Failure(AppError.Network("Timed out waiting for local-only hotspot to start"))
@@ -195,7 +199,9 @@ class LocalHotspotStrategy(
     }
 
     override suspend fun stopAdvertising(): AppResult<Unit> {
-        runCatching { activeReservation?.close() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { activeReservation?.close() }
+        }
         activeReservation = null
         _activeHotspot.value = null
         _status.value = _status.value.copy(isAdvertising = false)
@@ -312,6 +318,7 @@ class LocalHotspotStrategy(
         }
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private fun extractHotspotCredentials(
         reservation: WifiManager.LocalOnlyHotspotReservation
     ): Pair<String?, String?> {

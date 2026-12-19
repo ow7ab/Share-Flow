@@ -204,15 +204,19 @@ fun ReceivedAppsInstallerCard(
     val semantic = ShareFlowDesign.semanticColors
 
     fun launchSafely(intent: Intent) {
-        val launcher = hostActivity?.takeIf { !it.isFinishing && !it.isDestroyed } ?: context
-        val safeIntent = if (launcher === hostActivity) intent else Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { launcher.startActivity(safeIntent) }
+        installationManager.launchInHostTaskSafely(
+            context = context,
+            hostActivity = hostActivity,
+            intent = intent
+        )
     }
 
-    // Automatically launch Android's system installation confirmation Intent when PackageInstaller signals STATUS_PENDING_USER_ACTION
+    // Automatically launch Android's system installation confirmation Intent once when PackageInstaller signals STATUS_PENDING_USER_ACTION
     LaunchedEffect(installState) {
         val state = installState
-        if (state is AppInstallSessionState.AwaitingUserConfirmation) {
+        if (state is AppInstallSessionState.AwaitingUserConfirmation &&
+            installationManager.tryConsumeConfirmationLaunch(state.sessionId)
+        ) {
             launchSafely(state.confirmationIntent)
         }
     }
@@ -287,7 +291,11 @@ fun ReceivedAppsInstallerCard(
                         PrimaryActionButton(
                             text = stringResource(R.string.perm_open_settings_action),
                             onClick = {
-                                launchSafely(permissionManager.createManageUnknownSourcesIntent())
+                                launchSafely(
+                                    permissionManager.createManageUnknownSourcesIntent(
+                                        addNewTaskFlag = hostActivity == null
+                                    )
+                                )
                             },
                             leadingIcon = Icons.Filled.InstallMobile,
                             modifier = Modifier

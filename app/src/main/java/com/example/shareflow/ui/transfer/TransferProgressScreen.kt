@@ -260,17 +260,24 @@ fun TransferProgressScreen(
     LaunchedEffect(installState) {
         val state = installState
         if (state is AppInstallSessionState.AwaitingUserConfirmation) {
-            val launcher = hostActivity?.takeIf { !it.isFinishing && !it.isDestroyed } ?: context
-            val safeIntent = if (launcher === hostActivity) {
-                state.confirmationIntent
-            } else {
-                Intent(state.confirmationIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (container.applicationInstallationManager.tryConsumeConfirmationLaunch(state.sessionId)) {
+                container.applicationInstallationManager.launchInHostTaskSafely(
+                    context = context,
+                    hostActivity = hostActivity,
+                    intent = state.confirmationIntent
+                )
             }
-            runCatching { launcher.startActivity(safeIntent) }
         } else if (state is AppInstallSessionState.NeedsUnknownSourcesPermission) {
-            val launcher = hostActivity?.takeIf { !it.isFinishing && !it.isDestroyed } ?: context
-            val permIntent = container.permissionManager.createManageUnknownSourcesIntent()
-            runCatching { launcher.startActivity(permIntent) }
+            if (container.applicationInstallationManager.tryConsumeUnknownSourcesPrompt(state.bundle.packageName)) {
+                val permIntent = container.permissionManager.createManageUnknownSourcesIntent(
+                    addNewTaskFlag = hostActivity == null
+                )
+                container.applicationInstallationManager.launchInHostTaskSafely(
+                    context = context,
+                    hostActivity = hostActivity,
+                    intent = permIntent
+                )
+            }
         } else if (state is AppInstallSessionState.Succeeded) {
             resumeTick++
         }
@@ -564,6 +571,17 @@ fun TransferProgressContent(
                 title = stringResource(R.string.transfer_progress_title),
                 onNavigateBack = onNavigateBack,
                 actions = {
+                    IconButton(
+                        onClick = onOpenSend,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("transfer_send_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowUpward,
+                            contentDescription = stringResource(R.string.home_action_send)
+                        )
+                    }
                     if (onToggleKeepScreenOn != null) {
                         IconButton(
                             onClick = { onToggleKeepScreenOn(!keepScreenOnDuringTransfer) },

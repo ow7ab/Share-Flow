@@ -22,12 +22,15 @@ import com.example.shareflow.network.transfer.ChunkProcessor
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class PackageInstallCallbackEvent(
@@ -148,6 +151,10 @@ class ApplicationInstallationManager(
     @Volatile
     private var activeSessionId: Int = -1
 
+    private val resumeMutex = Mutex()
+    private val consumedConfirmationSessionIds = ConcurrentHashMap.newKeySet<Int>()
+    private val consumedUnknownSourcesPrompts = ConcurrentHashMap.newKeySet<String>()
+
     private val callbackListener: (PackageInstallCallbackEvent) -> Unit = { event ->
         handleInstallCallback(event)
     }
@@ -263,14 +270,55 @@ class ApplicationInstallationManager(
     }
 
     /**
+     * Marks [sessionId] confirmation intent as auto-launched once so multiple composed screens
+     * (e.g., TransferProgressScreen + ReceivedAppsInstallerCard) never spawn duplicate installer dialogs.
+     */
+    fun tryConsumeConfirmationLaunch(sessionId: Int): Boolean =
+        consumedConfirmationSessionIds.add(sessionId)
+
+    /**
+     * Marks Unknown Sources permission prompt for [packageName] as auto-launched once per transition.
+     */
+    fun tryConsumeUnknownSourcesPrompt(packageName: String): Boolean =
+        consumedUnknownSourcesPrompts.add(packageName.ifBlank { "default" })
+
+    /**
+     * Clones [intent] without forcing a separate task when launched from an active [android.app.Activity],
+     * keeping Android's PackageInstaller confirmation and Settings screens neatly stacked above ShareFlow
+     * so returning preserves the exact active transfer session and screen state.
+     */
+    fun launchInHostTaskSafely(
+        context: Context,
+        hostActivity: android.app.Activity?,
+        intent: Intent
+    ): Boolean {
+        val validActivity = hostActivity?.takeIf { !it.isFinishing && !it.isDestroyed }
+            ?: (context as? android.app.Activity)?.takeIf { !it.isFinishing && !it.isDestroyed }
+        val launcher: Context = validActivity ?: context
+        val safeIntent = Intent(intent).apply {
+            if (validActivity != null) {
+                flags = flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
+            } else {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        return runCatching {
+            launcher.startActivity(safeIntent)
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
      * Resumes a pending installation after the user returns from Android's Install Unknown Apps screen.
      */
-    suspend fun resumePendingInstallIfPermitted(): AppResult<ValidatedInstallBundle>? {
-        val current = _installState.value
-        if (current !is AppInstallSessionState.NeedsUnknownSourcesPermission) return null
-        if (!permissionManager.canRequestPackageInstalls()) return null
-        return installValidatedBundle(current.bundle)
-    }
+    suspend fun resumePendingInstallIfPermitted(): AppResult<ValidatedInstallBundle>? =
+        resumeMutex.withLock {
+            val current = _installState.value
+            if (current !is AppInstallSessionState.NeedsUnknownSourcesPermission) return@withLock null
+            if (!permissionManager.canRequestPackageInstalls()) return@withLock null
+            consumedUnknownSourcesPrompts.clear()
+            installValidatedBundle(current.bundle)
+        }
 
     suspend fun installValidatedBundle(
         bundle: ValidatedInstallBundle
@@ -281,6 +329,7 @@ class ApplicationInstallationManager(
             _installState.value = AppInstallSessionState.NeedsUnknownSourcesPermission(bundle)
             return@withContext AppResult.Success(bundle)
         }
+        consumedUnknownSourcesPrompts.clear()
 
         _installState.value = AppInstallSessionState.Staging(
             packageName = bundle.packageName,
@@ -374,6 +423,8 @@ class ApplicationInstallationManager(
     fun resetState() {
         activeBundle = null
         activeSessionId = -1
+        consumedConfirmationSessionIds.clear()
+        consumedUnknownSourcesPrompts.clear()
         _installState.value = AppInstallSessionState.Idle
     }
 
@@ -395,7 +446,6 @@ class ApplicationInstallationManager(
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = event.confirmationIntent
                 if (confirm != null) {
-                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     _installState.value = AppInstallSessionState.AwaitingUserConfirmation(
                         sessionId = event.sessionId,
                         packageName = pkgName,

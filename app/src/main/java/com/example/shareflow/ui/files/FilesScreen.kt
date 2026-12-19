@@ -1252,6 +1252,13 @@ private fun OverviewInlineCategoryFilterBar(
     onSelectCategory: (FileCategory?) -> Unit
 ) {
     val spacing = ShareFlowDesign.spacing
+    val fileOnlyCategories = remember {
+        FilesHubCategory.entries.filterNot {
+            it == FilesHubCategory.IMAGES ||
+                it == FilesHubCategory.VIDEOS ||
+                it == FilesHubCategory.AUDIO
+        }
+    }
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         modifier = Modifier
@@ -1269,7 +1276,7 @@ private fun OverviewInlineCategoryFilterBar(
                     .testTag("files_filter_chip_all")
             )
         }
-        items(FilesHubCategory.entries, key = { "filter_${it.name}" }) { hubCat ->
+        items(fileOnlyCategories, key = { "filter_${it.name}" }) { hubCat ->
             val selected = selectedCategory == hubCat.domainCategory
             androidx.compose.material3.FilterChip(
                 selected = selected,

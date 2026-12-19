@@ -1481,6 +1481,54 @@
     <string name="transfer_app_install_verified_action">تثبيت التطبيق</string>
     <string name="history_load_more_action">تحميل المزيد من السجل</string>
     <string name="files_cd_open_category_detail">فتح عرض الفئة</string>
+
+    <!-- تحسينات معرض الصور ومشغل الفيديو الحديثة -->
+    <string name="media_gallery_sort">ترتيب الصور</string>
+    <string name="media_gallery_sort_newest">الأحدث أولاً</string>
+    <string name="media_gallery_sort_oldest">الأقدم أولاً</string>
+    <string name="media_gallery_sort_largest">الأكبر حجماً</string>
+    <string name="media_gallery_sort_name">الاسم (أ–ي)</string>
+    <string name="media_gallery_select_mode">تحديد الصور</string>
+    <string name="media_gallery_selected_count">تم تحديد %1$d</string>
+    <string name="media_gallery_select_all">تحديد الكل</string>
+    <string name="media_gallery_clear_selection">إلغاء التحديد</string>
+    <string name="media_gallery_delete_batch_title">حذف %1$d صور؟</string>
+    <string name="media_gallery_delete_batch_body">سيتم حذف الصور المحددة نهائياً من جهازك.</string>
+    <string name="media_meta_date">تاريخ التعديل</string>
+    <string name="media_meta_loading_exif">جارٍ قراءة بيانات الكاميرا…</string>
+    <string name="media_video_duration_cd">المدة %1$s</string>
+    <string name="media_video_controls_show_cd">إظهار عناصر التحكم</string>
+
+    <!-- عارض المستندات دون اتصال بالإنترنت -->
+    <string name="doc_viewer_loading">جارٍ فتح المستند بأمان…</string>
+    <string name="doc_viewer_error_title">تعذّرت معاينة المستند</string>
+    <string name="doc_viewer_error_corrupt">يبدو أن هذا الملف تالف أو مشفّر أو بصيغة غير مدعومة.</string>
+    <string name="doc_viewer_error_too_large">يتجاوز حجم هذا المستند الحد الآمن للمعاينة دون اتصال.</string>
+    <string name="doc_viewer_open_externally">فتح بتطبيق خارجي</string>
+    <string name="doc_viewer_page_counter">صفحة %1$d / %2$d</string>
+    <string name="doc_viewer_prev_page">الصفحة السابقة</string>
+    <string name="doc_viewer_next_page">الصفحة التالية</string>
+    <string name="doc_viewer_jump_page">الانتقال إلى صفحة</string>
+    <string name="doc_viewer_fullscreen">تبديل ملء الشاشة</string>
+    <string name="doc_viewer_search_hint">البحث داخل المستند…</string>
+    <string name="doc_viewer_search_matches">%1$d نتيجة</string>
+    <string name="doc_viewer_search_no_matches">لا توجد نتائج</string>
+    <string name="doc_viewer_search_button">البحث في المستند</string>
+    <string name="doc_viewer_zoom_in">تكبير</string>
+    <string name="doc_viewer_zoom_out">تصغير</string>
+    <string name="doc_viewer_zoom_reset">إعادة ضبط التكبير</string>
+    <string name="doc_viewer_empty_document">لا يحتوي هذا المستند على محتوى قابل للقراءة.</string>
+    <string name="doc_viewer_empty_sheet">ورقة العمل هذه فارغة.</string>
+    <string name="doc_viewer_macros_ignored_notice">تم اكتشاف وحدات ماكرو وتجاهلها بأمان (معاينة للقراءة فقط).</string>
+    <string name="doc_viewer_pdf_label">PDF</string>
+    <string name="doc_viewer_word_label">Word</string>
+    <string name="doc_viewer_spreadsheet_label">Excel</string>
+    <string name="doc_viewer_truncated_notice">تم تقليص المعاينة للحفاظ على السلاسة. افتح الملف خارجياً لعرضه كاملاً.</string>
+    <string name="doc_viewer_sheet_label">ورقة %1$d</string>
+    <string name="doc_viewer_pdf_search_unavailable">البحث النصي غير متاح لملفات PDF الممسوحة ضوئياً.</string>
+    <string name="doc_viewer_close_search">إغلاق البحث</string>
+    <string name="doc_viewer_next_match">النتيجة التالية</string>
+    <string name="doc_viewer_prev_match">النتيجة السابقة</string>
 </resources>
 
 

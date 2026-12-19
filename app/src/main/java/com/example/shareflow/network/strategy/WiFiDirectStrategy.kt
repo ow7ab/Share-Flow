@@ -453,7 +453,7 @@ class WiFiDirectStrategy(
                     filter,
                     null,
                     handler,
-                    ContextCompat.RECEIVER_NOT_EXPORTED
+                    Context.RECEIVER_NOT_EXPORTED
                 )
             } else {
                 appContext.registerReceiver(p2pReceiver, filter, null, handler)

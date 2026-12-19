@@ -1265,7 +1265,7 @@
     <string name="onboarding_welcome_feat_private_title">Private &amp; Local Only</string>
     <string name="onboarding_welcome_feat_private_desc">Your files stay strictly between your devices — never uploaded to third-party servers.</string>
 
-    <string name="onboarding_ad_free_badge">100% Ad-Free</string>
+    <string name="onboarding_ad_free_badge" formatted="false">100% Ad-Free</string>
     <string name="onboarding_ad_free_title">Completely Ad-Free Experience</string>
     <string name="onboarding_ad_free_subtitle">ShareFlow is completely free of ads, pop-ups, banners, and ad trackers — built purely for fast, distraction-free file sharing.</string>
     <string name="onboarding_ad_free_point_1_title">Zero Ads or Pop-Ups</string>
@@ -1481,6 +1481,54 @@
     <string name="transfer_app_install_verified_action">Install App</string>
     <string name="history_load_more_action">Load more history</string>
     <string name="files_cd_open_category_detail">Open category view</string>
+
+    <!-- Modern Media Gallery & Video Enhancements -->
+    <string name="media_gallery_sort">Sort photos</string>
+    <string name="media_gallery_sort_newest">Newest first</string>
+    <string name="media_gallery_sort_oldest">Oldest first</string>
+    <string name="media_gallery_sort_largest">Largest first</string>
+    <string name="media_gallery_sort_name">Name (A–Z)</string>
+    <string name="media_gallery_select_mode">Select photos</string>
+    <string name="media_gallery_selected_count">%1$d selected</string>
+    <string name="media_gallery_select_all">Select all</string>
+    <string name="media_gallery_clear_selection">Clear selection</string>
+    <string name="media_gallery_delete_batch_title">Delete %1$d photos?</string>
+    <string name="media_gallery_delete_batch_body">The selected photos will be permanently deleted from your device.</string>
+    <string name="media_meta_date">Date modified</string>
+    <string name="media_meta_loading_exif">Reading camera details…</string>
+    <string name="media_video_duration_cd">Duration %1$s</string>
+    <string name="media_video_controls_show_cd">Show playback controls</string>
+
+    <!-- Offline Document Preview & Viewer -->
+    <string name="doc_viewer_loading">Opening document safely…</string>
+    <string name="doc_viewer_error_title">Could not preview document</string>
+    <string name="doc_viewer_error_corrupt">This file appears corrupted, encrypted, or uses an unsupported format.</string>
+    <string name="doc_viewer_error_too_large">This document exceeds the safe offline preview limit.</string>
+    <string name="doc_viewer_open_externally">Open externally</string>
+    <string name="doc_viewer_page_counter">Page %1$d / %2$d</string>
+    <string name="doc_viewer_prev_page">Previous page</string>
+    <string name="doc_viewer_next_page">Next page</string>
+    <string name="doc_viewer_jump_page">Go to page</string>
+    <string name="doc_viewer_fullscreen">Toggle fullscreen</string>
+    <string name="doc_viewer_search_hint">Search in document…</string>
+    <string name="doc_viewer_search_matches">%1$d match(es)</string>
+    <string name="doc_viewer_search_no_matches">No matches</string>
+    <string name="doc_viewer_search_button">Search document</string>
+    <string name="doc_viewer_zoom_in">Zoom in</string>
+    <string name="doc_viewer_zoom_out">Zoom out</string>
+    <string name="doc_viewer_zoom_reset">Reset zoom</string>
+    <string name="doc_viewer_empty_document">This document has no readable content.</string>
+    <string name="doc_viewer_empty_sheet">This worksheet is empty.</string>
+    <string name="doc_viewer_macros_ignored_notice">Macros were detected and safely ignored (read-only preview).</string>
+    <string name="doc_viewer_pdf_label">PDF</string>
+    <string name="doc_viewer_word_label">Word</string>
+    <string name="doc_viewer_spreadsheet_label">Excel</string>
+    <string name="doc_viewer_truncated_notice">Preview trimmed for smooth performance. Open externally to view the full file.</string>
+    <string name="doc_viewer_sheet_label">Sheet %1$d</string>
+    <string name="doc_viewer_pdf_search_unavailable">Text search is not available for scanned PDFs.</string>
+    <string name="doc_viewer_close_search">Close search</string>
+    <string name="doc_viewer_next_match">Next match</string>
+    <string name="doc_viewer_prev_match">Previous match</string>
 </resources>
 
 

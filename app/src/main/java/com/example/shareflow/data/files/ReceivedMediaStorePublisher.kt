@@ -160,6 +160,7 @@ class ReceivedMediaStorePublisher(
         val relativePath: String
     )
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun resolveCollectionAndRelativePath(
         fileName: String,
         mimeType: String,
