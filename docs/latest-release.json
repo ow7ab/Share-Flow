@@ -1,50 +1,62 @@
 {
-  "versionCode": 2,
-  "versionName": "0.0.2",
-  "downloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.2/Share-Flow.apk",
+  "versionCode": 3,
+  "versionName": "0.0.3",
+  "downloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.3/Share-Flow.apk",
   "apkUrl": "https://github.com/ow7ab/Share-Flow/releases/latest/download/Share-Flow.apk",
-  "apkDownloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.2/Share-Flow.apk",
+  "apkDownloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.3/Share-Flow.apk",
   "latestApkDownloadUrl": "https://github.com/ow7ab/Share-Flow/releases/latest/download/Share-Flow.apk",
-  "fileSizeBytes": 8177461,
+  "fileSizeBytes": 8365993,
   "minSupportedAndroidSdk": 24,
   "isMandatory": false,
   "mandatory": false,
   "releaseNotes": [
-    "fix(test): add Robolectric runtime support and IO dispatcher fallbacks",
-    "feat(ui,transfer): bump version and improve UI components",
-    "feat(storage): add MANAGE_EXTERNAL_STORAGE support for file discovery",
-    "Release v0.0.1 (Build 1): update docs/version.json [skip release]"
+    "chore: bump version to 0.0.3 and update audit tests",
+    "fix(core): improve memory management and install intent handling",
+    "Release v0.0.2 (Build 2): update docs/version.json [skip release]"
   ],
-  "releaseNotesAr": "fix(test): add Robolectric runtime support and IO dispatcher fallbacks\nfeat(ui,transfer): bump version and improve UI components\nfeat(storage): add MANAGE_EXTERNAL_STORAGE support for file discovery\nRelease v0.0.1 (Build 1): update docs/version.json [skip release]",
-  "releaseNotesEn": "fix(test): add Robolectric runtime support and IO dispatcher fallbacks\nfeat(ui,transfer): bump version and improve UI components\nfeat(storage): add MANAGE_EXTERNAL_STORAGE support for file discovery\nRelease v0.0.1 (Build 1): update docs/version.json [skip release]",
+  "releaseNotesAr": "chore: bump version to 0.0.3 and update audit tests\nfix(core): improve memory management and install intent handling\nRelease v0.0.2 (Build 2): update docs/version.json [skip release]",
+  "releaseNotesEn": "chore: bump version to 0.0.3 and update audit tests\nfix(core): improve memory management and install intent handling\nRelease v0.0.2 (Build 2): update docs/version.json [skip release]",
   "portalUrl": "https://ow7ab.github.io/Share-Flow/",
-  "publishedAt": "2026-12-18T11:45:06Z",
-  "releaseTag": "v0.0.2",
-  "sha256": "a3bb2807cd02dfef058f6ca1c611062237531db9e22a1199727d4e992c46aacd",
+  "publishedAt": "2026-12-19T20:08:37Z",
+  "releaseTag": "v0.0.3",
+  "sha256": "5c24c4683dc4f0fdd12a6eb0c60b0dd669eceabe5b1edcbc87d9f1b0d2df54e8",
   "signingCertSha256": "98e01f03e4af929dac800bb68401c56878557d9f1b2d4c0252e2dd26a6990633",
-  "previousVersion": "v0.0.1",
-  "previousReleaseTag": "v0.0.1",
-  "previousVersionCode": 1,
-  "previousPublishedAt": "2026-12-16T20:19:47Z",
-  "previousDownloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.1/Share-Flow.apk",
+  "previousVersion": "v0.0.2",
+  "previousReleaseTag": "v0.0.2",
+  "previousVersionCode": 2,
+  "previousPublishedAt": "2026-12-18T11:45:06Z",
+  "previousDownloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.2/Share-Flow.apk",
   "previousRelease": {
-    "releaseTag": "v0.0.1",
-    "versionName": "0.0.1",
-    "downloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.1/Share-Flow.apk",
-    "fileSizeBytes": 7211883,
-    "publishedAt": "2026-12-16T20:19:47Z",
-    "versionCode": 1,
-    "sha256": "d739abe3bbd3e694a842b7b4aa77c1bf6c2705d8031cabda09315639b839f0f1",
+    "releaseTag": "v0.0.2",
+    "versionName": "0.0.2",
+    "downloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.2/Share-Flow.apk",
+    "fileSizeBytes": 8177461,
+    "publishedAt": "2026-12-18T11:45:06Z",
+    "versionCode": 2,
+    "sha256": "a3bb2807cd02dfef058f6ca1c611062237531db9e22a1199727d4e992c46aacd",
     "releaseNotes": [
-      "test(release): assert explicit verified AAB signature marker",
-      "fix(release): preserve signer fingerprint records during AAB validation",
-      "test(release): cover AAB signature verification and signer pinning",
-      "fix(release): verify AAB signature and pin signer without strict trust-chain rejection",
-      "feat(qr): optimize QR code codec hints and expand test coverage",
-      "fix(network): improve connection lifecycle and socket timeout handling"
+      "fix(test): add Robolectric runtime support and IO dispatcher fallbacks",
+      "feat(ui,transfer): bump version and improve UI components",
+      "feat(storage): add MANAGE_EXTERNAL_STORAGE support for file discovery",
+      "Release v0.0.1 (Build 1): update docs/version.json [skip release]"
     ]
   },
   "previousReleases": [
+    {
+      "releaseTag": "v0.0.2",
+      "versionName": "0.0.2",
+      "downloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/v0.0.2/Share-Flow.apk",
+      "fileSizeBytes": 8177461,
+      "publishedAt": "2026-12-18T11:45:06Z",
+      "versionCode": 2,
+      "sha256": "a3bb2807cd02dfef058f6ca1c611062237531db9e22a1199727d4e992c46aacd",
+      "releaseNotes": [
+        "fix(test): add Robolectric runtime support and IO dispatcher fallbacks",
+        "feat(ui,transfer): bump version and improve UI components",
+        "feat(storage): add MANAGE_EXTERNAL_STORAGE support for file discovery",
+        "Release v0.0.1 (Build 1): update docs/version.json [skip release]"
+      ]
+    },
     {
       "releaseTag": "v0.0.1",
       "versionName": "0.0.1",
@@ -60,70 +72,6 @@
         "fix(release): verify AAB signature and pin signer without strict trust-chain rejection",
         "feat(qr): optimize QR code codec hints and expand test coverage",
         "fix(network): improve connection lifecycle and socket timeout handling"
-      ]
-    },
-    {
-      "releaseTag": "V30",
-      "versionName": "30",
-      "downloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/V30/app-debug.apk",
-      "fileSizeBytes": 29829435,
-      "publishedAt": "2026-11-29T19:18:07Z",
-      "versionCode": 30,
-      "sha256": "a0a8aeccf8a69c1b6102b3d1a0150b59c4bad4b6208516d3c14c8c89019cdb6b",
-      "releaseNotes": [
-        "Full Changelog: https://github.com/ow7ab/Share-Flow/compare/V29.0...V30"
-      ]
-    },
-    {
-      "releaseTag": "V29.0",
-      "versionName": "V29.0",
-      "downloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/V29.0/app-debug.apk",
-      "fileSizeBytes": 29792030,
-      "publishedAt": "2026-11-29T08:57:21Z",
-      "sha256": "fb51d39623f04cf38f3ac8d845e4473e8a798cfdec67402ebeecc0dda5571050",
-      "releaseNotes": [
-        "الإصدار 29",
-        "إصلاح تثبيت التحديثات: حل مشكلة فشل التحقق من التوقيع وعدم ظهور زر التثبيت بعد التحميل (خصوصاً على أجهزة شاومي HyperOS/MIUI وأندرويد 11–16)، مع إظهار زر التثبيت مباشرةً واستئناف التثبيت تلقائياً بعد منح الإذن واستمرارية التحميل في الخلفية.",
-        "توحيد الملفات والوسائط: دمج تبويبي الملفات والوسائط في مركز واحد موحّد يضم الصور والفيديو والموسيقى وجميع الفئات والمجلدات في مكان واحد.",
-        "تسريع عرض الملفات: فحص متوازي للوسائط والمجلدات، كاش ذكي للعرض الفوري، وتمرير وبحث أسرع وأكثر سلاسة.",
-        "تبسيط الإعدادات والأدوات والمظهر: دمج اللغة والمظهر ومعلومات الجهاز في بطاقة واحدة، إخفاء التفاصيل التقنية غير الضرورية، تصغير صف التواصل، جعل الوضع الداكن بلون واحد صلب دون تدرّج، ونقل تحديث التطبيق داخل قسم \"حول\"، وتنظيف تبويب الأدوات لإبقاء الأدوات الأساسية فقط.",
-        "Checkpoint"
-      ]
-    },
-    {
-      "releaseTag": "V28",
-      "versionName": "28",
-      "downloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/V28/app-debug.apk",
-      "fileSizeBytes": 29523281,
-      "publishedAt": "2026-11-29T05:25:58Z",
-      "versionCode": 28,
-      "sha256": "ac31168d24f56f4048593f70ad1099361cca80abb5cb1cf217e93c419b8dcacd",
-      "releaseNotes": [
-        "— الإصدار 28",
-        "اعتماد نظام الترقيم الرقمي الموحد بدءاً من الإصدار 28 بحيث يطابق رقم الإصدار الرسمي رقم النسخة الفعلي (versionCode) لمنع أي تعارض في اكتشاف التحديثات.",
-        "تحسين دقة اكتشاف التحديثات وعرض رقم الإصدار بوضوح في شاشة الإعدادات ومركز التحديثات وإشعارات الإصدارات الجديدة.",
-        "تحديث آلية النشر التلقائي والتحقق من حزم APK وبوابة التحميل الرسمية لدعم الترقيم الرقمي الموحد مع استمرار التوافق الكامل مع الإصدارات السابقة"
-      ]
-    },
-    {
-      "releaseTag": "V1.1.1",
-      "versionName": "1.1.1",
-      "downloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/V1.1.1/ShareFlow.apk",
-      "fileSizeBytes": 29473573,
-      "publishedAt": "2026-11-27T17:44:29Z",
-      "versionCode": 10101,
-      "sha256": "a5c1edda6610966e6ba3d230d0b592088c75386193c67ab2eb380ccbe80d981c"
-    },
-    {
-      "releaseTag": "V1.0.21",
-      "versionName": "1.0.21",
-      "downloadUrl": "https://github.com/ow7ab/Share-Flow/releases/download/V1.0.21/app-debug.apk",
-      "fileSizeBytes": 29440809,
-      "publishedAt": "2026-11-26T20:47:42Z",
-      "versionCode": 10021,
-      "sha256": "3264d3a8cf3a3b2ff3a8e0dc89f34c730dfc04937f08130c6ec8ebfc9e48127e",
-      "releaseNotes": [
-        "Fix bug"
       ]
     }
   ]
