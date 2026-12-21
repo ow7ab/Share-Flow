@@ -102,6 +102,7 @@ fun PdfDocumentViewer(
 
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var activeMatchIndex by remember { mutableStateOf(0) }
     var showJumpDialog by remember { mutableStateOf(false) }
     var jumpInput by remember { mutableStateOf("") }
 
@@ -142,6 +143,14 @@ fun PdfDocumentViewer(
             activeSession.searchablePageTexts.mapIndexedNotNull { idx, text ->
                 if (text.contains(q, ignoreCase = true)) idx else null
             }
+        }
+    }
+
+    LaunchedEffect(searchQuery, searchMatches) {
+        activeMatchIndex = 0
+        val firstMatchPage = searchMatches.firstOrNull()
+        if (firstMatchPage != null && pageCount > 0) {
+            listState.animateScrollToItem(firstMatchPage.coerceIn(0, pageCount - 1))
         }
     }
 
@@ -237,6 +246,28 @@ fun PdfDocumentViewer(
 
                     Spacer(modifier = Modifier.weight(1f))
 
+                    if (zoomScale > 1.05f) {
+                        Surface(
+                            shape = ShareFlowDesign.shapes.chip,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    zoomScale = 1f
+                                    panOffset = Offset.Zero
+                                }
+                                .testTag("pdf_zoom_reset_button")
+                        ) {
+                            Text(
+                                text = "${(zoomScale * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = {
                             val next = (zoomScale - 0.5f).coerceAtLeast(1f)
@@ -328,12 +359,59 @@ fun PdfDocumentViewer(
                             else -> stringResource(R.string.doc_viewer_search_matches, searchMatches.size)
                         }
                         infoText?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp, start = 4.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp, start = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (searchMatches.isNotEmpty()) {
+                                        "$it (${activeMatchIndex + 1}/${searchMatches.size})"
+                                    } else {
+                                        it
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (searchMatches.size > 1) {
+                                    IconButton(
+                                        onClick = {
+                                            val prevIdx = if (activeMatchIndex - 1 < 0) searchMatches.lastIndex else activeMatchIndex - 1
+                                            activeMatchIndex = prevIdx
+                                            scope.launch {
+                                                listState.animateScrollToItem(searchMatches[prevIdx].coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("pdf_search_prev_match")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                            contentDescription = stringResource(R.string.doc_viewer_prev_match)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            val nextIdx = (activeMatchIndex + 1) % searchMatches.size
+                                            activeMatchIndex = nextIdx
+                                            scope.launch {
+                                                listState.animateScrollToItem(searchMatches[nextIdx].coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("pdf_search_next_match")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = stringResource(R.string.doc_viewer_next_match)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

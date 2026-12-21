@@ -1,8 +1,12 @@
 package com.example.shareflow.ui.tools
 
-import androidx.compose.foundation.BorderStroke
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,16 +18,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.DataUsage
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SdStorage
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.HorizontalDivider
@@ -34,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,21 +57,26 @@ import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.core.common.ShareFlowFormatters
 import com.example.shareflow.core.designsystem.components.ErrorState
 import com.example.shareflow.core.designsystem.components.MetricStatCard
-import com.example.shareflow.core.designsystem.components.ModuleDirectoryCard
 import com.example.shareflow.core.designsystem.components.PrimaryActionButton
 import com.example.shareflow.core.designsystem.components.SFGlassCard
 import com.example.shareflow.core.designsystem.components.SecondaryActionButton
-import com.example.shareflow.core.designsystem.components.SectionHeader
 import com.example.shareflow.core.designsystem.components.ShareFlowSignatureProgressBar
 import com.example.shareflow.core.designsystem.components.ShareFlowTopBar
 import com.example.shareflow.core.designsystem.components.StorageIndicator
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMonoStyle
 import com.example.shareflow.core.di.LocalAppContainer
+import com.example.shareflow.domain.model.FileCategory
+import com.example.shareflow.domain.model.FileSource
+import com.example.shareflow.domain.model.LocalFileEntry
 import com.example.shareflow.domain.model.StorageAnalysisReport
 import com.example.shareflow.domain.model.StorageSummary
 import com.example.shareflow.navigation.ShareFlowRoutes
+import com.example.shareflow.ui.viewer.CustomFileViewerDialog
+import com.example.shareflow.ui.viewer.ExternalPdfIntentHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ToolsScreen(
@@ -76,15 +86,116 @@ fun ToolsScreen(
     modifier: Modifier = Modifier
 ) {
     val spacing = ShareFlowDesign.spacing
+    val context = LocalContext.current
+    val locale = ShareFlowDesign.locale
+    val scope = rememberCoroutineScope()
 
-    Box(
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedCategory = remember(selectedCategoryName) {
+        selectedCategoryName?.let { name ->
+            ToolCategory.entries.firstOrNull { it.name == name }
+        }
+    }
+
+    var selectedPdfUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedPdfDisplayName by rememberSaveable { mutableStateOf("Document.pdf") }
+    var selectedPdfSizeBytes by rememberSaveable { mutableLongStateOf(0L) }
+    var selectedPdfModifiedMillis by rememberSaveable { mutableLongStateOf(0L) }
+
+    val selectedPdfEntry = remember(
+        selectedPdfUriString,
+        selectedPdfDisplayName,
+        selectedPdfSizeBytes,
+        selectedPdfModifiedMillis
+    ) {
+        selectedPdfUriString?.let { uriStr ->
+            LocalFileEntry(
+                uriString = uriStr,
+                displayName = selectedPdfDisplayName,
+                mimeType = "application/pdf",
+                sizeBytes = selectedPdfSizeBytes,
+                lastModifiedEpochMillis = selectedPdfModifiedMillis,
+                category = FileCategory.DOCUMENTS,
+                isDirectory = false,
+                source = FileSource.SAF_DOCUMENT
+            )
+        }
+    }
+
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val (displayName, sizeBytes) = withContext(Dispatchers.IO) {
+                val resolvedName = ExternalPdfIntentHelper.resolveDisplayName(context, uri)
+                var resolvedSize = 0L
+                if (uri.scheme == "content") {
+                    runCatching {
+                        context.contentResolver.query(
+                            uri,
+                            arrayOf(OpenableColumns.SIZE),
+                            null,
+                            null,
+                            null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                    resolvedSize = cursor.getLong(sizeIdx).coerceAtLeast(0L)
+                                }
+                            }
+                        }
+                    }
+                }
+                resolvedName to resolvedSize
+            }
+            selectedPdfDisplayName = displayName
+            selectedPdfSizeBytes = sizeBytes
+            selectedPdfModifiedMillis = System.currentTimeMillis()
+            selectedPdfUriString = uri.toString()
+        }
+    }
+
+    val allTools = ShareFlowToolsCatalog.items
+    val normalizedQuery = remember(searchQuery) { searchQuery.trim().lowercase() }
+
+    val filteredTools = remember(normalizedQuery, selectedCategory, locale, allTools) {
+        allTools.filter { tool ->
+            val categoryMatch = selectedCategory == null || tool.category == selectedCategory
+            if (!categoryMatch) return@filter false
+            if (normalizedQuery.isEmpty()) return@filter true
+
+            val title = context.getString(tool.titleRes).lowercase()
+            val description = context.getString(tool.descriptionRes).lowercase()
+            val categoryTitle = context.getString(tool.category.titleRes).lowercase()
+            title.contains(normalizedQuery) ||
+                description.contains(normalizedQuery) ||
+                categoryTitle.contains(normalizedQuery) ||
+                tool.searchKeywords.lowercase().contains(normalizedQuery)
+        }
+    }
+
+    val groupedTools = remember(filteredTools) {
+        ToolCategory.entries.mapNotNull { category ->
+            val categoryItems = filteredTools.filter { it.category == category }
+            if (categoryItems.isEmpty()) null else category to categoryItems
+        }
+    }
+
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
+        val columnCount = if (maxWidth >= 600.dp) 3 else 2
+        val maxGridWidth = if (columnCount >= 3) 840.dp else spacing.maxContentWidth
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columnCount),
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = spacing.maxContentWidth)
+                .widthIn(max = maxGridWidth)
                 .testTag("tools_screen_list"),
             contentPadding = PaddingValues(
                 start = spacing.screenHorizontal,
@@ -92,88 +203,73 @@ fun ToolsScreen(
                 top = topBarClearance + spacing.md,
                 bottom = spacing.md + bottomBarClearance
             ),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "tools_header") {
-                SectionHeader(
-                    title = stringResource(R.string.tools_title),
-                    subtitle = stringResource(R.string.tools_subtitle)
+            item(
+                key = "tools_header",
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = "header"
+            ) {
+                ToolsHeaderSection(
+                    visibleCount = filteredTools.size,
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = { searchQuery = it },
+                    selectedCategory = selectedCategory,
+                    onSelectCategory = { category -> selectedCategoryName = category?.name }
                 )
             }
 
-            item(key = "tool_private_vault") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_private_vault_title),
-                    description = stringResource(R.string.module_private_vault_desc),
-                    icon = Icons.Outlined.Lock,
-                    statusLabel = null,
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.PRIVATE_VAULT) },
-                    testTag = "tools_card_private_vault"
-                )
+            if (groupedTools.isEmpty()) {
+                item(
+                    key = "tools_empty_search",
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = "empty"
+                ) {
+                    ToolsSearchEmptyState(
+                        onClearSearch = {
+                            searchQuery = ""
+                            selectedCategoryName = null
+                        }
+                    )
+                }
+            } else {
+                groupedTools.forEach { (category, categoryItems) ->
+                    item(
+                        key = "tools_category_${category.name}",
+                        span = { GridItemSpan(maxLineSpan) },
+                        contentType = "category_header"
+                    ) {
+                        ToolsCategoryHeader(
+                            title = stringResource(category.titleRes),
+                            count = categoryItems.size
+                        )
+                    }
+
+                    items(
+                        items = categoryItems,
+                        key = { it.id },
+                        contentType = { "tool_card" }
+                    ) { tool ->
+                        ToolGridCard(
+                            item = tool,
+                            onClick = {
+                                if (tool.route == ShareFlowToolsCatalog.ACTION_OPEN_PDF_PICKER) {
+                                    runCatching { pdfPickerLauncher.launch(arrayOf("application/pdf")) }
+                                } else {
+                                    onNavigateToRoute(tool.route)
+                                }
+                            }
+                        )
+                    }
+                }
             }
 
-            item(key = "tool_storage_analyzer") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_storage_analyzer_title),
-                    description = stringResource(R.string.module_storage_analyzer_desc),
-                    icon = Icons.Outlined.Storage,
-                    statusLabel = null,
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.STORAGE_ANALYZER) },
-                    testTag = "tools_card_storage_analyzer"
-                )
-            }
-
-            item(key = "tool_compression") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_file_compression_title),
-                    description = stringResource(R.string.module_file_compression_desc),
-                    icon = Icons.Outlined.Archive,
-                    statusLabel = null,
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.COMPRESSION) },
-                    testTag = "tools_card_compression"
-                )
-            }
-
-            item(key = "tool_phone_migration") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_phone_migration_title),
-                    description = stringResource(R.string.module_phone_migration_desc),
-                    icon = Icons.Outlined.SwapHoriz,
-                    statusLabel = null,
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.PHONE_MIGRATION) },
-                    testTag = "tools_card_phone_migration"
-                )
-            }
-
-            item(key = "tool_recent_files") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_recent_files_title),
-                    description = stringResource(R.string.module_recent_files_desc),
-                    icon = Icons.Outlined.AccessTime,
-                    statusLabel = null,
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.RECENT_FILES) },
-                    testTag = "tools_card_recent_files"
-                )
-            }
-
-            item(key = "tool_transfer_history") {
-                ModuleDirectoryCard(
-                    title = stringResource(R.string.module_transfer_history_title),
-                    description = stringResource(R.string.module_transfer_history_desc),
-                    icon = Icons.Outlined.History,
-                    statusLabel = null,
-                    isReady = true,
-                    onClick = { onNavigateToRoute(ShareFlowRoutes.TRANSFER_HISTORY) },
-                    testTag = "tools_card_transfer_history"
-                )
-            }
-
-            item(key = "tools_bottom_spacer") {
+            item(
+                key = "tools_bottom_spacer",
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = "spacer"
+            ) {
                 Spacer(
                     modifier = Modifier
                         .height(spacing.md)
@@ -181,6 +277,24 @@ fun ToolsScreen(
                 )
             }
         }
+    }
+
+    selectedPdfEntry?.let { entry ->
+        val pdfUri = remember(entry.uriString) { Uri.parse(entry.uriString) }
+        CustomFileViewerDialog(
+            file = entry,
+            onSendWithShareFlow = {
+                selectedPdfUriString = null
+                onNavigateToRoute(ShareFlowRoutes.SEND)
+            },
+            onShareExternal = {
+                ExternalPdfIntentHelper.sharePdf(context, pdfUri, entry.displayName)
+            },
+            onOpenExternal = {
+                ExternalPdfIntentHelper.openInExternalApp(context, pdfUri)
+            },
+            onDismiss = { selectedPdfUriString = null }
+        )
     }
 }
 

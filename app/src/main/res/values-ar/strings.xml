@@ -1529,6 +1529,44 @@
     <string name="doc_viewer_close_search">إغلاق البحث</string>
     <string name="doc_viewer_next_match">النتيجة التالية</string>
     <string name="doc_viewer_prev_match">النتيجة السابقة</string>
+
+    <!-- إعادة تصميم تبويب الأدوات -->
+    <string name="tools_hub_subtitle">وصول سريع لأدوات النقل، الاقتران، الوسائط، الخصوصية، والتخزين.</string>
+    <string name="tools_count_badge_format">%1$d أداة</string>
+    <string name="tools_search_placeholder">ابحث في الأدوات…</string>
+    <string name="tools_search_clear_cd">مسح البحث</string>
+    <string name="tools_search_empty_title">لا توجد أدوات مطابقة</string>
+    <string name="tools_search_empty_body">جرّب كلمة بحث أخرى أو امسح التصفية لعرض جميع الأدوات.</string>
+    <string name="tools_search_clear_action">مسح البحث</string>
+    <string name="tools_filter_all">الكل</string>
+    <string name="tools_category_transfer">النقل والاقتران</string>
+    <string name="tools_category_files_media">الملفات والوسائط</string>
+    <string name="tools_category_security_storage">الأمان والتخزين والسجل</string>
+    <string name="tools_card_short_send">إرسال سريع عبر الواي فاي</string>
+    <string name="tools_card_short_receive">استلام ملفات موثقة</string>
+    <string name="tools_card_short_qr_scanner">مسح رمز الاقتران</string>
+    <string name="tools_card_short_qr_generator">عرض رمز الاقتران</string>
+    <string name="tools_card_short_file_transfer">متابعة النقل المباشر</string>
+    <string name="tools_card_short_connection">تشخيص الاتصال المحلي</string>
+    <string name="tools_card_short_file_manager">تصفح المجلدات والملفات</string>
+    <string name="tools_card_short_app_sharing">مشاركة التطبيقات APK</string>
+    <string name="tools_card_short_image_tools">تصفح الصور وتكبيرها</string>
+    <string name="tools_card_short_video_tools">تشغيل الفيديوهات المحلية</string>
+    <string name="tools_card_short_recent_files">أحدث الملفات المتاحة</string>
+    <string name="tools_card_short_compression">ضغط وفك أرشيفات ZIP</string>
+    <string name="tools_card_short_vault">خزنة مشفرة AES-256</string>
+    <string name="tools_card_short_storage">تحليل سعة التخزين</string>
+    <string name="tools_card_short_migration">نقل البيانات لهاتف آخر</string>
+    <string name="tools_card_short_history">سجل الإرسال والاستلام</string>
+    <string name="tools_card_title_qr_generator">مولد رمز QR</string>
+    <string name="tools_card_title_file_transfer">نقل الملفات</string>
+    <string name="tools_card_title_connection">أدوات الاتصال</string>
+    <string name="tools_card_title_image_tools">أدوات الصور</string>
+    <string name="tools_card_title_video_tools">أدوات الفيديو</string>
+    <string name="tools_card_title_storage_info">معلومات التخزين</string>
+    <string name="pdf_reader_title">قارئ PDF</string>
+    <string name="tools_card_short_pdf_reader">فتح وقراءة ملفات PDF</string>
+    <string name="tools_card_short_music_player">تشغيل الصوتيات المحلية</string>
 </resources>
 
 

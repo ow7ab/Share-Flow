@@ -1529,6 +1529,44 @@
     <string name="doc_viewer_close_search">Close search</string>
     <string name="doc_viewer_next_match">Next match</string>
     <string name="doc_viewer_prev_match">Previous match</string>
+
+    <!-- Tools Tab Redesign -->
+    <string name="tools_hub_subtitle">Quick access to transfer, pairing, media, privacy, and storage utilities.</string>
+    <string name="tools_count_badge_format">%1$d tools</string>
+    <string name="tools_search_placeholder">Search tools…</string>
+    <string name="tools_search_clear_cd">Clear search</string>
+    <string name="tools_search_empty_title">No matching tools</string>
+    <string name="tools_search_empty_body">Try another keyword or clear your search filter.</string>
+    <string name="tools_search_clear_action">Clear Search</string>
+    <string name="tools_filter_all">All</string>
+    <string name="tools_category_transfer">Transfer &amp; Pairing</string>
+    <string name="tools_category_files_media">Files &amp; Media</string>
+    <string name="tools_category_security_storage">Security, Storage &amp; History</string>
+    <string name="tools_card_short_send">Send files over local Wi-Fi</string>
+    <string name="tools_card_short_receive">Receive verified files</string>
+    <string name="tools_card_short_qr_scanner">Scan a peer pairing QR</string>
+    <string name="tools_card_short_qr_generator">Share your pairing QR</string>
+    <string name="tools_card_short_file_transfer">Track live transfer speed</string>
+    <string name="tools_card_short_connection">Diagnose local links</string>
+    <string name="tools_card_short_file_manager">Browse folders &amp; files</string>
+    <string name="tools_card_short_app_sharing">Share installed APKs</string>
+    <string name="tools_card_short_image_tools">Browse &amp; zoom photos</string>
+    <string name="tools_card_short_video_tools">Play local videos</string>
+    <string name="tools_card_short_recent_files">Newest accessible files</string>
+    <string name="tools_card_short_compression">Create &amp; extract ZIPs</string>
+    <string name="tools_card_short_vault">AES-256 encrypted vault</string>
+    <string name="tools_card_short_storage">Inspect device storage</string>
+    <string name="tools_card_short_migration">Move data to a new phone</string>
+    <string name="tools_card_short_history">Sent &amp; received logs</string>
+    <string name="tools_card_title_qr_generator">QR Code Generator</string>
+    <string name="tools_card_title_file_transfer">File Transfer</string>
+    <string name="tools_card_title_connection">Connection Tools</string>
+    <string name="tools_card_title_image_tools">Image Tools</string>
+    <string name="tools_card_title_video_tools">Video Tools</string>
+    <string name="tools_card_title_storage_info">Storage Info</string>
+    <string name="pdf_reader_title">PDF Reader</string>
+    <string name="tools_card_short_pdf_reader">Open &amp; read PDF files</string>
+    <string name="tools_card_short_music_player">Play local audio tracks</string>
 </resources>
 
 

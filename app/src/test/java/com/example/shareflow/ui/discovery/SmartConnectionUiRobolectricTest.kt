@@ -106,19 +106,16 @@ class SmartConnectionUiRobolectricTest {
         composeTestRule.onNodeWithTag("receive_toggle_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("receive_direct_p2p_badge").performScrollTo().assertIsDisplayed()
 
-        // Navigate back to Home -> Tools -> verify removed cards are absent and core tools display cleanly
+        // Navigate back to Home -> Tools -> verify unrequested legacy cards remain absent and core/redesigned tools display cleanly
         composeTestRule.onNodeWithTag("top_bar_back_button").performClick()
         waitForTag("nav_item_tools")
         composeTestRule.onNodeWithTag("nav_item_tools").performClick()
         waitForTag("tools_screen_list")
 
         listOf(
-            "tools_card_qr_scanner",
             "tools_card_duplicate_finder",
             "tools_card_large_files",
-            "tools_card_favorites",
-            "tools_card_connection_diagnostics",
-            "tools_card_app_sharing"
+            "tools_card_favorites"
         ).forEach { removedTag ->
             assertTrue(
                 "$removedTag must be absent from Tools tab",
@@ -129,6 +126,12 @@ class SmartConnectionUiRobolectricTest {
         }
 
         val toolsList = composeTestRule.onNodeWithTag("tools_screen_list")
+        toolsList.performScrollToNode(hasTestTag("tools_card_qr_scanner"))
+        composeTestRule.onNodeWithTag("tools_card_qr_scanner").assertIsDisplayed()
+        toolsList.performScrollToNode(hasTestTag("tools_card_connection_diagnostics"))
+        composeTestRule.onNodeWithTag("tools_card_connection_diagnostics").assertIsDisplayed()
+        toolsList.performScrollToNode(hasTestTag("tools_card_app_sharing"))
+        composeTestRule.onNodeWithTag("tools_card_app_sharing").assertIsDisplayed()
         toolsList.performScrollToNode(hasTestTag("tools_card_private_vault"))
         composeTestRule.onNodeWithTag("tools_card_private_vault").assertIsDisplayed()
     }

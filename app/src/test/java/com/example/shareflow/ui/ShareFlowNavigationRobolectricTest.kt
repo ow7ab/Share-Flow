@@ -152,16 +152,28 @@ class ShareFlowNavigationRobolectricTest {
         filesList.performScrollToNode(hasTestTag("files_inline_category_filters"))
         composeTestRule.onNodeWithTag("files_inline_category_filters").assertIsDisplayed()
 
-        // 2. Tools tab — streamlined 6 tools without Ready badges or removed utilities
+        // 2. Tools tab — redesigned 2-column grid with core tools + requested real tools, no Ready badges
         composeTestRule.onNodeWithTag("nav_item_tools").performClick()
         waitForTag("tools_screen_list")
         val toolsList = composeTestRule.onNodeWithTag("tools_screen_list")
         listOf(
+            "tools_card_send_files",
+            "tools_card_receive_files",
+            "tools_card_qr_scanner",
+            "tools_card_qr_pairing",
+            "tools_card_file_transfer",
+            "tools_card_connection_diagnostics",
+            "tools_card_file_manager",
+            "tools_card_app_sharing",
+            "tools_card_image_tools",
+            "tools_card_video_tools",
+            "tools_card_recent_files",
+            "tools_card_pdf_reader",
+            "tools_card_music_player",
+            "tools_card_compression",
             "tools_card_private_vault",
             "tools_card_storage_analyzer",
-            "tools_card_compression",
             "tools_card_phone_migration",
-            "tools_card_recent_files",
             "tools_card_transfer_history"
         ).forEach { toolTag ->
             toolsList.performScrollToNode(hasTestTag(toolTag))
@@ -170,9 +182,7 @@ class ShareFlowNavigationRobolectricTest {
         listOf(
             "tools_card_duplicate_finder",
             "tools_card_large_files",
-            "tools_card_favorites",
-            "tools_card_connection_diagnostics",
-            "tools_card_app_sharing"
+            "tools_card_favorites"
         ).forEach { removedToolTag ->
             composeTestRule.onNodeWithTag(removedToolTag).assertDoesNotExist()
         }

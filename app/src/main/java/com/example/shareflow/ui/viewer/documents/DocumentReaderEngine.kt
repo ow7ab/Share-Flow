@@ -263,13 +263,12 @@ object DocumentReaderEngine {
     ): DocumentLoadResult = withContext(Dispatchers.IO) {
         val uri = runCatching { Uri.parse(uriString) }.getOrNull()
             ?: return@withContext DocumentLoadResult.Error("Invalid document URI.")
-        if (uri.scheme == "file") {
-            val path = uri.path ?: return@withContext DocumentLoadResult.Error("Missing file path.")
-            val file = File(path)
-            if (!file.exists() || !file.canRead()) {
+        val localFile = resolveLocalFile(uriString)
+        if (localFile != null) {
+            if (!localFile.exists() || !localFile.canRead()) {
                 return@withContext DocumentLoadResult.Error("Document file is inaccessible.")
             }
-            if (file.length() > MAX_FILE_BYTES) {
+            if (localFile.length() > MAX_FILE_BYTES) {
                 return@withContext DocumentLoadResult.Error(
                     reason = "Document exceeds the 50 MB offline preview limit.",
                     tooLarge = true
@@ -325,8 +324,9 @@ object DocumentReaderEngine {
         var tempFile: File? = null
         var pfd: ParcelFileDescriptor? = null
         try {
-            val sourceFile: File = if (uri.scheme == "file" && uri.path != null) {
-                File(uri.path!!).also {
+            val directFile = resolveLocalFile(uriString)
+            val sourceFile: File = if (directFile != null) {
+                directFile.also {
                     if (!it.exists() || !it.canRead() || it.length() > MAX_FILE_BYTES) {
                         return@withContext null
                     }
@@ -1823,10 +1823,23 @@ object DocumentReaderEngine {
     // Stream & Utility Helpers
     // -------------------------------------------------------------------------
 
+    private fun resolveLocalFile(uriString: String): File? {
+        if (uriString.startsWith("/")) {
+            return File(uriString)
+        }
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+        return if (uri.scheme == "file") uri.path?.let(::File) else null
+    }
+
     private fun openReadOnlyStream(context: Context, uriString: String): InputStream? {
+        val localFile = resolveLocalFile(uriString)
+        if (localFile != null) {
+            return runCatching {
+                localFile.takeIf { it.exists() && it.canRead() }?.inputStream()
+            }.getOrNull()
+        }
         val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
         return when (uri.scheme) {
-            "file" -> uri.path?.let { File(it) }?.takeIf { it.exists() && it.canRead() }?.inputStream()
             ContentResolver.SCHEME_CONTENT -> runCatching {
                 context.contentResolver.openInputStream(uri)
             }.getOrNull()
