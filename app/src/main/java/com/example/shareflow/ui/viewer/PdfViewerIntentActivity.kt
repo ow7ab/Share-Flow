@@ -211,6 +211,7 @@ internal fun PdfIntentViewerContent(
         .union(WindowInsets.displayCutout)
 
     Scaffold(
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxSize()
             .testTag("pdf_intent_viewer_screen"),

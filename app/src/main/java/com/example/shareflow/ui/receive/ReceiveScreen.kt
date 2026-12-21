@@ -674,7 +674,7 @@ fun ReceiveScreen(
                                     modifier = Modifier.testTag("receive_smart_phase_pill")
                                 )
                                 StatusPill(
-                                    label = "TCP :$portFormatted",
+                                    label = stringResource(R.string.receive_status_listening, portFormatted),
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

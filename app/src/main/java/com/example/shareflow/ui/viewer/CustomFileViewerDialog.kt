@@ -6,8 +6,13 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -166,7 +171,9 @@ fun CustomFileViewerDialog(
     onOpenExternal: (() -> Unit)? = null,
     onMoveToVaultSuccess: ((String) -> Unit)? = null,
     onOpenVaultSetup: (() -> Unit)? = null,
-    onInstallApk: (() -> Unit)? = null
+    onInstallApk: (() -> Unit)? = null,
+    siblingImages: List<LocalFileEntry> = emptyList(),
+    onActiveFileChanged: ((LocalFileEntry) -> Unit)? = null
 ) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
@@ -176,6 +183,33 @@ fun CustomFileViewerDialog(
     val semantic = ShareFlowDesign.semanticColors
 
     val isImage = file.category == FileCategory.IMAGES || file.mimeType.startsWith("image/", ignoreCase = true)
+    val imagePagerItems = remember(isImage, siblingImages, file) {
+        if (isImage && siblingImages.size > 1 && siblingImages.any { it.uriString == file.uriString }) {
+            siblingImages
+        } else {
+            listOf(file)
+        }
+    }
+    val initialImagePage = remember(imagePagerItems, file.uriString) {
+        imagePagerItems.indexOfFirst { it.uriString == file.uriString }.coerceAtLeast(0)
+    }
+    val imagePagerState = rememberPagerState(
+        initialPage = initialImagePage,
+        pageCount = { imagePagerItems.size }
+    )
+    var isCurrentImageZoomed by remember(file.uriString) { mutableStateOf(false) }
+    val activeFile = if (isImage && imagePagerItems.size > 1) {
+        imagePagerItems.getOrElse(
+            imagePagerState.currentPage.coerceIn(0, imagePagerItems.lastIndex.coerceAtLeast(0))
+        ) { file }
+    } else {
+        file
+    }
+    LaunchedEffect(activeFile.uriString) {
+        isCurrentImageZoomed = false
+        onActiveFileChanged?.invoke(activeFile)
+    }
+
     val isVideo = file.category == FileCategory.VIDEOS || file.mimeType.startsWith("video/", ignoreCase = true)
     val isAudio = file.category == FileCategory.AUDIO || file.mimeType.startsWith("audio/", ignoreCase = true)
     val isApk = file.category == FileCategory.APKS ||
@@ -196,9 +230,12 @@ fun CustomFileViewerDialog(
     LaunchedEffect(file.uriString, isText, textPreview) {
         if (isText && textPreview == null && loadedText == null) {
             loadingTextInternal = true
-            val result = container.fileManagerRepository.readTextPreview(file.uriString)
-            loadedText = (result as? AppResult.Success)?.data
-            loadingTextInternal = false
+            try {
+                val result = container.fileManagerRepository.readTextPreview(file.uriString)
+                loadedText = (result as? AppResult.Success)?.data
+            } finally {
+                loadingTextInternal = false
+            }
         }
     }
 
@@ -210,25 +247,33 @@ fun CustomFileViewerDialog(
             return@LaunchedEffect
         }
         isLoadingDocument = true
-        val kind = DocumentReaderEngine.detectFormatFromUri(
-            context = context,
-            uriString = file.uriString,
-            displayName = file.displayName,
-            mimeType = file.mimeType
-        )
-        detectedDocKind = kind
-        docLoadResult = when (kind) {
-            DocumentKind.PDF -> DocumentLoadResult.PdfReady(pageCount = 0, searchablePageTexts = emptyList())
-            DocumentKind.DOCX, DocumentKind.DOC, DocumentKind.XLSX, DocumentKind.XLS ->
-                DocumentReaderEngine.loadDocumentFromUri(
-                    context = context,
-                    uriString = file.uriString,
-                    displayName = file.displayName,
-                    mimeType = file.mimeType
-                )
-            DocumentKind.UNKNOWN -> DocumentLoadResult.Unsupported
+        try {
+            val kind = DocumentReaderEngine.detectFormatFromUri(
+                context = context,
+                uriString = file.uriString,
+                displayName = file.displayName,
+                mimeType = file.mimeType
+            )
+            detectedDocKind = kind
+            docLoadResult = when (kind) {
+                DocumentKind.PDF -> DocumentLoadResult.PdfReady(pageCount = 0, searchablePageTexts = emptyList())
+                DocumentKind.DOCX, DocumentKind.DOC, DocumentKind.XLSX, DocumentKind.XLS ->
+                    DocumentReaderEngine.loadDocumentFromUri(
+                        context = context,
+                        uriString = file.uriString,
+                        displayName = file.displayName,
+                        mimeType = file.mimeType
+                    )
+                DocumentKind.UNKNOWN -> DocumentLoadResult.Unsupported
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            detectedDocKind = DocumentKind.UNKNOWN
+            docLoadResult = DocumentLoadResult.Error("Unable to load document preview.")
+        } finally {
+            isLoadingDocument = false
         }
-        isLoadingDocument = false
     }
 
     var isMovingToVault by remember { mutableStateOf(false) }
@@ -245,18 +290,22 @@ fun CustomFileViewerDialog(
         isMovingToVault = true
         vaultBannerMessage = null
         vaultBannerIsError = false
-        val result = withContext(Dispatchers.IO) {
-            container.vaultManager.importFile(
-                displayName = file.displayName,
-                mimeType = file.mimeType.ifBlank { "application/octet-stream" }
-            ) {
-                openLocalFileStream(context, file.uriString)
+        val target = activeFile
+        val result = try {
+            withContext(Dispatchers.IO) {
+                container.vaultManager.importFile(
+                    displayName = target.displayName,
+                    mimeType = target.mimeType.ifBlank { "application/octet-stream" }
+                ) {
+                    openLocalFileStream(context, target.uriString)
+                }
             }
+        } finally {
+            isMovingToVault = false
         }
-        isMovingToVault = false
         when (result) {
             is AppResult.Success -> {
-                val msg = String.format(locale, vaultMovedTemplate, file.displayName)
+                val msg = String.format(locale, vaultMovedTemplate, target.displayName)
                 vaultBannerMessage = msg
                 vaultBannerIsError = false
                 onMoveToVaultSuccess?.invoke(msg)
@@ -382,7 +431,7 @@ fun CustomFileViewerDialog(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = file.displayName,
+                                text = activeFile.displayName,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = if (isMediaDarkStage) Color.White else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -390,12 +439,15 @@ fun CustomFileViewerDialog(
                                 modifier = Modifier.testTag("viewer_file_title")
                             )
                             Text(
-                                text = "${ShareFlowFormatters.formatBytes(file.sizeBytes, locale)} • ${
-                                    file.mimeType.ifBlank { "application/octet-stream" }
-                                }",
+                                text = buildString {
+                                    if (isImage && imagePagerItems.size > 1) {
+                                        append("${imagePagerState.currentPage + 1} / ${imagePagerItems.size} • ")
+                                    }
+                                    append(ShareFlowFormatters.formatBytes(activeFile.sizeBytes, locale))
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isMediaDarkStage) {
-                                    Color.White.copy(alpha = 0.72f)
+                                    Color.White.copy(alpha = 0.76f)
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
@@ -489,11 +541,38 @@ fun CustomFileViewerDialog(
                 ) {
                     when {
                         isImage -> {
-                            CoilZoomableImageStage(
-                                uriString = file.uriString,
-                                displayName = file.displayName,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            if (imagePagerItems.size > 1) {
+                                HorizontalPager(
+                                    state = imagePagerState,
+                                    userScrollEnabled = !isCurrentImageZoomed,
+                                    pageSpacing = 12.dp,
+                                    beyondViewportPageCount = 1,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("viewer_image_pager")
+                                ) { page ->
+                                    val pageFile = imagePagerItems[page]
+                                    CoilZoomableImageStage(
+                                        uriString = pageFile.uriString,
+                                        displayName = pageFile.displayName,
+                                        isCurrentPage = page == imagePagerState.currentPage,
+                                        onZoomChanged = { zoomed ->
+                                            if (page == imagePagerState.currentPage) {
+                                                isCurrentImageZoomed = zoomed
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            } else {
+                                CoilZoomableImageStage(
+                                    uriString = file.uriString,
+                                    displayName = file.displayName,
+                                    isCurrentPage = true,
+                                    onZoomChanged = { isCurrentImageZoomed = it },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
 
                         isVideo -> {
@@ -801,11 +880,25 @@ fun CustomFileViewerDialog(
 private fun CoilZoomableImageStage(
     uriString: String,
     displayName: String,
+    isCurrentPage: Boolean = true,
+    onZoomChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var scale by remember(uriString) { mutableFloatStateOf(1f) }
     var offset by remember(uriString) { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(scale, isCurrentPage) {
+        if (isCurrentPage) {
+            onZoomChanged(scale > 1.05f)
+        }
+    }
+    LaunchedEffect(isCurrentPage) {
+        if (!isCurrentPage && scale != 1f) {
+            scale = 1f
+            offset = Offset.Zero
+        }
+    }
 
     Box(
         modifier = modifier
@@ -822,17 +915,36 @@ private fun CoilZoomableImageStage(
                 )
             }
             .pointerInput(uriString) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val nextScale = (scale * zoom).coerceIn(1f, 5f)
-                    scale = nextScale
-                    offset = if (nextScale > 1f) {
-                        Offset(
-                            x = (offset.x + pan.x).coerceIn(-750f * nextScale, 750f * nextScale),
-                            y = (offset.y + pan.y).coerceIn(-750f * nextScale, 750f * nextScale)
-                        )
-                    } else {
-                        Offset.Zero
-                    }
+                // Allow single-finger horizontal drags to pass through to HorizontalPager when not zoomed.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pointerCount = event.changes.count { it.pressed }
+                        val isZooming = pointerCount >= 2
+                        val isPanningWhileZoomed = scale > 1.05f && pointerCount >= 1
+                        if (isZooming || isPanningWhileZoomed) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val nextScale = (scale * zoomChange).coerceIn(1f, 5f)
+                            scale = nextScale
+                            offset = if (nextScale > 1.02f) {
+                                Offset(
+                                    x = (offset.x + panChange.x).coerceIn(-750f * nextScale, 750f * nextScale),
+                                    y = (offset.y + panChange.y).coerceIn(-750f * nextScale, 750f * nextScale)
+                                )
+                            } else {
+                                Offset.Zero
+                            }
+                            if (isZooming || panChange != Offset.Zero) {
+                                event.changes.forEach { change ->
+                                    if (change.pressed) {
+                                        change.consume()
+                                    }
+                                }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             }
             .testTag("viewer_image_content"),

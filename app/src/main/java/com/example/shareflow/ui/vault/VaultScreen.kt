@@ -726,7 +726,7 @@ private fun VaultUnlockedDashboard(
                                 )
                             }
                             StatusPill(
-                                label = "AES-256-GCM",
+                                label = stringResource(R.string.connection_active_encrypted_badge),
                                 containerColor = semantic.verifiedContainer,
                                 contentColor = semantic.verifiedBadge
                             )

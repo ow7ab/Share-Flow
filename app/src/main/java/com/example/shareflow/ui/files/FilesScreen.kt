@@ -430,17 +430,32 @@ internal fun FileManagerHost(
     uiState.previewTarget?.let { previewFile ->
         val isApkFile = previewFile.category == FileCategory.APKS ||
             previewFile.displayName.endsWith(".apk", ignoreCase = true)
+        val siblingImages = remember(pagedFiles.itemSnapshotList.items, previewFile.uriString) {
+            if (previewFile.category == FileCategory.IMAGES ||
+                previewFile.mimeType.startsWith("image/", ignoreCase = true)
+            ) {
+                pagedFiles.itemSnapshotList.items.filter {
+                    it.category == FileCategory.IMAGES ||
+                        it.mimeType.startsWith("image/", ignoreCase = true)
+                }
+            } else {
+                emptyList()
+            }
+        }
+        var activePreviewFile by remember(previewFile.uriString) { mutableStateOf(previewFile) }
         CustomFileViewerDialog(
             file = previewFile,
             textPreview = uiState.previewTextContent,
             isLoadingText = uiState.isPreviewLoading,
+            siblingImages = siblingImages,
+            onActiveFileChanged = { activePreviewFile = it },
             onSendWithShareFlow = {
                 viewModel.closePreview()
-                viewModel.queueSingleForShareFlowSend(previewFile)
+                viewModel.queueSingleForShareFlowSend(activePreviewFile)
                 onNavigateToSend()
             },
-            onShareExternal = { triggerShare(listOf(previewFile)) },
-            onOpenExternal = { FileSharesheetHelper.openExternally(context, previewFile) },
+            onShareExternal = { triggerShare(listOf(activePreviewFile)) },
+            onOpenExternal = { FileSharesheetHelper.openExternally(context, activePreviewFile) },
             onMoveToVaultSuccess = { message -> viewModel.showFeedback(message) },
             onOpenVaultSetup = {
                 viewModel.closePreview()
@@ -1277,7 +1292,13 @@ private fun OverviewInlineCategoryFilterBar(
             androidx.compose.material3.FilterChip(
                 selected = selectedCategory == null,
                 onClick = { onSelectCategory(null) },
-                label = { Text(stringResource(R.string.files_filter_all)) },
+                label = {
+                    Text(
+                        text = stringResource(R.string.files_filter_all),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 shape = ShareFlowDesign.shapes.chip,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
@@ -1296,7 +1317,13 @@ private fun OverviewInlineCategoryFilterBar(
                         modifier = Modifier.size(16.dp)
                     )
                 },
-                label = { Text(stringResource(hubCat.titleRes)) },
+                label = {
+                    Text(
+                        text = stringResource(hubCat.titleRes),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 shape = ShareFlowDesign.shapes.chip,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()

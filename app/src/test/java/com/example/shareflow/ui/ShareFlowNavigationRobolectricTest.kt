@@ -75,10 +75,10 @@ class ShareFlowNavigationRobolectricTest {
         composeTestRule.onNodeWithTag("home_brand_title").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_connection_status").assertIsDisplayed()
 
-        // Main actions: Prominent equal-size Send & Receive + unified hint
+        // Main actions: Prominent equal-size Send & Receive (usage hint removed per user request)
         composeTestRule.onNodeWithTag("home_send_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_receive_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("home_unified_transfer_hint").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_unified_transfer_hint").assertDoesNotExist()
         composeTestRule.onNodeWithTag("shareflow_navigation_bar").assertIsDisplayed()
 
         // Disconnected Nearby section must NOT exist on Home — sending/receiving live strictly in SEND & RECEIVE
@@ -157,32 +157,33 @@ class ShareFlowNavigationRobolectricTest {
         waitForTag("tools_screen_list")
         val toolsList = composeTestRule.onNodeWithTag("tools_screen_list")
         listOf(
-            "tools_card_send_files",
-            "tools_card_receive_files",
-            "tools_card_qr_scanner",
-            "tools_card_qr_pairing",
-            "tools_card_file_transfer",
-            "tools_card_connection_diagnostics",
-            "tools_card_file_manager",
-            "tools_card_app_sharing",
-            "tools_card_image_tools",
-            "tools_card_video_tools",
-            "tools_card_recent_files",
-            "tools_card_pdf_reader",
-            "tools_card_music_player",
-            "tools_card_compression",
             "tools_card_private_vault",
             "tools_card_storage_analyzer",
             "tools_card_phone_migration",
-            "tools_card_transfer_history"
+            "tools_card_transfer_history",
+            "tools_card_compression",
+            "tools_card_pdf_reader",
+            "tools_card_connection_diagnostics"
         ).forEach { toolTag ->
             toolsList.performScrollToNode(hasTestTag(toolTag))
             composeTestRule.onNodeWithTag(toolTag).assertIsDisplayed()
         }
         listOf(
+            "tools_card_send_files",
+            "tools_card_receive_files",
+            "tools_card_qr_scanner",
+            "tools_card_qr_pairing",
+            "tools_card_file_transfer",
+            "tools_card_file_manager",
+            "tools_card_app_sharing",
+            "tools_card_image_tools",
+            "tools_card_video_tools",
+            "tools_card_recent_files",
+            "tools_card_music_player",
             "tools_card_duplicate_finder",
             "tools_card_large_files",
-            "tools_card_favorites"
+            "tools_card_favorites",
+            "tools_category_filter_row"
         ).forEach { removedToolTag ->
             composeTestRule.onNodeWithTag(removedToolTag).assertDoesNotExist()
         }

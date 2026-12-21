@@ -135,7 +135,7 @@ class VaultViewModel(
                         it.copy(
                             isBusy = false,
                             oneTimeRecoveryKey = res.data.recoveryKey,
-                            statusMessage = "Private Vault created with AES-256-GCM encryption."
+                            statusMessage = "Private Vault created securely."
                         )
                     }
                 }

@@ -288,8 +288,14 @@ internal fun VaultItemDetailsDialog(
                     stringResource(R.string.vault_detail_encrypted_size),
                     ShareFlowFormatters.formatBytes(item.encryptedSizeBytes, locale)
                 )
-                VaultDetailRow(stringResource(R.string.vault_detail_cipher), "AES-256-GCM (${item.chunkCount} chunks)")
-                VaultDetailRow("SHA-256", item.sha256Checksum.take(24) + "…")
+                VaultDetailRow(
+                    stringResource(R.string.vault_detail_cipher),
+                    stringResource(R.string.connection_active_encrypted_badge)
+                )
+                VaultDetailRow(
+                    stringResource(R.string.files_details_sha256_label),
+                    item.sha256Checksum.take(16) + "…"
+                )
 
                 Spacer(modifier = Modifier.height(6.dp))
                 if (supportsInMemoryPreview) {

@@ -135,165 +135,6 @@ internal object ShareFlowToolsCatalog {
     const val ACTION_OPEN_PDF_PICKER: String = "__action_open_pdf_picker__"
 
     val items: List<ShareFlowToolItem> = listOf(
-        // Transfer & Pairing (6 items — exact 2x3 rows)
-        ShareFlowToolItem(
-            id = "send_files",
-            category = ToolCategory.TRANSFER_AND_PAIRING,
-            titleRes = R.string.module_send_title,
-            descriptionRes = R.string.tools_card_short_send,
-            icon = Icons.AutoMirrored.Filled.Send,
-            accentTone = ToolAccentTone.RUBY,
-            route = ShareFlowRoutes.SEND,
-            testTag = "tools_card_send_files",
-            searchKeywords = "send share upload transfer إرسال مشاركة ملفات"
-        ),
-        ShareFlowToolItem(
-            id = "receive_files",
-            category = ToolCategory.TRANSFER_AND_PAIRING,
-            titleRes = R.string.module_receive_title,
-            descriptionRes = R.string.tools_card_short_receive,
-            icon = Icons.Filled.CloudDownload,
-            accentTone = ToolAccentTone.CORAL,
-            route = ShareFlowRoutes.RECEIVE,
-            testTag = "tools_card_receive_files",
-            searchKeywords = "receive download incoming استلام استقبال ملفات"
-        ),
-        ShareFlowToolItem(
-            id = "qr_scanner",
-            category = ToolCategory.TRANSFER_AND_PAIRING,
-            titleRes = R.string.module_qr_scanner_title,
-            descriptionRes = R.string.tools_card_short_qr_scanner,
-            icon = Icons.Filled.QrCodeScanner,
-            accentTone = ToolAccentTone.RUBY,
-            route = ShareFlowRoutes.QR_SCANNER,
-            testTag = "tools_card_qr_scanner",
-            searchKeywords = "qr scanner camera scan code مسح باركود كاميرا اقتران"
-        ),
-        ShareFlowToolItem(
-            id = "qr_generator",
-            category = ToolCategory.TRANSFER_AND_PAIRING,
-            titleRes = R.string.tools_card_title_qr_generator,
-            descriptionRes = R.string.tools_card_short_qr_generator,
-            icon = Icons.Filled.QrCode2,
-            accentTone = ToolAccentTone.PEACH,
-            route = ShareFlowRoutes.QR_PAIRING,
-            testTag = "tools_card_qr_pairing",
-            searchKeywords = "qr generator pairing pin code انشاء مولد باركود اقتران"
-        ),
-        ShareFlowToolItem(
-            id = "file_transfer",
-            category = ToolCategory.TRANSFER_AND_PAIRING,
-            titleRes = R.string.tools_card_title_file_transfer,
-            descriptionRes = R.string.tools_card_short_file_transfer,
-            icon = Icons.Filled.SyncAlt,
-            accentTone = ToolAccentTone.CORAL,
-            route = ShareFlowRoutes.TRANSFER_PROGRESS,
-            testTag = "tools_card_file_transfer",
-            searchKeywords = "transfer progress speed active queue نقل مباشر سرعة"
-        ),
-        ShareFlowToolItem(
-            id = "connection_tools",
-            category = ToolCategory.TRANSFER_AND_PAIRING,
-            titleRes = R.string.tools_card_title_connection,
-            descriptionRes = R.string.tools_card_short_connection,
-            icon = Icons.Filled.NetworkCheck,
-            accentTone = ToolAccentTone.CREAM,
-            route = ShareFlowRoutes.CONNECTION_DIAGNOSTICS,
-            testTag = "tools_card_connection_diagnostics",
-            searchKeywords = "connection wifi diagnostics network hotspot اتصال تشخيص شبكة واي فاي"
-        ),
-
-        // Files & Media (6 items — exact 2x3 rows)
-        ShareFlowToolItem(
-            id = "file_manager",
-            category = ToolCategory.FILES_AND_MEDIA,
-            titleRes = R.string.module_file_manager_title,
-            descriptionRes = R.string.tools_card_short_file_manager,
-            icon = Icons.Filled.Folder,
-            accentTone = ToolAccentTone.CORAL,
-            route = ShareFlowRoutes.FILES_HUB,
-            testTag = "tools_card_file_manager",
-            searchKeywords = "file manager browse folders documents مدير ملفات مجلدات مستندات"
-        ),
-        ShareFlowToolItem(
-            id = "app_sharing",
-            category = ToolCategory.FILES_AND_MEDIA,
-            titleRes = R.string.module_app_sharing_title,
-            descriptionRes = R.string.tools_card_short_app_sharing,
-            icon = Icons.Filled.InstallMobile,
-            accentTone = ToolAccentTone.RUBY,
-            route = ShareFlowRoutes.APPLICATION_SHARING,
-            testTag = "tools_card_app_sharing",
-            searchKeywords = "app sharing apk install backup مشاركة تطبيقات برامج"
-        ),
-        ShareFlowToolItem(
-            id = "image_tools",
-            category = ToolCategory.FILES_AND_MEDIA,
-            titleRes = R.string.tools_card_title_image_tools,
-            descriptionRes = R.string.tools_card_short_image_tools,
-            icon = Icons.Filled.PhotoLibrary,
-            accentTone = ToolAccentTone.PEACH,
-            route = ShareFlowRoutes.IMAGE_GALLERY,
-            testTag = "tools_card_image_tools",
-            searchKeywords = "image photo gallery viewer zoom صور معرض"
-        ),
-        ShareFlowToolItem(
-            id = "video_tools",
-            category = ToolCategory.FILES_AND_MEDIA,
-            titleRes = R.string.tools_card_title_video_tools,
-            descriptionRes = R.string.tools_card_short_video_tools,
-            icon = Icons.Filled.PlayCircle,
-            accentTone = ToolAccentTone.RUBY,
-            route = ShareFlowRoutes.VIDEO_PLAYER,
-            testTag = "tools_card_video_tools",
-            searchKeywords = "video player media playback فيديو مشغل مقاطع"
-        ),
-        ShareFlowToolItem(
-            id = "recent_files",
-            category = ToolCategory.FILES_AND_MEDIA,
-            titleRes = R.string.module_recent_files_title,
-            descriptionRes = R.string.tools_card_short_recent_files,
-            icon = Icons.Outlined.AccessTime,
-            accentTone = ToolAccentTone.CORAL,
-            route = ShareFlowRoutes.RECENT_FILES,
-            testTag = "tools_card_recent_files",
-            searchKeywords = "recent latest new files حديثة اخيرة ملفات"
-        ),
-        ShareFlowToolItem(
-            id = "pdf_reader",
-            category = ToolCategory.FILES_AND_MEDIA,
-            titleRes = R.string.pdf_reader_title,
-            descriptionRes = R.string.tools_card_short_pdf_reader,
-            icon = Icons.Filled.Description,
-            accentTone = ToolAccentTone.RUBY,
-            route = ACTION_OPEN_PDF_PICKER,
-            testTag = "tools_card_pdf_reader",
-            searchKeywords = "pdf reader viewer document book قارئ بي دي اف مستندات ملفات كتاب قراءة"
-        ),
-        ShareFlowToolItem(
-            id = "music_player",
-            category = ToolCategory.FILES_AND_MEDIA,
-            titleRes = R.string.module_music_player_title,
-            descriptionRes = R.string.tools_card_short_music_player,
-            icon = Icons.Filled.LibraryMusic,
-            accentTone = ToolAccentTone.PEACH,
-            route = ShareFlowRoutes.MUSIC_PLAYER,
-            testTag = "tools_card_music_player",
-            searchKeywords = "music audio sound player موسيقى صوتيات مشغل"
-        ),
-        ShareFlowToolItem(
-            id = "compression",
-            category = ToolCategory.FILES_AND_MEDIA,
-            titleRes = R.string.module_file_compression_title,
-            descriptionRes = R.string.tools_card_short_compression,
-            icon = Icons.Filled.Archive,
-            accentTone = ToolAccentTone.CREAM,
-            route = ShareFlowRoutes.COMPRESSION,
-            testTag = "tools_card_compression",
-            searchKeywords = "compression zip archive extract ضغط فك ارشيف"
-        ),
-
-        // Security, Storage & History (4 items — exact 2x2 rows)
         ShareFlowToolItem(
             id = "private_vault",
             category = ToolCategory.SECURITY_AND_STORAGE,
@@ -337,6 +178,39 @@ internal object ShareFlowToolsCatalog {
             route = ShareFlowRoutes.TRANSFER_HISTORY,
             testTag = "tools_card_transfer_history",
             searchKeywords = "history logs sent received سجل النقل تاريخ"
+        ),
+        ShareFlowToolItem(
+            id = "compression",
+            category = ToolCategory.FILES_AND_MEDIA,
+            titleRes = R.string.module_file_compression_title,
+            descriptionRes = R.string.tools_card_short_compression,
+            icon = Icons.Filled.Archive,
+            accentTone = ToolAccentTone.CREAM,
+            route = ShareFlowRoutes.COMPRESSION,
+            testTag = "tools_card_compression",
+            searchKeywords = "compression zip archive extract ضغط فك ارشيف"
+        ),
+        ShareFlowToolItem(
+            id = "pdf_reader",
+            category = ToolCategory.FILES_AND_MEDIA,
+            titleRes = R.string.pdf_reader_title,
+            descriptionRes = R.string.tools_card_short_pdf_reader,
+            icon = Icons.Filled.Description,
+            accentTone = ToolAccentTone.RUBY,
+            route = ACTION_OPEN_PDF_PICKER,
+            testTag = "tools_card_pdf_reader",
+            searchKeywords = "pdf reader viewer document book قارئ بي دي اف مستندات ملفات كتاب قراءة"
+        ),
+        ShareFlowToolItem(
+            id = "connection_tools",
+            category = ToolCategory.TRANSFER_AND_PAIRING,
+            titleRes = R.string.tools_card_title_connection,
+            descriptionRes = R.string.tools_card_short_connection,
+            icon = Icons.Filled.NetworkCheck,
+            accentTone = ToolAccentTone.CORAL,
+            route = ShareFlowRoutes.CONNECTION_DIAGNOSTICS,
+            testTag = "tools_card_connection_diagnostics",
+            searchKeywords = "connection wifi diagnostics network hotspot اتصال تشخيص شبكة واي فاي"
         )
     )
 }
@@ -346,8 +220,6 @@ internal fun ToolsHeaderSection(
     visibleCount: Int,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
-    selectedCategory: ToolCategory?,
-    onSelectCategory: (ToolCategory?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val spacing = ShareFlowDesign.spacing
@@ -423,37 +295,6 @@ internal fun ToolsHeaderSection(
             onQueryChange = onSearchQueryChange,
             onSearchSubmit = { focusManager.clearFocus() }
         )
-
-        // Category quick-filter pills
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 2.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("tools_category_filter_row")
-        ) {
-            item(key = "filter_all") {
-                ToolFilterChip(
-                    label = stringResource(R.string.tools_filter_all),
-                    selected = selectedCategory == null,
-                    onClick = { onSelectCategory(null) },
-                    testTag = "tools_filter_all"
-                )
-            }
-            items(
-                items = ToolCategory.entries,
-                key = { it.name }
-            ) { category ->
-                ToolFilterChip(
-                    label = stringResource(category.titleRes),
-                    selected = selectedCategory == category,
-                    onClick = {
-                        onSelectCategory(if (selectedCategory == category) null else category)
-                    },
-                    testTag = category.chipTestTag
-                )
-            }
-        }
     }
 }
 

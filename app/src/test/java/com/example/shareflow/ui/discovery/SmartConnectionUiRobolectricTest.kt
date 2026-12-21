@@ -115,7 +115,9 @@ class SmartConnectionUiRobolectricTest {
         listOf(
             "tools_card_duplicate_finder",
             "tools_card_large_files",
-            "tools_card_favorites"
+            "tools_card_favorites",
+            "tools_card_qr_scanner",
+            "tools_card_app_sharing"
         ).forEach { removedTag ->
             assertTrue(
                 "$removedTag must be absent from Tools tab",
@@ -126,14 +128,14 @@ class SmartConnectionUiRobolectricTest {
         }
 
         val toolsList = composeTestRule.onNodeWithTag("tools_screen_list")
-        toolsList.performScrollToNode(hasTestTag("tools_card_qr_scanner"))
-        composeTestRule.onNodeWithTag("tools_card_qr_scanner").assertIsDisplayed()
-        toolsList.performScrollToNode(hasTestTag("tools_card_connection_diagnostics"))
-        composeTestRule.onNodeWithTag("tools_card_connection_diagnostics").assertIsDisplayed()
-        toolsList.performScrollToNode(hasTestTag("tools_card_app_sharing"))
-        composeTestRule.onNodeWithTag("tools_card_app_sharing").assertIsDisplayed()
         toolsList.performScrollToNode(hasTestTag("tools_card_private_vault"))
         composeTestRule.onNodeWithTag("tools_card_private_vault").assertIsDisplayed()
+        toolsList.performScrollToNode(hasTestTag("tools_card_storage_analyzer"))
+        composeTestRule.onNodeWithTag("tools_card_storage_analyzer").assertIsDisplayed()
+        toolsList.performScrollToNode(hasTestTag("tools_card_phone_migration"))
+        composeTestRule.onNodeWithTag("tools_card_phone_migration").assertIsDisplayed()
+        toolsList.performScrollToNode(hasTestTag("tools_card_connection_diagnostics"))
+        composeTestRule.onNodeWithTag("tools_card_connection_diagnostics").assertIsDisplayed()
     }
 
     @Test

@@ -45,23 +45,12 @@ class ToolsTabRedesignRobolectricTest {
         }
 
         val expectedTagToRoute = listOf(
-            "tools_card_send_files" to ShareFlowRoutes.SEND,
-            "tools_card_receive_files" to ShareFlowRoutes.RECEIVE,
-            "tools_card_qr_scanner" to ShareFlowRoutes.QR_SCANNER,
-            "tools_card_qr_pairing" to ShareFlowRoutes.QR_PAIRING,
-            "tools_card_file_transfer" to ShareFlowRoutes.TRANSFER_PROGRESS,
-            "tools_card_connection_diagnostics" to ShareFlowRoutes.CONNECTION_DIAGNOSTICS,
-            "tools_card_file_manager" to ShareFlowRoutes.FILES_HUB,
-            "tools_card_app_sharing" to ShareFlowRoutes.APPLICATION_SHARING,
-            "tools_card_image_tools" to ShareFlowRoutes.IMAGE_GALLERY,
-            "tools_card_video_tools" to ShareFlowRoutes.VIDEO_PLAYER,
-            "tools_card_recent_files" to ShareFlowRoutes.RECENT_FILES,
-            "tools_card_music_player" to ShareFlowRoutes.MUSIC_PLAYER,
-            "tools_card_compression" to ShareFlowRoutes.COMPRESSION,
             "tools_card_private_vault" to ShareFlowRoutes.PRIVATE_VAULT,
             "tools_card_storage_analyzer" to ShareFlowRoutes.STORAGE_ANALYZER,
             "tools_card_phone_migration" to ShareFlowRoutes.PHONE_MIGRATION,
-            "tools_card_transfer_history" to ShareFlowRoutes.TRANSFER_HISTORY
+            "tools_card_transfer_history" to ShareFlowRoutes.TRANSFER_HISTORY,
+            "tools_card_compression" to ShareFlowRoutes.COMPRESSION,
+            "tools_card_connection_diagnostics" to ShareFlowRoutes.CONNECTION_DIAGNOSTICS
         )
 
         val grid = composeTestRule.onNodeWithTag("tools_screen_list")
@@ -73,6 +62,21 @@ class ToolsTabRedesignRobolectricTest {
         assertEquals(expectedTagToRoute.size, clickedRoutes.size)
         grid.performScrollToNode(hasTestTag("tools_card_pdf_reader"))
         composeTestRule.onNodeWithTag("tools_card_pdf_reader").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tools_category_filter_row").assertDoesNotExist()
+        listOf(
+            "tools_card_send_files",
+            "tools_card_receive_files",
+            "tools_card_qr_scanner",
+            "tools_card_qr_pairing",
+            "tools_card_file_manager",
+            "tools_card_app_sharing",
+            "tools_card_image_tools",
+            "tools_card_video_tools",
+            "tools_card_recent_files",
+            "tools_card_music_player"
+        ).forEach { removedTag ->
+            composeTestRule.onNodeWithTag(removedTag).assertDoesNotExist()
+        }
     }
 
     @Test
@@ -87,12 +91,11 @@ class ToolsTabRedesignRobolectricTest {
         }
 
         val searchInput = composeTestRule.onNodeWithTag("tools_search_input")
-        searchInput.performTextInput("QR")
+        searchInput.performTextInput("Vault")
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("tools_card_qr_scanner").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tools_card_qr_pairing").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tools_card_private_vault").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("tools_card_private_vault").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tools_card_pdf_reader").assertDoesNotExist()
 
         searchInput.performTextClearance()
         searchInput.performTextInput("PDF")
@@ -108,11 +111,11 @@ class ToolsTabRedesignRobolectricTest {
         composeTestRule.onNodeWithTag("tools_search_clear_button").performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("tools_card_send_files").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tools_card_private_vault").assertIsDisplayed()
     }
 
     @Test
-    fun `arabic rtl layout renders header categories and supports arabic keyword search`() {
+    fun `arabic rtl layout renders header and supports arabic keyword search`() {
         composeTestRule.setContent {
             ShareFlowTheme(
                 themeMode = ThemeMode.LIGHT,
@@ -126,12 +129,13 @@ class ToolsTabRedesignRobolectricTest {
 
         composeTestRule.onNodeWithTag("tools_header_title").assertIsDisplayed()
         composeTestRule.onNodeWithText("الأدوات").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tools_category_filter_row").assertDoesNotExist()
         val searchInput = composeTestRule.onNodeWithTag("tools_search_input")
         searchInput.performTextInput("خزنة")
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("tools_card_private_vault").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tools_card_send_files").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("tools_card_storage_analyzer").assertDoesNotExist()
 
         searchInput.performTextClearance()
         searchInput.performTextInput("قارئ")
@@ -139,34 +143,6 @@ class ToolsTabRedesignRobolectricTest {
 
         composeTestRule.onNodeWithTag("tools_card_pdf_reader").assertIsDisplayed()
         composeTestRule.onNodeWithTag("tools_card_private_vault").assertDoesNotExist()
-    }
-
-    @Test
-    fun `category filter pills narrow visible tools and toggle back to all`() {
-        composeTestRule.setContent {
-            ShareFlowTheme(
-                themeMode = ThemeMode.DARK,
-                appLanguage = AppLanguage.ENGLISH
-            ) {
-                ToolsScreen(onNavigateToRoute = {})
-            }
-        }
-
-        composeTestRule.onNodeWithTag("tools_category_filter_row")
-            .performScrollToNode(hasTestTag("tools_filter_security_storage"))
-        composeTestRule.onNodeWithTag("tools_filter_security_storage").performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("tools_card_private_vault").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tools_card_storage_analyzer").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tools_card_send_files").assertDoesNotExist()
-
-        composeTestRule.onNodeWithTag("tools_category_filter_row")
-            .performScrollToNode(hasTestTag("tools_filter_all"))
-        composeTestRule.onNodeWithTag("tools_filter_all").performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("tools_card_send_files").assertIsDisplayed()
     }
 
     @Test
@@ -182,10 +158,10 @@ class ToolsTabRedesignRobolectricTest {
         }
 
         composeTestRule.onNodeWithTag("tools_screen_list").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tools_card_send_files").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tools_card_qr_scanner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tools_card_private_vault").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tools_card_storage_analyzer").assertIsDisplayed()
         composeTestRule.onNodeWithTag("tools_screen_list")
-            .performScrollToNode(hasTestTag("tools_card_transfer_history"))
-        composeTestRule.onNodeWithTag("tools_card_transfer_history").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("tools_card_connection_diagnostics"))
+        composeTestRule.onNodeWithTag("tools_card_connection_diagnostics").assertIsDisplayed()
     }
 }

@@ -351,7 +351,13 @@ fun AppSharingContent(
                     onClick = { onSelectTab(AppSharingTab.INSTALLED) },
                     selectedContentColor = MaterialTheme.colorScheme.primary,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    text = { Text(text = stringResource(R.string.apps_tab_installed)) },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.apps_tab_installed),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier.testTag("apps_tab_installed")
                 )
                 Tab(
@@ -365,7 +371,11 @@ fun AppSharingContent(
                         } else {
                             ""
                         }
-                        Text(text = stringResource(R.string.apps_tab_received) + suffix)
+                        Text(
+                            text = stringResource(R.string.apps_tab_received) + suffix,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     },
                     modifier = Modifier.testTag("apps_tab_received")
                 )
@@ -422,41 +432,6 @@ private fun InstalledAppsTabContent(
             ),
             verticalArrangement = Arrangement.spacedBy(spacing.sm)
         ) {
-            item(key = "visibility_notice", contentType = "notice") {
-                Surface(
-                    shape = ShareFlowDesign.shapes.card,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(spacing.md),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = stringResource(R.string.apps_visibility_notice_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.apps_visibility_notice_body),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
             item(key = "search_and_filter", contentType = "search") {
                 Column(
                     modifier = Modifier.fillMaxWidth(),

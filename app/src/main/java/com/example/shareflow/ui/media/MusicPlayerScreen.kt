@@ -242,7 +242,13 @@ fun MusicPlayerScreen(
                     onClick = { viewModel.selectTab(MusicTab.LIBRARY) },
                     selectedContentColor = MaterialTheme.colorScheme.primary,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    text = { Text(stringResource(R.string.media_music_tab_library)) },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.media_music_tab_library),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier.testTag("music_tab_library")
                 )
                 Tab(
@@ -250,7 +256,13 @@ fun MusicPlayerScreen(
                     onClick = { viewModel.selectTab(MusicTab.QUEUE) },
                     selectedContentColor = MaterialTheme.colorScheme.primary,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    text = { Text(stringResource(R.string.media_music_tab_queue, playbackState.queue.size)) },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.media_music_tab_queue, playbackState.queue.size),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier.testTag("music_tab_queue")
                 )
                 Tab(
@@ -258,7 +270,13 @@ fun MusicPlayerScreen(
                     onClick = { viewModel.selectTab(MusicTab.PLAYLISTS) },
                     selectedContentColor = MaterialTheme.colorScheme.primary,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    text = { Text(stringResource(R.string.media_music_tab_playlists, playlists.size)) },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.media_music_tab_playlists, playlists.size),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier.testTag("music_tab_playlists")
                 )
             }

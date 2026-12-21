@@ -298,15 +298,11 @@ class SharedStorageScanner(
                     val initialDoneForVolume = existingMeta?.initialScanCompleted == true
                     val currentGeneration = readVolumeGeneration(volumeId)
 
-                    // For incremental runs, load fingerprints strictly for this volume so
-                    // temporarily unmounted SD cards preserve their cached records untouched.
-                    val existingFingerprints = if (forceFullRescan) {
-                        indexedFileDao.getFingerprintsByVolume(volumeId, SOURCE_SHARED)
-                            .associateBy { it.canonicalPath }
-                    } else {
-                        indexedFileDao.getFingerprintsByVolume(volumeId, SOURCE_SHARED)
-                            .associateBy { it.canonicalPath }
-                    }
+                    // Load fingerprints strictly for this volume so temporarily unmounted SD cards
+                    // preserve their cached records untouched.
+                    val existingFingerprints = indexedFileDao
+                        .getFingerprintsByVolume(volumeId, SOURCE_SHARED)
+                        .associateBy { it.canonicalPath }
 
                     // Persist SCANNING checkpoint so process death can detect & safely resume.
                     metadataDao?.upsert(
@@ -570,8 +566,9 @@ class SharedStorageScanner(
         if (existingCount > 0) {
             indexedFileDao.deleteBySourceType(SOURCE_SHARED)
         }
-        if (hasMeta) {
-            metadataDao?.deleteBySourceType(SOURCE_SHARED)
+        val metaDao = metadataDao
+        if (hasMeta && metaDao != null) {
+            metaDao.deleteBySourceType(SOURCE_SHARED)
         }
         wasGrantedInSession = false
 
@@ -653,10 +650,10 @@ class SharedStorageScanner(
                     dir.listFiles()
                 } catch (_: SecurityException) {
                     skippedInaccessibleDirs++
-                    null
+                    continue
                 } catch (_: Throwable) {
                     skippedInaccessibleDirs++
-                    null
+                    continue
                 }
 
                 if (children == null) {

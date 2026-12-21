@@ -26,9 +26,10 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.zip.InflaterInputStream
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 
@@ -110,7 +111,7 @@ class SafePdfDocumentSession internal constructor(
     val searchablePageTexts: List<String>
 ) : Closeable {
 
-    private val renderMutex = Mutex()
+    private val rendererLock = Any()
     private val pageCache = object : LruCache<Int, Bitmap>(MAX_CACHED_BYTES) {
         override fun sizeOf(key: Int, value: Bitmap): Int = value.byteCount
     }
@@ -121,39 +122,64 @@ class SafePdfDocumentSession internal constructor(
     private var closed = false
 
     suspend fun renderPage(pageIndex: Int, targetWidthPx: Int): Bitmap? = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
         if (closed || pageIndex !in 0 until pageCount) return@withContext null
         val bucketWidth = targetWidthPx.coerceIn(320, 2048)
         val cacheKey = pageIndex * 10000 + bucketWidth
         pageCache.get(cacheKey)?.let { cached ->
             if (!cached.isRecycled) return@withContext cached
         }
-        renderMutex.withLock {
-            if (closed) return@withLock null
+        synchronized(rendererLock) {
+            if (closed) return@synchronized null
             pageCache.get(cacheKey)?.let { cached ->
-                if (!cached.isRecycled) return@withLock cached
+                if (!cached.isRecycled) return@synchronized cached
             }
-            runCatching {
+            renderPageLocked(pageIndex, bucketWidth, cacheKey)
+        }
+    }
+
+    private fun renderPageLocked(pageIndex: Int, bucketWidth: Int, cacheKey: Int): Bitmap? {
+        return try {
+            renderer.openPage(pageIndex).use { page ->
+                val ratio = if (page.width > 0) page.height.toFloat() / page.width.toFloat() else 1.414f
+                val width = bucketWidth
+                val height = (width * ratio).toInt().coerceIn(200, 3200)
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                pageCache.put(cacheKey, bitmap)
+                bitmap
+            }
+        } catch (_: OutOfMemoryError) {
+            // Free cached pages and retry once at reduced resolution on memory-constrained devices.
+            pageCache.evictAll()
+            try {
                 renderer.openPage(pageIndex).use { page ->
                     val ratio = if (page.width > 0) page.height.toFloat() / page.width.toFloat() else 1.414f
-                    val width = bucketWidth
-                    val height = (width * ratio).toInt().coerceIn(200, 3200)
-                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    val reducedWidth = (bucketWidth / 2).coerceAtLeast(320)
+                    val reducedHeight = (reducedWidth * ratio).toInt().coerceIn(200, 1600)
+                    val bitmap = Bitmap.createBitmap(reducedWidth, reducedHeight, Bitmap.Config.RGB_565)
                     bitmap.eraseColor(Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    pageCache.put(cacheKey, bitmap)
                     bitmap
                 }
-            }.getOrNull()
+            } catch (_: Throwable) {
+                null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
-        pageCache.evictAll()
-        runCatching { renderer.close() }
-        runCatching { fileDescriptor.close() }
-        runCatching { tempFile?.delete() }
+        synchronized(rendererLock) {
+            if (closed) return
+            closed = true
+            pageCache.evictAll()
+            runCatching { renderer.close() }
+            runCatching { fileDescriptor.close() }
+            runCatching { tempFile?.delete() }
+        }
     }
 
     companion object {
@@ -332,11 +358,15 @@ object DocumentReaderEngine {
                     }
                 }
             } else {
-                val previewDir = File(context.cacheDir, "sf_doc_preview").apply { mkdirs() }
+                val previewDir = File(context.cacheDir, "sf_doc_preview").apply {
+                    mkdirs()
+                    pruneStalePreviewFiles(this)
+                }
                 val tmp = File.createTempFile("preview_", ".pdf", previewDir)
                 tempFile = tmp
                 val input = openReadOnlyStream(context, uriString) ?: run {
                     tmp.delete()
+                    tempFile = null
                     return@withContext null
                 }
                 var total = 0L
@@ -344,11 +374,13 @@ object DocumentReaderEngine {
                     FileOutputStream(tmp).use { out ->
                         val buf = ByteArray(16 * 1024)
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val read = src.read(buf)
                             if (read <= 0) break
                             total += read
                             if (total > MAX_FILE_BYTES) {
                                 tmp.delete()
+                                tempFile = null
                                 return@withContext null
                             }
                             out.write(buf, 0, read)
@@ -358,6 +390,7 @@ object DocumentReaderEngine {
                 tmp
             }
 
+            currentCoroutineContext().ensureActive()
             if (sourceFile.length() < 4L) {
                 tempFile?.delete()
                 return@withContext null
@@ -378,6 +411,7 @@ object DocumentReaderEngine {
                 emptyList()
             }
 
+            currentCoroutineContext().ensureActive()
             pfd = ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY)
             val renderer = PdfRenderer(pfd)
             SafePdfDocumentSession(
@@ -386,10 +420,32 @@ object DocumentReaderEngine {
                 tempFile = tempFile,
                 searchablePageTexts = searchable
             )
+        } catch (ce: CancellationException) {
+            runCatching { pfd?.close() }
+            runCatching { tempFile?.delete() }
+            throw ce
+        } catch (_: OutOfMemoryError) {
+            runCatching { pfd?.close() }
+            runCatching { tempFile?.delete() }
+            null
         } catch (_: Exception) {
             runCatching { pfd?.close() }
             runCatching { tempFile?.delete() }
             null
+        }
+    }
+
+    private fun pruneStalePreviewFiles(previewDir: File) {
+        val cutoffMillis = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        runCatching {
+            previewDir.listFiles()?.forEach { candidate ->
+                if (candidate.isFile &&
+                    candidate.name.startsWith("preview_") &&
+                    candidate.lastModified() < cutoffMillis
+                ) {
+                    candidate.delete()
+                }
+            }
         }
     }
 

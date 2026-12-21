@@ -22,8 +22,10 @@ import com.example.shareflow.data.local.database.entity.StorageIndexMetadataEnti
 import com.example.shareflow.domain.model.FileCapabilities
 import com.example.shareflow.domain.model.FileSource
 import com.example.shareflow.domain.model.LocalFileEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
@@ -164,7 +166,9 @@ class MediaStoreScanner(
             val now = clock.nowEpochMillis()
             val upserts = ArrayList<IndexedFileEntity>(128)
             val seenPaths = HashSet<String>(existingFingerprints.size.coerceAtLeast(64))
+            val succeededCollectionPrefixes = HashSet<String>(specs.size)
             var securityFailures = 0
+            var otherFailures = 0
             var totalCollectionsQueried = 0
 
             metadataDao.upsert(
@@ -183,56 +187,83 @@ class MediaStoreScanner(
                 )
             )
 
-            for (spec in specs) {
-                totalCollectionsQueried++
-                try {
-                    if (useDeltaQuery) {
-                        val lastGen = existingMeta.lastGeneration
-                        // 1. Read full metadata ONLY for rows modified/added after lastGeneration.
-                        val changedEntities = queryCollectionEntities(
-                            collectionUri = spec.uri,
-                            isDownloadCollection = spec.isDownloadCollection,
-                            volumeId = metaVolumeId,
-                            indexedAtEpochMillis = now,
-                            defaultGeneration = currentGen,
-                            minGenerationExclusive = lastGen
-                        )
-                        upserts.addAll(changedEntities)
-                        changedEntities.forEach { seenPaths.add(it.canonicalPath) }
+            try {
+                for (spec in specs) {
+                    totalCollectionsQueried++
+                    val collectionPrefix = spec.uri.toString().trimEnd('/') + "/"
+                    try {
+                        if (useDeltaQuery) {
+                            val lastGen = existingMeta.lastGeneration
+                            // 1. Read full metadata ONLY for rows modified/added after lastGeneration.
+                            val changedEntities = queryCollectionEntities(
+                                collectionUri = spec.uri,
+                                isDownloadCollection = spec.isDownloadCollection,
+                                volumeId = metaVolumeId,
+                                indexedAtEpochMillis = now,
+                                defaultGeneration = currentGen,
+                                minGenerationExclusive = lastGen
+                            )
+                            upserts.addAll(changedEntities)
+                            changedEntities.forEach { seenPaths.add(it.canonicalPath) }
 
-                        // 2. Lightweight _ID-only query to detect deleted items without reading unchanged metadata.
-                        val activeIds = queryCollectionIds(spec.uri)
-                        for (id in activeIds) {
-                            seenPaths.add(ContentUris.withAppendedId(spec.uri, id).toString())
-                        }
-                    } else {
-                        val scanned = queryCollectionEntities(
-                            collectionUri = spec.uri,
-                            isDownloadCollection = spec.isDownloadCollection,
-                            volumeId = metaVolumeId,
-                            indexedAtEpochMillis = now,
-                            defaultGeneration = currentGen ?: 0L,
-                            minGenerationExclusive = null
-                        )
-                        for (entity in scanned) {
-                            seenPaths.add(entity.canonicalPath)
-                            val prev = existingFingerprints[entity.canonicalPath]
-                            val unchanged = !forceFullRescan &&
-                                prev != null &&
-                                prev.sizeBytes == entity.sizeBytes &&
-                                prev.lastModifiedEpochMillis == entity.lastModifiedEpochMillis &&
-                                prev.category == entity.category &&
-                                prev.isDownload == entity.isDownload
-                            if (!unchanged) {
-                                upserts.add(entity)
+                            // 2. Lightweight _ID-only query to detect deleted items without reading unchanged metadata.
+                            val activeIds = queryCollectionIds(spec.uri)
+                            for (id in activeIds) {
+                                seenPaths.add(ContentUris.withAppendedId(spec.uri, id).toString())
+                            }
+                        } else {
+                            val scanned = queryCollectionEntities(
+                                collectionUri = spec.uri,
+                                isDownloadCollection = spec.isDownloadCollection,
+                                volumeId = metaVolumeId,
+                                indexedAtEpochMillis = now,
+                                defaultGeneration = currentGen ?: 0L,
+                                minGenerationExclusive = null
+                            )
+                            for (entity in scanned) {
+                                seenPaths.add(entity.canonicalPath)
+                                val prev = existingFingerprints[entity.canonicalPath]
+                                val unchanged = !forceFullRescan &&
+                                    prev != null &&
+                                    prev.sizeBytes == entity.sizeBytes &&
+                                    prev.lastModifiedEpochMillis == entity.lastModifiedEpochMillis &&
+                                    prev.category == entity.category &&
+                                    prev.isDownload == entity.isDownload
+                                if (!unchanged) {
+                                    upserts.add(entity)
+                                }
                             }
                         }
+                        succeededCollectionPrefixes.add(collectionPrefix)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: SecurityException) {
+                        securityFailures++
+                    } catch (_: Throwable) {
+                        // Skip individual unavailable collection without discarding its cached rows
+                        otherFailures++
                     }
-                } catch (_: SecurityException) {
-                    securityFailures++
-                } catch (_: Throwable) {
-                    // Skip individual unavailable collection without discarding others
                 }
+            } catch (ce: CancellationException) {
+                withContext(NonCancellable) {
+                    val partialCount = indexedFileDao.countByVolume(metaVolumeId, SOURCE_MEDIA_STORE)
+                    metadataDao.upsert(
+                        StorageIndexMetadataEntity(
+                            volumeId = metaVolumeId,
+                            sourceType = SOURCE_MEDIA_STORE,
+                            rootPath = volumeName,
+                            initialScanCompleted = initialCompleted,
+                            scanState = StorageIndexMetadataEntity.STATE_INTERRUPTED,
+                            lastGeneration = existingMeta?.lastGeneration ?: 0L,
+                            lastCheckpointPath = null,
+                            lastSyncEpochMillis = clock.nowEpochMillis(),
+                            lastCompletedEpochMillis = existingMeta?.lastCompletedEpochMillis,
+                            indexedCount = partialCount,
+                            lastError = "MediaStore sync interrupted; will resume on next sync."
+                        )
+                    )
+                }
+                throw ce
             }
 
             if (securityFailures == totalCollectionsQueried && seenPaths.isEmpty()) {
@@ -255,7 +286,11 @@ class MediaStoreScanner(
                 continue
             }
 
-            val deletedPaths = existingFingerprints.keys.filterNot { it in seenPaths }
+            // CRITICAL: Only mark rows as deleted if their owning collection actually succeeded;
+            // prevents wiping valid cached entries when a single collection transiently fails.
+            val deletedPaths = existingFingerprints.keys.filter { path ->
+                path !in seenPaths && succeededCollectionPrefixes.any { prefix -> path.startsWith(prefix) }
+            }
             if (upserts.isNotEmpty() || deletedPaths.isNotEmpty()) {
                 indexedFileDao.applyVolumeIncrementalDiff(
                     volumeId = metaVolumeId,
@@ -265,6 +300,7 @@ class MediaStoreScanner(
                 )
             }
 
+            val allCollectionsSucceeded = securityFailures == 0 && otherFailures == 0
             addedOrUpdated += upserts.size
             removed += deletedPaths.size
             val volumeCount = indexedFileDao.countByVolume(metaVolumeId, SOURCE_MEDIA_STORE)
@@ -274,14 +310,23 @@ class MediaStoreScanner(
                     volumeId = metaVolumeId,
                     sourceType = SOURCE_MEDIA_STORE,
                     rootPath = volumeName,
-                    initialScanCompleted = true,
-                    scanState = StorageIndexMetadataEntity.STATE_READY,
-                    lastGeneration = currentGen ?: (existingMeta?.lastGeneration ?: 0L),
+                    initialScanCompleted = allCollectionsSucceeded || initialCompleted,
+                    scanState = if (allCollectionsSucceeded) {
+                        StorageIndexMetadataEntity.STATE_READY
+                    } else {
+                        StorageIndexMetadataEntity.STATE_FAILED
+                    },
+                    // Only advance lastGeneration once ALL collections in the volume succeed.
+                    lastGeneration = if (allCollectionsSucceeded) {
+                        currentGen ?: (existingMeta?.lastGeneration ?: 0L)
+                    } else {
+                        existingMeta?.lastGeneration ?: 0L
+                    },
                     lastCheckpointPath = null,
                     lastSyncEpochMillis = completedAt,
-                    lastCompletedEpochMillis = completedAt,
+                    lastCompletedEpochMillis = if (allCollectionsSucceeded) completedAt else existingMeta?.lastCompletedEpochMillis,
                     indexedCount = volumeCount,
-                    lastError = null
+                    lastError = if (allCollectionsSucceeded) null else "One or more MediaStore collections were temporarily unavailable."
                 )
             )
         }

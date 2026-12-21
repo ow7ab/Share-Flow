@@ -472,7 +472,7 @@ class ShareFlowDesignSystemTest {
         composeTestRule.onNodeWithTag("home_connection_status").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_send_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_receive_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("home_unified_transfer_hint").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_unified_transfer_hint").assertDoesNotExist()
         composeTestRule.onNodeWithTag("shareflow_navigation_bar").assertIsDisplayed()
 
         // Verify Dark Mode Arabic RTL rendering

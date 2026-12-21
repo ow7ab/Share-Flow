@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -368,7 +369,13 @@ fun ShareFlowApp(
                                                     contentDescription = stringResource(destination.labelRes)
                                                 )
                                             },
-                                            label = { Text(text = stringResource(destination.labelRes)) },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(destination.labelRes),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
                                             modifier = Modifier.testTag(destination.testTag)
                                         )
                                     }

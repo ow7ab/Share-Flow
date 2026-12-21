@@ -4,7 +4,7 @@
 
     <!-- وجهات التنقل -->
     <string name="nav_home">الرئيسية</string>
-    <string name="nav_files">الملفات والوسائط</string>
+    <string name="nav_files">الملفات</string>
     <string name="nav_media">الوسائط</string>
     <string name="nav_tools">الأدوات</string>
     <string name="nav_history">السجل</string>
@@ -27,15 +27,15 @@
     <string name="home_action_send_sub">اختيار ومشاركة الملفات</string>
     <string name="home_action_receive">استلام</string>
     <string name="home_action_receive_sub">قبول الملفات القريبة</string>
-    <string name="home_section_overview">حالة الجهاز والبنية الأساسية</string>
+    <string name="home_section_overview">حالة الجهاز</string>
     <string name="home_section_nearby_devices">الأجهزة القريبة</string>
     <string name="home_section_nearby_empty_title">لم يتم اكتشاف أجهزة قريبة</string>
-    <string name="home_section_nearby_empty_body">ابدأ الاستلام أو افتح اكتشاف الأجهزة للعثور على أجهزة أندرويد القريبة على شبكتك المحلية. لا يعرض ShareFlow أجهزة وهمية.</string>
+    <string name="home_section_nearby_empty_body">افتح «استقبال» على الهاتف الآخر أو ابحث عن الأجهزة القريبة للاتصال.</string>
     <string name="home_section_nearby_action">فتح الاستلام</string>
     <string name="home_section_recent_transfers">آخر عمليات النقل</string>
     <string name="home_section_recent_files">الملفات الأخيرة</string>
     <string name="home_section_recent_files_empty_title">لا توجد ملفات أخيرة بعد</string>
-    <string name="home_section_recent_files_empty_body">ستظهر هنا الملفات التي تختارها للإرسال أو تتصفحها عبر إطار الوصول للتخزين SAF.</string>
+    <string name="home_section_recent_files_empty_body">ستظهر هنا الملفات التي تختارها أو ترسلها للوصول السريع.</string>
     <string name="home_section_recent_files_action">تصفح الملفات</string>
     <string name="home_section_storage">نظرة عامة على التخزين</string>
     <string name="home_section_quick_tools">أدوات سريعة</string>
@@ -44,9 +44,9 @@
     <string name="home_metric_trusted">الأجهزة الموثوقة</string>
     <string name="home_metric_port">منفذ النقل</string>
     <string name="home_section_modules">وحدات التطبيق</string>
-    <string name="home_section_modules_sub">بنية معمارية نظيفة ومعيارية</string>
-    <string name="home_foundation_banner_title">البنية الأساسية لتطبيق ShareFlow</string>
-    <string name="home_foundation_banner_body">تم تهيئة قاعدة بيانات Room ومحرك التشفير Keystore وإعدادات DataStore وعقود الشبكة المستقلة. سيتم تطوير الوحدات الوظيفية تدريجياً دون أي بيانات وهمية.</string>
+    <string name="home_section_modules_sub">جميع الأدوات في مكان واحد</string>
+    <string name="home_foundation_banner_title">ShareFlow</string>
+    <string name="home_foundation_banner_body">مشاركة ملفات محلية سريعة وخاصة دون الحاجة إلى إنترنت.</string>
 
     <!-- شاشة الإرسال -->
     <string name="send_title">إرسال الملفات</string>
@@ -60,14 +60,14 @@
     <string name="send_category_other">أخرى</string>
     <string name="send_selected_count_label">الملفات المحددة</string>
     <string name="send_total_size_label">الحجم الإجمالي</string>
-    <string name="send_add_files_action">اختيار ملفات (SAF)</string>
+    <string name="send_add_files_action">اختيار ملفات</string>
     <string name="send_clear_selection">مسح</string>
     <string name="send_continue_action">متابعة</string>
     <string name="send_empty_title">لم يتم تحديد أي ملفات</string>
-    <string name="send_empty_body">اختر فئة ثم اضغط على اختيار ملفات لتحديد المستندات أو الصور أو التطبيقات عبر إطار الوصول للتخزين SAF.</string>
+    <string name="send_empty_body">اختر فئة ثم حدد الملفات التي تريد مشاركتها.</string>
     <string name="send_confirm_title">جاهز للإرسال</string>
     <string name="send_confirm_summary_title">ملخص حزمة النقل</string>
-    <string name="send_confirm_sha256_note">سيتم التحقق من بصمة SHA-256 قبل اعتماد اكتمال أي عملية نقل.</string>
+    <string name="send_confirm_sha256_note">يتم التحقق تلقائياً من سلامة كل ملف قبل اكتمال النقل.</string>
     <string name="send_confirm_peers_title">الأجهزة المستقبلة الموثوقة والمكتشفة</string>
     <string name="send_confirm_no_peers_title">لا يوجد جهاز مستقبل متصل</string>
     <string name="send_confirm_no_peers_body">اطلب من الجهاز المستقبل فتح شاشة الاستلام في ShareFlow أو استخدم الاقتران برمز QR للربط المحلي.</string>
@@ -79,7 +79,7 @@
     <string name="receive_stop_action">إيقاف الاستلام</string>
     <string name="receive_connection_status_title">حالة الاتصال</string>
     <string name="receive_discovery_status_title">حالة اكتشاف الأجهزة</string>
-    <string name="receive_status_listening">يستمع على منفذ TCP %1$s</string>
+    <string name="receive_status_listening">جاهز على المنفذ %1$s</string>
     <string name="receive_status_not_listening">الاستلام متوقف حالياً</string>
     <string name="receive_discovery_advertising">يبث \"%1$s\" على الشبكة المحلية</string>
     <string name="receive_discovery_inactive">بث الاكتشاف متوقف</string>
@@ -96,7 +96,7 @@
     <string name="qr_pairing_copy_action">نسخ رابط الاقتران</string>
     <string name="qr_pairing_regenerate_action">تجديد الرمز</string>
     <string name="qr_pairing_copied_toast">تم نسخ رابط الاقتران إلى الحافظة</string>
-    <string name="qr_pairing_security_note">تم إنشاؤه محلياً عبر SecureRandom. شاركه فقط مع جهاز قريب موثوق.</string>
+    <string name="qr_pairing_security_note">يُنشأ هذا الرمز على جهازك فقط. شاركه مع جهاز موثوق.</string>
 
     <!-- شاشة الملفات والوسائط الموحدة -->
     <string name="files_title">الملفات والوسائط</string>
@@ -109,12 +109,12 @@
     <string name="files_category_apks">تطبيقات APK</string>
     <string name="files_category_downloads">التنزيلات</string>
     <string name="files_category_other">أخرى</string>
-    <string name="files_pick_saf_action">اختيار ملفات (SAF)</string>
+    <string name="files_pick_saf_action">اختيار ملفات</string>
     <string name="files_pick_media_action">اختيار وسائط</string>
     <string name="files_browse_folder_action">اختيار مجلد</string>
     <string name="files_scan_media_action">فحص الوسائط</string>
     <string name="files_category_empty_title">لا توجد ملفات متاحة في %1$s</string>
-    <string name="files_category_empty_body">استخدم إطار الوصول للتخزين SAF أو منتقي الصور أو اختر مجلداً لتصفح الملفات دون صلاحيات تخزين شاملة.</string>
+    <string name="files_category_empty_body">اختر مجلداً أو حدد ملفات لتصفحها هنا.</string>
     <string name="files_directory_empty_title">المجلد فارغ</string>
     <string name="files_directory_empty_body">لا توجد ملفات أو مجلدات فرعية تطابق التصفية الحالية في هذا المجلد.</string>
     <string name="files_send_selected_action">إرسال المحدد</string>
@@ -122,7 +122,7 @@
     <string name="files_section_categories">الفئات</string>
     <string name="files_section_directories">المجلدات المختارة</string>
     <string name="files_section_accessible">جميع الملفات والوسائط</string>
-    <string name="files_directories_empty">لم يتم اختيار أي مجلد بعد. اضغط على اختيار مجلد للتصفح عبر SAF.</string>
+    <string name="files_directories_empty">لم تتم إضافة مجلدات بعد. اضغط على اختيار مجلد لإضافته.</string>
     <string name="files_search_placeholder">ابحث في الملفات والوسائط بالاسم أو النوع…</string>
     <string name="files_cd_search">البحث في الملفات</string>
     <string name="files_cd_clear_search">مسح البحث</string>
@@ -155,29 +155,29 @@
     <string name="files_sort_desc">تنازلي</string>
     <string name="files_details_title">تفاصيل الملف</string>
     <string name="files_details_name">الاسم</string>
-    <string name="files_details_type">نوع MIME</string>
+    <string name="files_details_type">نوع الملف</string>
     <string name="files_details_size">الحجم</string>
     <string name="files_details_modified">آخر تعديل</string>
     <string name="files_details_source">المصدر</string>
-    <string name="files_details_uri">معرّف المحتوى URI</string>
+    <string name="files_details_uri">مسار الملف</string>
     <string name="files_details_permissions">الصلاحيات</string>
     <string name="files_details_perm_read">قراءة</string>
     <string name="files_details_perm_write">كتابة</string>
     <string name="files_details_perm_rename">تسمية</string>
     <string name="files_details_perm_delete">حذف</string>
-    <string name="files_details_sha256_action">حساب SHA-256</string>
-    <string name="files_details_sha256_label">بصمة SHA-256</string>
-    <string name="files_source_saf_tree">مجلد SAF</string>
-    <string name="files_source_saf_doc">مستند SAF</string>
-    <string name="files_source_media_store">MediaStore</string>
+    <string name="files_details_sha256_action">فحص السلامة</string>
+    <string name="files_details_sha256_label">بصمة الأمان</string>
+    <string name="files_source_saf_tree">مجلد محدد</string>
+    <string name="files_source_saf_doc">ملف محدد</string>
+    <string name="files_source_media_store">وسائط الجهاز</string>
     <string name="files_source_photo_picker">منتقي الصور</string>
     <string name="files_source_shared_storage">تخزين الجهاز</string>
     <string name="files_all_files_prompt_title">الوصول التلقائي الكامل للتخزين</string>
     <string name="files_all_files_prompt_body">امنح إذن «الوصول إلى جميع الملفات» في إعدادات Android مرة واحدة ليكتشف ShareFlow ويفهرس تلقائياً الصور والفيديو والصوتيات والمستندات وملفات APK والأرشيف ومجلدات مثل ShareKaro والتنزيلات دون تحديد يدوي.</string>
     <string name="files_all_files_grant_action">منح الوصول الكامل للملفات</string>
     <string name="files_all_files_revoked_title">تم إلغاء إذن الوصول الكامل للملفات</string>
-    <string name="files_all_files_revoked_body">توقف فحص التخزين المشترك وتم مسح الفهرس الشامل تلقائياً. أعد تفعيل الإذن من الإعدادات أو واصل استخدام SAF و MediaStore كبديل احتياطي.</string>
-    <string name="files_all_files_fallback_action">استخدام بديل SAF</string>
+    <string name="files_all_files_revoked_body">الوصول الكامل للتخزين متوقف. فعّله من الإعدادات أو اختر مجلدات محددة للتصفح.</string>
+    <string name="files_all_files_fallback_action">اختيار مجلدات</string>
     <string name="files_all_files_active_title">الوصول الكامل للتخزين المشترك مفعّل</string>
     <string name="files_all_files_scanning_title">جارٍ فهرسة التخزين المشترك…</string>
     <string name="files_all_files_scanning_body">تم فحص %1$s ملف تزايدياً في الخلفية (%2$s جديد/محدّث).</string>
@@ -197,12 +197,12 @@
     <string name="files_delete_body">سيؤدي هذا إلى حذف الملفات المحددة نهائياً من التخزين حيثما يسمح نظام أندرويد.</string>
     <string name="files_target_copy_title">نسخ إلى مجلد</string>
     <string name="files_target_move_title">نقل إلى مجلد</string>
-    <string name="files_target_choose_new">اختيار مجلد آخر (SAF)</string>
-    <string name="files_target_empty">اختر مجلداً قابلاً للكتابة عبر SAF لإتمام العملية.</string>
+    <string name="files_target_choose_new">اختيار مجلد آخر</string>
+    <string name="files_target_empty">اختر مجلداً لحفظ الملفات.</string>
     <string name="files_permission_revoked_title">تم إلغاء الوصول للمجلد</string>
     <string name="files_permission_revoked_body">ألغى نظام أندرويد صلاحية الوصول المستمرة لهذا المجلد أو لم يعد متاحاً. أعد اختيار المجلد لاستعادة الوصول.</string>
     <string name="files_permission_dialog_title">الوصول المحدد للتخزين</string>
-    <string name="files_permission_dialog_body">يستخدم ShareFlow إطار SAF ومنتقي الصور بدلاً من صلاحيات التخزين الشاملة. امنح الوصول فقط للمجلدات التي تختار تصفحها.</string>
+    <string name="files_permission_dialog_body">يصل ShareFlow فقط إلى المجلدات والملفات التي تختارها.</string>
     <string name="files_inaccessible_badge">غير متاح</string>
     <string name="files_readonly_badge">للقراءة فقط</string>
     <string name="files_share_chooser_title">مشاركة عبر</string>
@@ -219,19 +219,19 @@
 
     <!-- شاشة الوسائط -->
     <string name="media_title">الوسائط</string>
-    <string name="media_subtitle">وحدات الصور والفيديو والموسيقى المحلية المدعومة بـ Coil و Media3.</string>
+    <string name="media_subtitle">تصفح الصور والفيديوهات والموسيقى دون إنترنت.</string>
     <string name="media_photos_title">الصور</string>
-    <string name="media_photos_desc">تصفح الصور المحلية بخصوصية باستخدام منتقي صور أندرويد و Coil.</string>
+    <string name="media_photos_desc">تصفح الصور وعرضها من جهازك.</string>
     <string name="media_videos_title">الفيديو</string>
-    <string name="media_videos_desc">تشغيل الفيديو المحلي بتسريع العتاد عبر AndroidX Media3.</string>
+    <string name="media_videos_desc">تشغيل الفيديوهات المحلية بسلاسة.</string>
     <string name="media_music_title">الموسيقى</string>
-    <string name="media_music_desc">إدارة الصوتيات المحلية وعناصر تشغيل Media3 دون إنترنت.</string>
+    <string name="media_music_desc">تشغيل الصوتيات وإدارة قوائم التشغيل.</string>
 
     <!-- شاشة الأدوات -->
     <string name="tools_title">الأدوات</string>
     <string name="tools_subtitle">الخزنة الخاصة، محلل التخزين، الضغط، البحث عن التكرارات، ونقل الهاتف.</string>
     <string name="module_duplicate_finder_title">البحث عن الملفات المكررة</string>
-    <string name="module_duplicate_finder_desc">كشف الملفات المتطابقة محلياً بأمان عبر بصمة SHA-256.</string>
+    <string name="module_duplicate_finder_desc">العثور على الملفات المكررة ومراجعتها بأمان.</string>
 
     <!-- محلل التخزين -->
     <string name="storage_analyzer_title">محلل التخزين</string>
@@ -239,7 +239,7 @@
     <string name="storage_analyzer_total">السعة الإجمالية</string>
     <string name="storage_analyzer_used">المساحة المستخدمة</string>
     <string name="storage_analyzer_available">المساحة المتوفرة</string>
-    <string name="storage_analyzer_note">يُقرأ مباشرة من Android StatFs دون الحاجة لصلاحيات تخزين شاملة.</string>
+    <string name="storage_analyzer_note">يقرأ مساحة الجهاز مباشرة دون صلاحيات تخزين شاملة.</string>
 
     <!-- شارات الحالة -->
     <string name="status_ready">جاهز</string>
@@ -248,35 +248,35 @@
 
     <!-- أسماء ووصف الوحدات -->
     <string name="module_send_title">إرسال الملفات</string>
-    <string name="module_send_desc">اختيار الملفات المحلية عبر SAF وإرسالها مباشرة عبر مقابس الاتصال.</string>
+    <string name="module_send_desc">إرسال الملفات مباشرة إلى الأجهزة القريبة.</string>
     <string name="module_receive_title">استلام الملفات</string>
-    <string name="module_receive_desc">الاستماع للجلسات الواردة مع التحقق من سلامة الملفات عبر SHA-256.</string>
+    <string name="module_receive_desc">استقبال الملفات بأمان مع التحقق التلقائي من سلامتها.</string>
     <string name="module_discovery_title">اكتشاف الأجهزة</string>
-    <string name="module_discovery_desc">اكتشاف أجهزة أندرويد القريبة عبر Wi-Fi Direct والشبكة المحلية NSD.</string>
+    <string name="module_discovery_desc">البحث عن أجهزة أندرويد القريبة على نفس الشبكة.</string>
     <string name="module_connection_title">إدارة الاتصال</string>
     <string name="module_connection_desc">إدارة مصافحة الأجهزة والمقابس النشطة واقتران الأجهزة الموثوقة.</string>
     <string name="module_transfer_engine_title">محرك نقل الملفات</string>
     <string name="module_transfer_engine_desc">بث حزم البيانات بتقدم فعلي والتحقق الكامل من البصمة الرقمية.</string>
     <string name="module_file_manager_title">مدير الملفات</string>
-    <string name="module_file_manager_desc">تصفح المجلدات وتنظيمها وفحصها باستخدام إطار الوصول للتخزين SAF.</string>
+    <string name="module_file_manager_desc">تصفح المجلدات والملفات وتنظيمها.</string>
     <string name="module_app_sharing_title">مشاركة التطبيقات</string>
     <string name="module_app_sharing_desc">عرض ومشاركة حزم APK للتطبيقات المثبتة دون إنترنت.</string>
     <string name="module_image_gallery_title">معرض الصور</string>
-    <string name="module_image_gallery_desc">تصفح سريع للصور المحلية باستخدام Coil ومنتقي صور أندرويد.</string>
+    <string name="module_image_gallery_desc">معرض سريع للصور المحلية.</string>
     <string name="module_video_player_title">مشغل الفيديو</string>
-    <string name="module_video_player_desc">تشغيل فيديو محلي مسرّع بالعتاد باستخدام AndroidX Media3.</string>
+    <string name="module_video_player_desc">تشغيل الفيديوهات المحلية بسلاسة.</string>
     <string name="module_music_player_title">مشغل الموسيقى</string>
-    <string name="module_music_player_desc">مكتبة صوتية محلية وعناصر تحكم تشغيل عبر Media3.</string>
+    <string name="module_music_player_desc">مشغل موسيقى محلي وقوائم تشغيل.</string>
     <string name="module_private_vault_title">الخزنة الخاصة</string>
-    <string name="module_private_vault_desc">تخزين محلي مشفر بخوارزمية AES-256-GCM ومدعوم بـ Android Keystore.</string>
+    <string name="module_private_vault_desc">خزنة مشفّرة محمية برمز PIN أو البصمة.</string>
     <string name="module_phone_migration_title">نقل بيانات الهاتف</string>
     <string name="module_phone_migration_desc">نقل الوسائط والتطبيقات والمستندات بين الأجهزة دفعة واحدة.</string>
     <string name="module_storage_analyzer_title">محلل التخزين</string>
-    <string name="module_storage_analyzer_desc">فحص سعة التخزين الفعلية عبر StatFs وتحديد الملفات الكبيرة.</string>
+    <string name="module_storage_analyzer_desc">عرض مساحة التخزين واكتشاف الملفات الكبيرة.</string>
     <string name="module_file_compression_title">ضغط الملفات</string>
     <string name="module_file_compression_desc">إنشاء وفك أرشيفات ZIP محلياً دون اتصال بالإنترنت.</string>
     <string name="module_transfer_history_title">سجل النقل</string>
-    <string name="module_transfer_history_desc">سجل محفوظ في Room لعمليات الإرسال والاستلام الموثقة.</string>
+    <string name="module_transfer_history_desc">سجل عمليات الإرسال والاستلام.</string>
     <string name="module_settings_title">الإعدادات</string>
     <string name="module_settings_desc">تخصيص اسم الجهاز والمظهر واللغة ومنفذ النقل والأمان.</string>
 
@@ -284,24 +284,24 @@
     <string name="hub_files_title">الملفات والأدوات</string>
     <string name="hub_files_subtitle">إدارة التخزين المحلي وضغط الملفات ومشاركة التطبيقات والخزنة المشفرة.</string>
     <string name="hub_media_title">مجموعة الوسائط</string>
-    <string name="hub_media_subtitle">معرض الصور ومشغل الفيديو ومشغل الموسيقى باستخدام Media3 و Coil.</string>
+    <string name="hub_media_subtitle">صورك وفيديوهاتك وموسيقاك دون إنترنت.</string>
 
     <!-- تفاصيل البنية الأساسية للوحدة -->
-    <string name="module_detail_architecture_title">الجاهزية المعمارية</string>
-    <string name="module_detail_layer_domain">تم تعريف عقود النطاق والنماذج الثابتة</string>
-    <string name="module_detail_layer_data">تم إعداد واجهات المستودعات ومخطط قاعدة بيانات Room</string>
-    <string name="module_detail_layer_security">تطبيق سياسة أقل الصلاحيات ومنع التقدم الوهمي</string>
-    <string name="module_detail_notice_title">مجدول للتطوير الوظيفي</string>
-    <string name="module_detail_notice_body">هذه الوحدة مسجلة في البنية الأساسية لتطبيق ShareFlow. سيتم تنفيذ التكامل الفعلي مع الشبكة أو التخزين في مرحلتها المخصصة دون أي محاكاة.</string>
+    <string name="module_detail_architecture_title">الحالة</string>
+    <string name="module_detail_layer_domain">الإعداد الأساسي جاهز</string>
+    <string name="module_detail_layer_data">التخزين المحلي جاهز</string>
+    <string name="module_detail_layer_security">فحوصات الأمان مفعّلة</string>
+    <string name="module_detail_notice_title">قريباً</string>
+    <string name="module_detail_notice_body">هذه الميزة قيد التجهيز وستتوفر في تحديث قادم.</string>
 
     <!-- سجل النقل -->
     <string name="history_title">سجل النقل</string>
     <string name="history_empty_title">لا توجد عمليات نقل مسجلة</string>
-    <string name="history_empty_body">ستظهر هنا عمليات الإرسال والاستلام الموثقة فور اكتمال جلسات النقل. لا يعرض ShareFlow أي سجلات وهمية.</string>
+    <string name="history_empty_body">ستظهر هنا عمليات الإرسال والاستلام المكتملة.</string>
     <string name="history_clear_action">مسح السجل</string>
     <string name="history_clear_dialog_title">مسح سجل النقل؟</string>
-    <string name="history_clear_dialog_body">سيؤدي ذلك إلى إزالة جميع سجلات النقل المحفوظة من قاعدة بيانات Room المحلية نهائياً.</string>
-    <string name="history_status_verified">تم التحقق بـ SHA-256</string>
+    <string name="history_clear_dialog_body">سيؤدي ذلك إلى حذف جميع سجلات النقل المحفوظة نهائياً من هذا الجهاز.</string>
+    <string name="history_status_verified">موثّق</string>
     <string name="history_direction_sent">مُرسل</string>
     <string name="history_direction_received">مُستلم</string>
 
@@ -368,24 +368,24 @@
     <string name="settings_port_error">يجب أن يكون المنفذ رقماً صحيحاً بين 1024 و 65535.</string>
     <string name="settings_wifi_direct_title">تفضيل Wi-Fi Direct</string>
     <string name="settings_wifi_direct_desc">إعطاء الأولوية للاتصال المباشر بين الأجهزة عند توفره</string>
-    <string name="settings_sha256_title">التحقق الصارم بـ SHA-256</string>
-    <string name="settings_sha256_desc">التحقق من البصمة الرقمية للملف قبل اعتماد اكتمال النقل</string>
+    <string name="settings_sha256_title">التحقق من سلامة الملفات</string>
+    <string name="settings_sha256_desc">فحص كل ملف تلقائياً قبل اعتماد اكتمال النقل.</string>
     <string name="settings_auto_accept_title">القبول التلقائي للأجهزة الموثوقة</string>
     <string name="settings_auto_accept_desc">تجاوز التأكيد اليدوي للأجهزة المقترنة مسبقاً فقط</string>
 
     <string name="settings_section_security">الخصوصية</string>
     <string name="settings_vault_pin_title">طلب المصادقة للخزنة الخاصة</string>
     <string name="settings_vault_pin_desc">حماية الوصول إلى الخزنة المشفرة بقفل الجهاز أو رمز PIN</string>
-    <string name="settings_keystore_status">تشفير Android Keystore AES-256-GCM جاهز</string>
+    <string name="settings_keystore_status">حماية الجهاز مفعّلة</string>
 
     <string name="settings_section_permissions">الصلاحيات</string>
-    <string name="settings_permissions_summary">يطبق ShareFlow سياسة أقل الصلاحيات: يستخدم إطار SAF ومنتقي الصور دون طلب صلاحيات تخزين شاملة.</string>
+    <string name="settings_permissions_summary">يطلب ShareFlow الأذونات عند الحاجة فقط، ولا يطلب صلاحيات تخزين شاملة لاختيار الوسائط.</string>
     <string name="settings_permissions_system_action">فتح صلاحيات التطبيق بالنظام</string>
 
     <string name="settings_section_about">حول التطبيق</string>
     <string name="settings_about_version_format">الإصدار %1$s (%2$s)</string>
     <string name="settings_about_version_unified_format">الإصدار %1$s</string>
-    <string name="settings_about_architecture">Kotlin أصلي • Jetpack Compose Material 3 • Room و Keystore دون إنترنت</string>
+    <string name="settings_about_architecture">سريع • خاص • يعمل بدون إنترنت</string>
 
     <string name="settings_about_update_app">تحديث التطبيق</string>
     <string name="settings_reset_action">إعادة تعيين الإعدادات الافتراضية</string>
@@ -439,7 +439,7 @@
     <string name="peer_status_unavailable">غير متاح</string>
 
     <string name="connection_active_title">اتصال مشفر مباشر</string>
-    <string name="connection_active_encrypted_badge">تشفير AES-256-GCM موثّق</string>
+    <string name="connection_active_encrypted_badge">مشفّر</string>
     <string name="connection_sas_label">رمز التحقق: %1$s</string>
     <string name="connection_session_id_label">الجلسة: %1$s</string>
     <string name="connection_disconnect_action">قطع الاتصال</string>
@@ -455,8 +455,8 @@
     <string name="approval_approve_action">الموافقة على الاتصال</string>
     <string name="approval_reject_action">رفض</string>
 
-    <string name="qr_tab_show">رمز QR الخاص بي</string>
-    <string name="qr_tab_scan">مسح رمز QR</string>
+    <string name="qr_tab_show">رمزي</string>
+    <string name="qr_tab_scan">مسح QR</string>
     <string name="qr_expires_in_format">ينتهي الرمز خلال %1$d ثانية</string>
     <string name="qr_token_expired">انتهت صلاحية الرمز — أنشئ رمز QR جديداً</string>
     <string name="qr_scanner_permission_title">يلزم إذن الكاميرا</string>
@@ -474,7 +474,7 @@
     <string name="transfer_open_progress_action">عرض تقدّم النقل</string>
     <string name="transfer_pick_folder_action">إضافة مجلد (مع حفظ البنية)</string>
     <string name="transfer_empty_title">لا توجد عمليات نقل نشطة</string>
-    <string name="transfer_empty_body">اختر ملفات أو مجلدات من شاشة الإرسال، أو اتصل بجهاز ShareFlow قريب لبدء نقل مشفر موثّق ببصمة SHA-256.</string>
+    <string name="transfer_empty_body">اختر ملفات من الإرسال أو اتصل بجهاز قريب لبدء نقل سريع وآمن.</string>
     <string name="transfer_section_active">الجلسات المباشرة والقابلة للاستئناف</string>
     <string name="transfer_section_recent">الجلسات الأخيرة</string>
     <string name="transfer_state_pending">قيد الانتظار</string>
@@ -482,7 +482,7 @@
     <string name="transfer_state_waiting_approval">بانتظار الموافقة</string>
     <string name="transfer_state_transferring">جارٍ النقل</string>
     <string name="transfer_state_paused">متوقف مؤقتاً</string>
-    <string name="transfer_state_verifying">جارٍ التحقق بـ SHA-256</string>
+    <string name="transfer_state_verifying">جارٍ التحقق…</string>
     <string name="transfer_state_completed">مكتمل وموثّق</string>
     <string name="transfer_state_failed">فشل النقل</string>
     <string name="transfer_state_cancelled">ملغى</string>
@@ -518,13 +518,13 @@
 
     <!-- Application Sharing UI -->
     <string name="apps_screen_title">مشاركة التطبيقات</string>
-    <string name="apps_tab_installed">التطبيقات المثبّتة</string>
-    <string name="apps_tab_received">ملفات APK المستلمة</string>
+    <string name="apps_tab_installed">المثبّتة</string>
+    <string name="apps_tab_received">المستلَمة</string>
     <string name="apps_search_placeholder">ابحث باسم التطبيق أو اسم الحزمة…</string>
     <string name="apps_filter_show_system">إظهار تطبيقات النظام</string>
     <string name="apps_refresh_action">تحديث</string>
-    <string name="apps_visibility_notice_title">خصوصية ورؤية حزم أندرويد</string>
-    <string name="apps_visibility_notice_body">تُعرض فقط التطبيقات المتاحة وفق قواعد رؤية الحزم في أندرويد. يستخرج ShareFlow ملفات التثبيت العامة (APK) فقط ولا يصل أبداً إلى بيانات التطبيقات الخاصة أو بيانات الدخول أو قواعد البيانات.</string>
+    <string name="apps_visibility_notice_title">ملاحظة الخصوصية</string>
+    <string name="apps_visibility_notice_body">يشارك ShareFlow ملف التثبيت فقط دون الوصول إلى بياناتك أو حساباتك داخل التطبيقات.</string>
     <string name="apps_split_apk_badge">تطبيق كامل (%1$d)</string>
     <string name="apps_split_apk_note">تطبيق كامل جاهز للمشاركة والتثبيت بسلاسة.</string>
     <string name="apps_unavailable_badge">الاستخراج غير متاح</string>
@@ -537,8 +537,8 @@
     <string name="apps_empty_title">لا توجد تطبيقات متاحة للعرض</string>
     <string name="apps_empty_body">لم تطابق أي تطبيقات مثبّتة عامل التصفية وفق قواعد رؤية الحزم في أندرويد.</string>
     <string name="apps_received_empty_title">لا توجد ملفات APK مستلمة بعد</string>
-    <string name="apps_received_empty_body">ستظهر هنا ملفات APK المستلمة عبر محرك النقل المشفر في ShareFlow بعد التحقق من بصمة SHA-256 وسلامة أرشيف APK.</string>
-    <string name="apps_received_verified_badge">تم التحقق من SHA-256 وأرشيف APK</string>
+    <string name="apps_received_empty_body">ستظهر هنا التطبيقات المستلمة بعد النقل والتحقق من سلامتها.</string>
+    <string name="apps_received_verified_badge">موثّق</string>
     <string name="apps_received_mismatch_badge">عدم تطابق البصمة</string>
     <string name="apps_received_invalid_badge">ملف APK غير صالح</string>
     <string name="apps_received_missing_badge">الملف مفقود</string>
@@ -546,7 +546,7 @@
     <string name="apps_received_from_peer">من %1$s</string>
     <string name="apps_install_action">التثبيت عبر أندرويد</string>
     <string name="apps_install_confirm_title">مراجعة وتثبيت ملف APK</string>
-    <string name="apps_install_confirm_body">تحقق ShareFlow من بصمة SHA-256 وسلامة أرشيف APK للتطبيق %1$s (%2$s، الإصدار %3$s). سيتم الآن فتح مثبّت حزم نظام أندرويد لتراجع الأذونات وتوافق بنفسك على التثبيت.</string>
+    <string name="apps_install_confirm_body">تحقق ShareFlow من سلامة %1$s (%2$s، الإصدار %3$s). سيُفتح الآن مثبّت Android لتراجع التثبيت وتؤكده.</string>
     <string name="apps_install_confirm_cta">فتح مثبّت أندرويد</string>
     <string name="apps_install_launch_failed">تعذّر فتح مثبّت حزم نظام أندرويد على هذا الجهاز: %1$s</string>
     <string name="apps_send_shortcut_action">مشاركة التطبيقات المثبّتة</string>
@@ -563,14 +563,14 @@
     <string name="media_gallery_all_photos">كل الصور (%1$d)</string>
     <string name="media_gallery_loading">جارٍ فحص الصور المتاحة…</string>
     <string name="media_gallery_empty_title">لا توجد صور متاحة بعد</string>
-    <string name="media_gallery_empty_body">استخدم منتقي صور أندرويد لتصفح صورك بخصوصية دون صلاحيات تخزين شاملة، أو اختر مجلدات من تبويب الملفات.</string>
+    <string name="media_gallery_empty_body">اختر صوراً أو أضف مجلداً من تبويب الملفات لتصفحها هنا.</string>
     <string name="media_gallery_share">مشاركة الصورة</string>
     <string name="media_gallery_metadata">بيانات الصورة</string>
     <string name="media_gallery_delete_title">حذف الصورة؟</string>
     <string name="media_gallery_delete_body">سيتم حذف \"%1$s\" حيثما يسمح مزوّد التخزين في أندرويد.</string>
     <string name="media_meta_name">اسم الملف</string>
     <string name="media_meta_album">الألبوم</string>
-    <string name="media_meta_mime">نوع MIME</string>
+    <string name="media_meta_mime">الصيغة</string>
     <string name="media_meta_size">الحجم</string>
     <string name="media_meta_resolution">الدقة</string>
     <string name="media_meta_camera">الكاميرا</string>
@@ -581,7 +581,7 @@
     <string name="media_video_pick">اختيار مقاطع فيديو</string>
     <string name="media_video_loading">جارٍ تحميل مقاطع الفيديو المحلية…</string>
     <string name="media_video_empty_title">لا توجد مقاطع فيديو محلية</string>
-    <string name="media_video_empty_body">اختر مقاطع فيديو عبر منتقي أندرويد للتشغيل المحلي بواسطة AndroidX Media3 مع استئناف التشغيل والسرعة والترجمة.</string>
+    <string name="media_video_empty_body">اختر مقاطع فيديو من جهازك لتشغيلها دون إنترنت مع التحكم بالسرعة واستئناف المشاهدة.</string>
     <string name="media_action_play">تشغيل</string>
     <string name="media_action_pause">إيقاف مؤقت</string>
     <string name="media_action_next">التالي</string>
@@ -597,20 +597,20 @@
     <string name="media_music_pick_audio">اختيار ملفات صوتية</string>
     <string name="media_music_loading">جارٍ فحص المكتبة الصوتية…</string>
     <string name="media_music_empty_title">لا توجد مقاطع صوتية محلية بعد</string>
-    <string name="media_music_empty_body">اختر ملفات صوتية للتشغيل في الخلفية عبر Media3 MediaSession مع قوائم التشغيل والتشغيل العشوائي والتكرار.</string>
+    <string name="media_music_empty_body">اختر ملفات صوتية لتشغيلها في الخلفية مع قوائم التشغيل والتكرار والعشوائي.</string>
     <string name="media_music_nothing_playing">لا يوجد تشغيل حالياً</string>
     <string name="media_music_select_track_hint">اختر مقطعاً صوتياً أو قائمة تشغيل أدناه لبدء الاستماع.</string>
     <string name="media_music_shuffle">تشغيل عشوائي</string>
     <string name="media_music_repeat">وضع التكرار</string>
     <string name="media_music_tab_library">المكتبة</string>
     <string name="media_music_tab_queue">القائمة (%1$d)</string>
-    <string name="media_music_tab_playlists">قوائم التشغيل (%1$d)</string>
+    <string name="media_music_tab_playlists">القوائم (%1$d)</string>
     <string name="media_music_queue_empty_title">قائمة الانتظار فارغة</string>
     <string name="media_music_queue_empty_body">ابدأ تشغيل أي مقطع من المكتبة أو قوائم التشغيل لملء قائمة الانتظار النشطة.</string>
     <string name="media_music_create_playlist">إنشاء قائمة تشغيل</string>
     <string name="media_music_playlist_name_hint">اسم قائمة التشغيل</string>
     <string name="media_music_playlists_empty_title">لا توجد قوائم تشغيل بعد</string>
-    <string name="media_music_playlists_empty_body">أنشئ قائمة تشغيل لتنظيم مقاطعك الصوتية المحلية داخل قاعدة بيانات Room.</string>
+    <string name="media_music_playlists_empty_body">أنشئ قائمة تشغيل لتنظيم مقاطعك المفضلة.</string>
     <string name="media_music_add_to_playlist">إضافة إلى قائمة تشغيل</string>
     <string name="media_music_track_count">%1$d مقطع</string>
     <string name="media_music_delete_playlist_title">حذف قائمة التشغيل؟</string>
@@ -618,12 +618,12 @@
 
     <!-- الخزنة الخاصة -->
     <string name="vault_setup_title">إنشاء الخزنة الخاصة المشفرة</string>
-    <string name="vault_setup_subtitle">يتم تشفير الملفات والبيانات الوصفية بمفاتيح AES-256-GCM مستقلة لكل ملف، مع اشتقاق رمز PIN عبر PBKDF2-HMAC-SHA256 وحماية Android Keystore.</string>
+    <string name="vault_setup_subtitle">احمِ صورك وملفاتك الخاصة برمز PIN وتشفير قوي وحماية الجهاز.</string>
     <string name="vault_create_pin_label">إنشاء رمز PIN للخزنة</string>
     <string name="vault_pin_requirements">من 4 إلى 12 رقماً. لا يُحفظ أبداً كنص صريح.</string>
     <string name="vault_confirm_pin_label">تأكيد رمز PIN</string>
     <string name="vault_create_cta">تهيئة الخزنة الخاصة</string>
-    <string name="vault_biometric_unlock_label">الفتح بالبصمة (Android Keystore)</string>
+    <string name="vault_biometric_unlock_label">الفتح بالبصمة</string>
     <string name="vault_biometric_available_desc">المصادقة البيومترية القوية المدعومة بالعتاد متاحة على هذا الجهاز.</string>
     <string name="vault_biometric_unavailable_desc">لا توجد بصمة قوية مسجلة على هذا الجهاز؛ يظل الفتح برمز PIN فعالاً.</string>
     <string name="vault_autolock_title">سياسة القفل التلقائي</string>
@@ -633,7 +633,7 @@
     <string name="vault_autolock_5m">5 دقائق</string>
     <string name="vault_autolock_15m">15 دقيقة</string>
     <string name="vault_recovery_receipt_title">احفظ مفتاح الاسترداد غير المتصل</string>
-    <string name="vault_recovery_receipt_body">احتفظ بمفتاح الاسترداد هذا (160 بت) في مكان آمن خارج الجهاز. يظهر مرة واحدة فقط وهو ضروري لإعادة تعيين رمز PIN عند نسيانه دون فقدان ملفاتك المشفرة.</string>
+    <string name="vault_recovery_receipt_body">احتفظ بمفتاح الاسترداد هذا في مكان آمن خارج الجهاز. يظهر مرة واحدة فقط وتحتاجه إذا نسيت رمز PIN.</string>
     <string name="vault_recovery_zero_backdoor_note">أمان دون أبواب خلفية: لا يحتفظ ShareFlow بنسخة سحابية أو مفتاح رئيسي بديل. في حال فقدان رمز PIN ومفتاح الاسترداد معاً، لا يمكن استعادة الملفات المشفرة.</string>
     <string name="vault_recovery_saved_cta">لقد حفظت مفتاح الاسترداد</string>
     <string name="vault_locked_title">الخزنة الخاصة مقفلة</string>
@@ -644,7 +644,7 @@
     <string name="vault_biometric_prompt_title">فتح الخزنة الخاصة في ShareFlow</string>
     <string name="vault_biometric_prompt_subtitle">قم بالمصادقة لفك تغليف مفتاح الخزنة المحمي بالعتاد.</string>
     <string name="vault_use_pin_instead">استخدام رمز PIN</string>
-    <string name="vault_biometric_key_invalidated_warning">تم إبطال مفتاح البصمة من قِبل Android Keystore (مثلاً بعد تسجيل بصمة جديدة). افتح الخزنة برمز PIN للوصول الآمن لجميع ملفاتك ثم أعد تفعيل البصمة من الإعدادات.</string>
+    <string name="vault_biometric_key_invalidated_warning">تم إعادة ضبط الفتح بالبصمة بعد تغيير في أمان الجهاز. افتح الخزنة برمز PIN ثم أعد تفعيل البصمة من الإعدادات.</string>
     <string name="vault_forgot_pin_cta">نسيت رمز PIN؟ الاسترداد بالمفتاح</string>
     <string name="vault_recover_pin_title">استرداد الخزنة بمفتاح الاسترداد</string>
     <string name="vault_recovery_key_input_label">مفتاح الاسترداد غير المتصل</string>
@@ -652,23 +652,23 @@
     <string name="vault_current_pin_label">رمز PIN الحالي</string>
     <string name="vault_recover_submit">إعادة تعيين PIN وفتح الخزنة</string>
     <string name="vault_action_lock_now">قفل الخزنة الآن</string>
-    <string name="vault_dashboard_protected_title">الخزنة مفتوحة في الذاكرة المؤقتة</string>
+    <string name="vault_dashboard_protected_title">الخزنة مفتوحة</string>
     <string name="vault_dashboard_summary">%1$d ملف مشفر • القفل التلقائي: %2$s</string>
     <string name="vault_category_all">الكل (%1$d)</string>
     <string name="vault_category_photos">الصور</string>
     <string name="vault_category_videos">الفيديو</string>
     <string name="vault_category_documents">المستندات</string>
     <string name="vault_empty_title">الخزنة فارغة</string>
-    <string name="vault_empty_body">استورد صوراً أو مقاطع فيديو أو مستندات من الأعلى. يُشفر كل ملف بمفتاح AES-256-GCM فريد قبل حفظه.</string>
-    <string name="vault_encrypted_badge_cd">مشفر بخوارزمية AES-256-GCM</string>
+    <string name="vault_empty_body">أضف صوراً أو فيديوهات أو مستندات من الأعلى. يُشفّر كل ملف قبل حفظه.</string>
+    <string name="vault_encrypted_badge_cd">ملف مشفّر</string>
     <string name="vault_detail_category">الفئة</string>
     <string name="vault_detail_original_size">الحجم الأصلي</string>
     <string name="vault_detail_encrypted_size">الحجم المشفر</string>
-    <string name="vault_detail_cipher">التشفير الموثّق</string>
+    <string name="vault_detail_cipher">التشفير</string>
     <string name="vault_action_preview_memory">معاينة في الذاكرة</string>
     <string name="vault_action_export">تصدير نسخة مفكوكة التشفير</string>
     <string name="vault_action_secure_delete">حذف آمن ونهائي</string>
-    <string name="vault_preview_memory_note">تم فك التشفير في الذاكرة المؤقتة فقط — لم تُكتب أي بيانات غير مشفرة على القرص.</string>
+    <string name="vault_preview_memory_note">تُعرض بخصوصية في الذاكرة فقط دون حفظ نسخة غير مشفرة.</string>
     <string name="vault_preview_unavailable">المعاينة داخل الذاكرة غير متاحة لهذا التنسيق. قم بالتصدير بعد التأكيد للفتح خارجياً.</string>
     <string name="vault_export_confirm_title">تأكيد التصدير غير المشفر</string>
     <string name="vault_export_confirm_body">سيؤدي تصدير \"%1$s\" إلى كتابة نسخة غير مشفرة خارج خزنة ShareFlow في الموقع الذي تختاره. هل تريد المتابعة؟</string>
@@ -691,7 +691,7 @@
 
     <!-- Storage Analyzer Extensions -->
     <string name="storage_analyzer_categories_title">فئات الوسائط المتاحة</string>
-    <string name="storage_analyzer_categories_empty">لا توجد وسائط أو مجلدات SAF مفهرسة بعد. افتح الملفات لمنح صلاحية مجلد أو فحص الوسائط.</string>
+    <string name="storage_analyzer_categories_empty">لا توجد ملفات مفهرسة بعد. افتح تبويب الملفات لإضافة مجلد أو فحص الوسائط.</string>
     <string name="storage_analyzer_large_files_title">الملفات الكبيرة (تم العثور على %1$d)</string>
     <string name="storage_analyzer_view_all_large">فتح مكتشف الملفات الكبيرة</string>
     <string name="storage_analyzer_trends_title">اتجاهات التخزين</string>
@@ -704,16 +704,16 @@
 
     <!-- Duplicate File Finder -->
     <string name="duplicates_title">مكتشف الملفات المكررة</string>
-    <string name="duplicates_subtitle">تصفية مبدئية بالبيانات الوصفية والحجم ثم تحقق بتجزئة SHA-256 المتدفقة. لا يتم الحذف تلقائياً أبداً.</string>
+    <string name="duplicates_subtitle">يكتشف الملفات المتطابقة بدقة وأمان. لا يتم حذف أي ملف تلقائياً.</string>
     <string name="duplicates_scan_action">فحص الملفات المكررة</string>
-    <string name="duplicates_scanning_status">جارٍ التحقق بـ SHA-256 (%1$d / %2$d مرشح)…</string>
+    <string name="duplicates_scanning_status">جارٍ فحص الملفات (%1$d / %2$d)…</string>
     <string name="duplicates_summary_groups">%1$d مجموعة مكررة</string>
     <string name="duplicates_summary_reclaimable">المساحة القابلة للتوفير: %1$s</string>
-    <string name="duplicates_summary_inspected">فحص %1$d • تحقق SHA-256 لـ %2$d</string>
+    <string name="duplicates_summary_inspected">فحص %1$d • مطابقة %2$d</string>
     <string name="duplicates_empty_title">لا توجد ملفات مكررة</string>
-    <string name="duplicates_empty_body">جميع الملفات المتاحة المفحوصة لها بصمات SHA-256 فريدة.</string>
+    <string name="duplicates_empty_body">لم يتم العثور على ملفات متطابقة.</string>
     <string name="duplicates_group_header">%1$d نسخ متطابقة • %2$s لكل نسخة</string>
-    <string name="duplicates_hash_prefix">SHA-256: %1$s</string>
+    <string name="duplicates_hash_prefix">المعرّف: %1$s</string>
     <string name="duplicates_never_auto_delete_note">ضمان الأمان: لا يحذف ShareFlow الملفات المكررة تلقائياً أبداً. راجع كل نسخة وأكّد قبل الحذف.</string>
     <string name="duplicates_all_copies_warning">تنبيه: تم تحديد جميع النسخ في مجموعة واحدة على الأقل. أزل التحديد عن نسخة للاحتفاظ بها.</string>
     <string name="duplicates_delete_selected_action">حذف المحدد (%1$d)</string>
@@ -735,9 +735,9 @@
 
     <!-- File Compression & Archive Extraction -->
     <string name="compression_title">الضغط وفك الضغط</string>
-    <string name="compression_tab_compress">ضغط (ZIP)</string>
-    <string name="compression_tab_extract">فك الضغط (ZIP)</string>
-    <string name="compression_format_badge">التنسيق المدعوم: ZIP قياسي (java.util.zip) • تدفق 64 ك.ب</string>
+    <string name="compression_tab_compress">ضغط</string>
+    <string name="compression_tab_extract">فك الضغط</string>
+    <string name="compression_format_badge">أرشيف ZIP</string>
     <string name="compression_select_files_action">اختيار ملفات للضغط</string>
     <string name="compression_selected_count">تم اختيار %1$d ملف</string>
     <string name="compression_archive_name_label">اسم الأرشيف (بدون .zip)</string>
@@ -750,8 +750,8 @@
     <string name="compression_result_originals_preserved">تم الحفاظ على الملفات الأصلية بأمان.</string>
     <string name="compression_extract_pick_action">اختيار أرشيف ZIP</string>
     <string name="compression_extract_inspect_title">معاينة محتويات الأرشيف (%1$d عنصر)</string>
-    <string name="compression_extract_action">استخراج آمن</string>
-    <string name="compression_extract_security_note">يتم التحقق تلقائياً ضد هجمات تجاوز المسار Zip-Slip وحدود الحجم الآمن للاستخراج.</string>
+    <string name="compression_extract_action">استخراج</string>
+    <string name="compression_extract_security_note">يتم فحص الأرشيف تلقائياً لحماية جهازك من المسارات غير الآمنة والأحجام المفرطة.</string>
     <string name="compression_extract_result_title">اكتمل الاستخراج</string>
     <string name="compression_extract_result_summary">تم استخراج %1$d ملف (%2$s) إلى %3$s</string>
     <string name="compression_clear_selection">مسح</string>
@@ -760,7 +760,7 @@
     <string name="recent_files_title">الملفات الحديثة</string>
     <string name="recent_files_search_hint">ابحث في الملفات الحديثة…</string>
     <string name="recent_files_empty_title">لا توجد ملفات حديثة</string>
-    <string name="recent_files_empty_body">ستظهر الوسائط وملفات SAF المتاحة هنا مرتبة حسب أحدث وقت تعديل.</string>
+    <string name="recent_files_empty_body">ستظهر هنا أحدث صورك وفيديوهاتك وملفاتك.</string>
     <string name="favorites_title">المفضلة</string>
     <string name="favorites_add_action">إضافة ملف للمفضلة</string>
     <string name="favorites_safety_note">إزالة ملف من المفضلة تحذف الإشارة المرجعية من ShareFlow فقط — لا يُحذف ملفك الفعلي أبداً.</string>
@@ -782,33 +782,33 @@
 
     <!-- Phone Migration -->
     <string name="migration_title">نقل بيانات الهاتف</string>
-    <string name="migration_role_sender">الهاتف القديم (إرسال)</string>
-    <string name="migration_role_receiver">الهاتف الجديد (استقبال)</string>
+    <string name="migration_role_sender">الهاتف القديم</string>
+    <string name="migration_role_receiver">الهاتف الجديد</string>
     <string name="migration_step_pairing">1. إقران</string>
     <string name="migration_step_categories">2. اختيار</string>
     <string name="migration_step_preview">3. معاينة</string>
     <string name="migration_step_transfer">4. نقل</string>
     <string name="migration_step_report">5. تقرير</string>
     <string name="migration_scope_disclosure_title">ما يمكن نقله وما لا يمكن نقله</string>
-    <string name="migration_scope_disclosure_body">ينقل ShareFlow الصور والفيديو والصوتيات والمستندات المتاحة للمستخدم، والمجلدات المختارة عبر SAF، وجهات الاتصال الاختيارية (بإذن وقت التشغيل الصريح)، والملفات المتاحة الأخرى. لا يمكن الوصول إلى إعدادات نظام Android أو كلمات المرور أو قواعد بيانات التطبيقات الخاصة ونقلها.</string>
+    <string name="migration_scope_disclosure_body">ينقل ShareFlow الصور والفيديوهات والصوتيات والمستندات والمجلدات المختارة وجهات الاتصال الاختيارية. لا يمكن نقل إعدادات النظام أو كلمات المرور أو بيانات التطبيقات الخاصة.</string>
     <string name="migration_pair_connected_title">تم الاتصال والتشفير بين الجهازين</string>
     <string name="migration_pair_not_connected_title">اربط الهاتفين أولاً</string>
     <string name="migration_pair_not_connected_body">قم بالإقران مباشرة عبر Wi-Fi Direct أو الشبكة المحلية أو نقطة الاتصال أو رمز QR باستخدام محرك ShareFlow الآمن.</string>
     <string name="migration_open_discovery_action">اكتشاف هاتف قريب</string>
     <string name="migration_open_qr_action">الإقران برمز QR</string>
     <string name="migration_receiver_ready_title">جاهز لاستقبال البيانات المنقولة</string>
-    <string name="migration_receiver_ready_body">أبقِ هذه الشاشة مفتوحة أو افتح وضع الاستقبال. يتم التحقق من كل ملف عبر SHA-256 قبل إتمامه.</string>
+    <string name="migration_receiver_ready_body">أبقِ هذه الشاشة مفتوحة أثناء الاستقبال. يتم التحقق من كل ملف قبل حفظه.</string>
     <string name="migration_open_receive_action">فتح الاستقبال والتقدم</string>
     <string name="migration_continue_action">متابعة</string>
     <string name="migration_back_action">رجوع</string>
     <string name="migration_scan_categories_action">تحديث العناصر المتاحة</string>
-    <string name="migration_add_folder_action">إضافة مجلد مخصص (SAF)</string>
+    <string name="migration_add_folder_action">إضافة مجلد</string>
     <string name="migration_cat_photos">الصور</string>
     <string name="migration_cat_videos">الفيديو</string>
     <string name="migration_cat_audio">الصوتيات</string>
     <string name="migration_cat_documents">المستندات</string>
     <string name="migration_cat_user_folders">المجلدات المختارة</string>
-    <string name="migration_cat_contacts">جهات الاتصال (تصدير vCard)</string>
+    <string name="migration_cat_contacts">جهات الاتصال</string>
     <string name="migration_cat_other_files">ملفات أخرى متاحة</string>
     <string name="migration_contacts_permission_needed">مطلوب إذن جهات الاتصال — اضغط للمنح</string>
     <string name="migration_preview_title">معاينة عملية النقل</string>
@@ -820,7 +820,7 @@
     <string name="migration_open_full_transfer">عرض تفاصيل النقل الكاملة</string>
     <string name="migration_cancel_action">إلغاء النقل</string>
     <string name="migration_report_title">تقرير اكتمال النقل</string>
-    <string name="migration_report_success_badge">مكتمل وموثق بـ SHA-256</string>
+    <string name="migration_report_success_badge">مكتمل وموثّق</string>
     <string name="migration_report_partial_badge">اكتمل مع عناصر فاشلة</string>
     <string name="migration_report_summary">نُقل %1$d • فشل %2$d • تم التحقق من %3$s</string>
     <string name="migration_failed_items_title">العناصر التي فشلت (%1$d)</string>
@@ -942,7 +942,7 @@
     <string name="smart_err_tampered_qr">فشل التحقق من التوقيع التشفيري لرمز QR. تم رفض البيانات غير الموثوقة أو المعدّلة.</string>
     <string name="smart_err_replayed_qr">تم استخدام جلسة QR أحادية الاستخدام هذه مسبقاً. أنشئ رمز QR جديداً على المستقبِل.</string>
     <string name="smart_err_self_pairing">لا يمكن إقران الجهاز بنفسه. امسح رمز QR المعروض على جهاز ShareFlow آخر.</string>
-    <string name="smart_err_auth_failed">فشلت المصادقة المتبادلة بتشفير ECDSA/AES-256-GCM. تأكد من بقاء جلسة المستقبِل مفتوحة وأعد المحاولة.</string>
+    <string name="smart_err_auth_failed">تعذّر إنشاء الاتصال الآمن. تأكد من بقاء شاشة المستقبِل مفتوحة وأعد المحاولة.</string>
     <string name="smart_err_receiver_disconnected">انقطع اتصال الجهاز المستقبِل أو أُغلقت شبكته المؤقتة.</string>
     <string name="smart_err_app_backgrounded">توقف الاتصال مؤقتاً بسبب انتقال ShareFlow للخلفية. اضغط إعادة المحاولة للمتابعة.</string>
     <string name="smart_err_unsupported_hardware">نقطة الاتصال المحلية أو Wi-Fi Direct غير مدعومة على عتاد هذا الجهاز. استخدم شبكة Wi-Fi مشتركة بدلاً من ذلك.</string>
@@ -971,9 +971,9 @@
     <!-- المرحلة 7: واجهة الاستقبال والاقتران الذكي -->
     <string name="smart_receive_hotspot_desc">إنشاء نقطة اتصال محلية مؤقتة لينضم المُرسِل تلقائياً عبر QR دون استهلاك بيانات الهاتف.</string>
     <string name="smart_receive_preparing_title">جارٍ تجهيز الشبكة المؤقتة والخادم</string>
-    <string name="smart_receive_preparing_body">سيعرض ShareFlow رمز QR الموقّع فور تأكيد Android لجاهزية نقطة الاتصال وخادم TCP.</string>
+    <string name="smart_receive_preparing_body">سيظهر رمز QR فور جاهزية الاتصال المحلي.</string>
     <string name="smart_receive_qr_ready_title">رمز QR الذكي الموقّع جاهز</string>
-    <string name="smart_receive_qr_ready_subtitle">امسح الرمز من الجهاز المُرسِل للانضمام التلقائي وإنشاء جلسة مشفّرة بتقنية AES-256-GCM.</string>
+    <string name="smart_receive_qr_ready_subtitle">امسح هذا الرمز من الهاتف المُرسِل للربط الآمن.</string>
     <string name="smart_receive_network_ready_badge">الشبكة جاهزة</string>
     <string name="smart_receive_share_qr_action">مشاركة صورة QR</string>
     <string name="smart_receive_share_qr_chooser">مشاركة رمز ShareFlow QR</string>
@@ -1013,9 +1013,9 @@
     <string name="diag_label_local_ip">عنوان IP المحلي</string>
     <string name="diag_label_remote_ip">عنوان IP للطرف الآخر</string>
     <string name="diag_label_interface">واجهة الشبكة</string>
-    <string name="diag_label_server_port">منفذ خادم TCP</string>
+    <string name="diag_label_server_port">منفذ الاتصال</string>
     <string name="diag_label_server_listening">حالة الاستماع للخادم</string>
-    <string name="diag_label_discovery_status">اكتشاف NSD / UDP</string>
+    <string name="diag_label_discovery_status">اكتشاف الأجهزة</string>
     <string name="diag_label_qr_expiry">انتهاء صلاحية جلسة QR</string>
     <string name="diag_label_auth_status">حالة المصادقة</string>
     <string name="diag_label_last_error">آخر خطأ</string>
@@ -1034,7 +1034,7 @@
     <string name="diag_value_ssid_available">متوفر (%1$s)</string>
     <string name="diag_value_ssid_unavailable">غير متوفر</string>
     <string name="module_connection_diagnostics_title">تشخيص الاتصال</string>
-    <string name="module_connection_diagnostics_desc">فحص نقطة الاتصال المحلية وربط شبكة Wi-Fi واكتشاف NSD/UDP واختبار الاتصال المشفّر.</string>
+    <string name="module_connection_diagnostics_desc">فحص نقطة الاتصال والاكتشاف المحلي وجودة الربط.</string>
 
     <!-- تجربة SHAREit الموحّدة: إدارة الأذونات الذكية -->
     <string name="perm_allow_continue_action">السماح والمتابعة</string>
@@ -1065,11 +1065,11 @@
     <string name="send_photos_recent_filter">الأحدث</string>
     <string name="send_photos_albums_filter">الألبومات</string>
     <string name="send_photos_empty_title">لا توجد صور محمّلة بعد</string>
-    <string name="send_photos_empty_body">استخدم منتقي صور Android لاستعراض الصور واختيارها بالجودة الأصلية دون الحاجة لأذونات تخزين شاملة.</string>
+    <string name="send_photos_empty_body">اختر صوراً من جهازك لإرسالها بالجودة الأصلية الكاملة.</string>
     <string name="send_photos_original_note">يتم الحفاظ على الجودة الأصلية دون ضغط إجباري.</string>
     <string name="send_videos_pick_action">اختيار فيديوهات من الجهاز</string>
     <string name="send_videos_empty_title">لا توجد فيديوهات محمّلة بعد</string>
-    <string name="send_videos_empty_body">استخدم منتقي وسائط Android لاختيار الفيديوهات وإرسالها بالدقة الأصلية الكاملة.</string>
+    <string name="send_videos_empty_body">اختر فيديوهات من جهازك لإرسالها بالجودة الأصلية الكاملة.</string>
     <string name="send_videos_preview_action">معاينة</string>
     <string name="send_apps_search_placeholder">ابحث في التطبيقات المثبّتة…</string>
     <string name="send_apps_sort_name">الاسم</string>
@@ -1091,7 +1091,7 @@
     <!-- خطوة الاتصال الموحّدة داخل الإرسال -->
     <string name="send_connect_scan_qr_tab">مسح QR</string>
     <string name="send_connect_manual_code_tab">رمز يدوي</string>
-    <string name="send_connect_nearby_tab">الأجهزة القريبة</string>
+    <string name="send_connect_nearby_tab">القريبة</string>
     <string name="send_connect_header_subtitle">امسح رمز QR على الجهاز المستقبِل للربط المباشر وبدء الإرسال فوراً.</string>
     <string name="send_connect_camera_grant_action">تفعيل ماسح الكاميرا</string>
     <string name="send_connect_manual_submit_action">الاتصال بالرمز</string>
@@ -1124,7 +1124,7 @@
     <string name="send_connecting_peer_subtitle">جاري الربط الآمن وانتظار موافقة المستقبِل.</string>
     <string name="receive_waiting_searching_banner">جاري البحث وانتظار مسح رمز QR من المُرسِل…</string>
     <string name="receive_linking_sender_banner">جاري الربط مع الجهاز المُرسِل…</string>
-    <string name="home_unified_transfer_hint">استخدم إرسال أو استقبال أعلاه للربط السريع عبر رمز QR أو الشبكة المحلية.</string>
+    <string name="home_unified_transfer_hint">اضغط إرسال أو استقبال للربط السريع عبر شبكة Wi-Fi المحلية.</string>
 
     <!-- المسح المباشر وإعادة المحاولة والنقل المباشر بدون وسيط -->
     <string name="qr_status_scan_in_progress">جاري المسح…</string>
@@ -1156,7 +1156,7 @@
     <string name="viewer_vault_pin_label">رمز PIN للخزنة</string>
     <string name="viewer_vault_unlock_and_move">فتح ونقل</string>
     <string name="viewer_vault_not_setup_title">إعداد الخزنة الخاصة</string>
-    <string name="viewer_vault_not_setup_body">أنشئ خزنة خاصة محمية برمز PIN وتشفير AES-256-GCM أولاً لنقل الملفات إليها بأمان.</string>
+    <string name="viewer_vault_not_setup_body">أنشئ خزنتك الخاصة المحمية برمز PIN أولاً لنقل الملفات بأمان.</string>
     <string name="viewer_vault_setup_action">إعداد الخزنة</string>
 
     <!-- تسهيل الربط السريع بين الأجهزة (الإرسال والاستقبال) -->
@@ -1182,10 +1182,10 @@
     <!-- فحص النسخة والتحديث السحابي والموقع الرسمي لتحديثات ShareFlow -->
     <string name="settings_section_cloud_update">فحص النسخة والتحديث السحابي</string>
     <string name="settings_update_sudan_portal_badge">متصل بالموقع الرسمي للتحديثات</string>
-    <string name="settings_update_sudan_portal_desc">افحص وثبّت إصدارات ShareFlow الموثّقة مباشرة من الموقع الرسمي للتحديثات دون الحاجة لإدخال أي رابط يدوياً. تخضع جميع التحديثات لاتصال HTTPS والتحقق من SHA-256 وتطابق شهادة التوقيع.</string>
+    <string name="settings_update_sudan_portal_desc">افحص وثبّت تحديثات ShareFlow الموثّقة مباشرة من الموقع الرسمي.</string>
     <string name="settings_update_current_version_label">النسخة المثبّتة حالياً</string>
     <string name="settings_update_official_source_label">موقع التحديث الرسمي</string>
-    <string name="settings_update_portal_url_label">رابط ملف التحديث السحابي للموقع (HTTPS)</string>
+    <string name="settings_update_portal_url_label">رابط التحديث الرسمي (HTTPS)</string>
     <string name="settings_update_portal_url_placeholder">https://ow7ab.github.io/Share-Flow/version.json</string>
     <string name="settings_update_portal_url_error">أدخل رابط HTTPS عاماً وصالحاً.</string>
     <string name="settings_update_check_action">فحص التحديثات الآن</string>
@@ -1201,25 +1201,25 @@
     <string name="settings_update_download_action">تحميل التحديث والتحقق منه</string>
     <string name="settings_update_downloading_format">جارٍ تحميل التحديث… %1$d%% (%2$s)</string>
     <string name="settings_update_cancel_download_action">إلغاء التحميل</string>
-    <string name="settings_update_verifying_status">جارٍ التحقق من SHA-256 وتطابق شهادة التوقيع…</string>
+    <string name="settings_update_verifying_status">جارٍ التحقق من سلامة التحديث والتوقيع…</string>
     <string name="settings_update_ready_title">التحديث موثّق وجاهز للتثبيت</string>
-    <string name="settings_update_ready_body">تم التحقق من بصمة SHA-256 وهوية الحزمة وشهادة التوقيع بنجاح. اضغط أدناه لتأكيد التثبيت في Android.</string>
+    <string name="settings_update_ready_body">التحديث موثّق وجاهز. اضغط أدناه لتأكيد التثبيت.</string>
     <string name="settings_update_install_action">تثبيت التحديث الموثّق</string>
     <string name="settings_update_open_portal_action">فتح موقع التحميل الرسمي</string>
     <string name="settings_update_retry_action">إعادة الفحص</string>
     <string name="settings_update_error_title">تعذّر إكمال التحديث</string>
     <string name="settings_update_err_invalid_url">يجب أن يكون رابط بوابة التحديث عبر HTTPS عاماً وصالحاً.</string>
     <string name="settings_update_err_network">تعذّر الاتصال ببوابة التحديث السحابي. تحقق من اتصال الإنترنت وأعد المحاولة.</string>
-    <string name="settings_update_err_manifest">تنسيق ملف التحديث غير صالح أو يفتقد بصمة التحقق SHA-256 المطلوبة.</string>
+    <string name="settings_update_err_manifest">بيانات التحديث غير مكتملة أو غير صالحة.</string>
     <string name="settings_update_err_incompatible">يتطلب هذا الإصدار نسخة Android أحدث من إصدار جهازك الحالي.</string>
-    <string name="settings_update_err_checksum">فشل التحقق من SHA-256. تم حذف ملف التحديث تلقائياً لحماية جهازك.</string>
+    <string name="settings_update_err_checksum">فشل التحقق من سلامة الملف. تم حذف التحديث لحماية جهازك.</string>
     <string name="settings_update_err_package_id">هوية الحزمة في الملف المحمّل لا تطابق ShareFlow. تم منع التثبيت.</string>
     <string name="settings_update_err_signature">شهادة التوقيع لا تطابق النسخة المثبّتة من ShareFlow. تم منع التثبيت حفاظاً على بياناتك.</string>
     <string name="settings_update_err_downgrade">تم منع الرجوع إلى إصدار أقدم حفاظاً على سلامة بياناتك.</string>
-    <string name="settings_update_err_duplicate_version">يحمل هذا الإصدار نفس رقم البناء (versionCode) المثبّت حالياً رغم اختلاف اسم النسخة. تم إيقاف التحديث لتجنّب تعارض نسخة مكررة.</string>
-    <string name="settings_update_err_version_metadata_mismatch">توجد مخالفة بين بيانات الإصدار على GitHub وبيانات ملف APK الفعلي المحمّل. تم إيقاف التثبيت حفاظاً على سلامة التطبيق.</string>
+    <string name="settings_update_err_duplicate_version">يحمل هذا التحديث نفس رقم البناء المثبّت حالياً. تم إيقاف التثبيت لتجنب التعارض.</string>
+    <string name="settings_update_err_version_metadata_mismatch">بيانات التحديث لا تطابق الملف المحمّل. تم إيقاف التثبيت حفاظاً على الأمان.</string>
     <string name="settings_update_err_invalid_apk">ملف التحديث (APK) تالف أو غير صالح ولا يمكن التحقق منه. يرجى إعادة المحاولة.</string>
-    <string name="settings_update_err_unreadable_version">تعذّر قراءة بيانات الإصدار (versionCode / versionName) بشكل صحيح من بيانات الإصدار أو ملف APK.</string>
+    <string name="settings_update_err_unreadable_version">تعذّر قراءة بيانات الإصدار من حزمة التحديث.</string>
     <string name="settings_update_err_download">انقطع تحميل التحديث قبل اكتماله. يرجى المحاولة مجدداً.</string>
     <string name="settings_feedback_update_url_saved">تم حفظ رابط بوابة التحديث السحابي.</string>
     <string name="settings_feedback_update_install_perm">اسمح لـ ShareFlow بتثبيت التحديثات الموثّقة في إعدادات Android ثم اضغط تثبيت مجدداً.</string>
@@ -1260,7 +1260,7 @@
     <string name="onboarding_welcome_subtitle">شارك الصور والفيديوهات والتطبيقات والمجلدات مباشرة بين أجهزة Android القريبة بنفس الجودة الأصلية — بدون إنترنت أو استهلاك للبيانات.</string>
     <string name="onboarding_welcome_feat_offline_title">بدون إنترنت أو بيانات</string>
     <string name="onboarding_welcome_feat_offline_desc">يتم النقل عبر شبكة Wi-Fi محلية مباشرة بسرعة فائقة ودون أي استهلاك لرصيد الإنترنت.</string>
-    <string name="onboarding_welcome_feat_verified_title">تحقق فوري SHA-256</string>
+    <string name="onboarding_welcome_feat_verified_title">تحقق تلقائي من السلامة</string>
     <string name="onboarding_welcome_feat_verified_desc">يتم فحص سلامة كل ملف بعد النقل لضمان وصوله كاملاً دون تلف أو ضغط للجودة.</string>
     <string name="onboarding_welcome_feat_private_title">خصوصية تامة ومحلية</string>
     <string name="onboarding_welcome_feat_private_desc">تبقى ملفاتك بين أجهزتك فقط ولا يتم رفعها أبداً إلى أي خوادم خارجية.</string>
@@ -1271,7 +1271,7 @@
     <string name="onboarding_ad_free_point_1_title">بدون إعلانات أو نوافذ منبثقة</string>
     <string name="onboarding_ad_free_point_1_desc">لا توجد إعلانات فيديو مزعجة أو لافتات تقطع عملك أثناء الإرسال أو الاستقبال.</string>
     <string name="onboarding_ad_free_point_2_title">بدون تتبع لبياناتك</string>
-    <string name="onboarding_ad_free_point_2_desc">لا يحتوي التطبيق على مكتبات إعلانات أو تتبع — خصوصيتك تأتي أولاً دائماً.</string>
+    <string name="onboarding_ad_free_point_2_desc">بدون تتبع أو جمع بيانات — خصوصيتك أولاً دائماً.</string>
     <string name="onboarding_ad_free_point_3_title">تجربة سريعة ونظيفة فوراً</string>
     <string name="onboarding_ad_free_point_3_desc">افتح التطبيق وابدأ مشاركة ملفاتك مباشرة دون انتظار أو تشتيت.</string>
 
@@ -1294,7 +1294,7 @@
     <string name="onboarding_perm_camera_desc">تُستخدم حصرياً لمسح رمز QR على الهاتف المُستقبِل للربط الفوري بضغطة واحدة.</string>
     <string name="onboarding_perm_optional_title">الإشعارات وتثبيت التطبيقات (اختياري)</string>
     <string name="onboarding_perm_optional_desc">لعرض تقدّم النقل في الإشعارات، والسماح بتثبيت ملفات APK المستلمة عبر مثبّت Android الرسمي.</string>
-    <string name="onboarding_perm_storage_badge">بدون إذن التخزين الشامل — يستخدم منتقي الصور والملفات الرسمي</string>
+    <string name="onboarding_perm_storage_badge">يستخدم منتقي الصور والملفات الرسمي بدون صلاحية تخزين شاملة</string>
 
     <!-- الإعدادات: قسم تواصل معي وحسابات التواصل الرسمية -->
     <string name="settings_section_contact_me">تواصل معي</string>
@@ -1351,7 +1351,7 @@
     <string name="files_persistent_access_title">منح صلاحية الوصول الدائم للملفات</string>
     <string name="files_persistent_access_body">اربط مجلد التخزين مرة واحدة فقط ليقوم ShareFlow بفهرسة ملفاتك وصورك وفيديوهاتك وأدوات الفحص تلقائياً عند كل فتح للتطبيق دون تكرار الطلب.</string>
     <string name="files_persistent_access_action">منح الوصول مرة واحدة</string>
-    <string name="media_studio_tab_all">جميع الوسائط</string>
+    <string name="media_studio_tab_all">الكل</string>
     <string name="media_studio_tab_images">الصور</string>
     <string name="media_studio_tab_videos">الفيديوهات</string>
     <string name="media_studio_tab_albums">الألبومات</string>
@@ -1375,7 +1375,7 @@
     <string name="apk_intent_package_label">معرّف الحزمة</string>
     <string name="apk_intent_version_label">الإصدار</string>
     <string name="apk_intent_size_label">حجم الملف</string>
-    <string name="apk_intent_sha256_label">بصمة SHA-256</string>
+    <string name="apk_intent_sha256_label">بصمة الأمان</string>
     <string name="apk_intent_security_note">يتطلب التثبيت دائماً موافقتك الصريحة عبر مثبّت حزم Android الرسمي.</string>
     <string name="apk_intent_invalid_uri">تعذّر فتح ملف APK هذا. تأكد من وجود الملف وأنه حزمة تطبيق Android صالحة.</string>
     <string name="apk_intent_permission_needed">اسمح لـ ShareFlow بتثبيت التطبيقات من إعدادات Android لمتابعة التثبيت.</string>
@@ -1398,7 +1398,7 @@
     <string name="updates_status_ready">جاهز للتثبيت</string>
     <string name="updates_status_error">يلزم الانتباه</string>
     <string name="updates_server_label">خادم التحديثات</string>
-    <string name="updates_server_connected">متصل بـ GitHub Releases</string>
+    <string name="updates_server_connected">متصل</string>
     <string name="updates_server_offline">غير متصل بالإنترنت</string>
     <string name="updates_server_rate_limited">تجاوز حد الطلبات مؤقتاً</string>
     <string name="updates_server_checking">جارٍ الاتصال…</string>
@@ -1407,35 +1407,35 @@
     <string name="updates_last_checked_label">آخر فحص للتحديثات</string>
     <string name="updates_last_checked_never">لم يتم الفحص بعد</string>
     <string name="updates_push_status_label">إشعارات الإصدارات الفورية</string>
-    <string name="updates_push_status_subscribed">مفعّلة (share_flow_updates)</string>
-    <string name="updates_push_status_not_configured">بانتظار ربط إعدادات Firebase</string>
+    <string name="updates_push_status_subscribed">مفعّلة</string>
+    <string name="updates_push_status_not_configured">غير متاحة حالياً</string>
     <string name="updates_push_status_failed">سيتم إعادة المحاولة تلقائياً</string>
     <string name="updates_push_status_unknown">جارٍ التهيئة…</string>
     <string name="updates_version_transition_format">الحالي %1$s  ←  الجديد %2$s</string>
     <string name="updates_published_date_format">تاريخ النشر: %1$s</string>
     <string name="updates_apk_size_format">الحجم: %1$s</string>
-    <string name="updates_sha256_verified_badge">محمي بـ HTTPS و SHA-256 وتطابق التوقيع</string>
+    <string name="updates_sha256_verified_badge">تحديث رسمي موثّق</string>
     <string name="updates_pause_download_action">إيقاف مؤقت</string>
     <string name="updates_resume_download_action">استئناف التنزيل</string>
     <string name="updates_paused_progress_format">التنزيل متوقف مؤقتاً — %1$d%% (%2$s / %3$s)</string>
     <string name="updates_downloading_total_format">جارٍ التنزيل… %1$d%% (%2$s / %3$s)</string>
     <string name="updates_history_section_title">سجل الإصدارات السابقة</string>
-    <string name="updates_history_empty">اضغط على «فحص التحديثات الآن» لتحميل سجل إصدارات Share Flow الرسمي من GitHub Releases.</string>
+    <string name="updates_history_empty">اضغط على «فحص التحديثات الآن» لعرض الإصدارات السابقة.</string>
     <string name="updates_history_prerelease_badge">إصدار تجريبي</string>
     <string name="updates_history_stable_badge">إصدار مستقر</string>
     <string name="updates_history_no_notes">تحسينات عامة في الأداء والاستقرار.</string>
     <string name="updates_dialog_view_details_action">عرض تفاصيل التحديث</string>
     <string name="updates_dialog_update_now_action">تحديث الآن</string>
     <string name="updates_notification_channel_name">تحديثات Share Flow</string>
-    <string name="updates_notification_channel_desc">إشعارات فورية فور نشر أي إصدار رسمي جديد من Share Flow على GitHub Releases.</string>
+    <string name="updates_notification_channel_desc">تنبيهات عند توفر إصدار جديد موثّق من ShareFlow.</string>
     <string name="updates_push_default_title">تحديث جديد متوفر | Share Flow</string>
     <string name="updates_push_default_body">يتوفر الآن الإصدار %1$s من Share Flow. حدّث تطبيقك للاستفادة من المميزات الجديدة والتحسينات.</string>
     <string name="updates_err_no_internet">لا يوجد اتصال نشط بالإنترنت. يرجى التحقق من Wi-Fi أو بيانات الجوال والمحاولة مجدداً.</string>
-    <string name="updates_err_timeout">انتهت مهلة الاتصال بخادم GitHub Releases. تأكد من استقرار الشبكة وأعد المحاولة.</string>
-    <string name="updates_err_ssl">فشل التحقق الآمن من شهادة TLS/SSL. يرجى التأكد من صحة التاريخ والوقت أو إعدادات الشبكة.</string>
-    <string name="updates_err_rate_limited">تم بلوغ الحد المؤقت لطلبات GitHub API. انتظر بضع دقائق ثم أعد المحاولة.</string>
-    <string name="updates_err_server_unavailable">خوادم GitHub Releases غير متاحة مؤقتاً. يرجى المحاولة بعد قليل.</string>
-    <string name="updates_err_release_not_found">لا يوجد ملف إصدار رسمي منشور حالياً على GitHub Releases.</string>
+    <string name="updates_err_timeout">انتهت مهلة الاتصال بخدمة التحديثات. تحقق من الاتصال وأعد المحاولة.</string>
+    <string name="updates_err_ssl">تعذّر التحقق من الاتصال الآمن. تأكد من صحة التاريخ والوقت أو الشبكة.</string>
+    <string name="updates_err_rate_limited">تم الوصول للحد المؤقت لفحص التحديثات. انتظر بضع دقائق وأعد المحاولة.</string>
+    <string name="updates_err_server_unavailable">خدمة التحديثات غير متاحة مؤقتاً. حاول مرة أخرى بعد قليل.</string>
+    <string name="updates_err_release_not_found">لا يتوفر إصدار رسمي منشور حالياً.</string>
     <string name="updates_allow_notifications_action">تفعيل إشعارات التحديثات</string>
 
     <!-- Persistent Foreground Transfer Notification -->
@@ -1454,7 +1454,7 @@
     <string name="transfer_notif_body_progress_with_speed">%1$s • %2$s / %3$s • %4$s</string>
     <string name="transfer_notif_body_progress_with_eta">%1$s • %2$s / %3$s • %4$s • %5$s</string>
     <string name="transfer_notif_body_progress_simple">%1$s • %2$s / %3$s</string>
-    <string name="transfer_notif_body_verifying">جارٍ التحقق من بصمة SHA-256…</string>
+    <string name="transfer_notif_body_verifying">جارٍ التحقق من سلامة الملف…</string>
     <string name="transfer_notif_action_cancel">إلغاء</string>
     <string name="transfer_notif_done_title_sent">تم إرسال الملفات</string>
     <string name="transfer_notif_done_title_received">تم استلام الملفات</string>
@@ -1473,7 +1473,7 @@
     <string name="transfer_app_package_components_badge">حزمة تطبيق • %1$d مكونات</string>
     <string name="transfer_app_components_verified_format">تم التحقق من %1$d/%2$d مكونات</string>
     <string name="transfer_app_component_base_badge">APK أساسي</string>
-    <string name="transfer_app_component_split_badge">Split APK</string>
+    <string name="transfer_app_component_split_badge">ملحق</string>
     <string name="transfer_app_expand_components_cd">عرض مكونات التطبيق</string>
     <string name="transfer_app_collapse_components_cd">إخفاء مكونات التطبيق</string>
     <string name="transfer_app_components_header">مكونات الحزمة (%1$d)</string>
@@ -1549,12 +1549,12 @@
     <string name="tools_card_short_file_transfer">متابعة النقل المباشر</string>
     <string name="tools_card_short_connection">تشخيص الاتصال المحلي</string>
     <string name="tools_card_short_file_manager">تصفح المجلدات والملفات</string>
-    <string name="tools_card_short_app_sharing">مشاركة التطبيقات APK</string>
+    <string name="tools_card_short_app_sharing">مشاركة التطبيقات المثبّتة</string>
     <string name="tools_card_short_image_tools">تصفح الصور وتكبيرها</string>
     <string name="tools_card_short_video_tools">تشغيل الفيديوهات المحلية</string>
     <string name="tools_card_short_recent_files">أحدث الملفات المتاحة</string>
-    <string name="tools_card_short_compression">ضغط وفك أرشيفات ZIP</string>
-    <string name="tools_card_short_vault">خزنة مشفرة AES-256</string>
+    <string name="tools_card_short_compression">ضغط وفك الملفات</string>
+    <string name="tools_card_short_vault">خزنة خاصة مشفّرة</string>
     <string name="tools_card_short_storage">تحليل سعة التخزين</string>
     <string name="tools_card_short_migration">نقل البيانات لهاتف آخر</string>
     <string name="tools_card_short_history">سجل الإرسال والاستلام</string>

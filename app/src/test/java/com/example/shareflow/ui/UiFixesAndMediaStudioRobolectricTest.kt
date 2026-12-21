@@ -688,8 +688,8 @@ class UiFixesAndMediaStudioRobolectricTest {
             "VERSION_NAME must follow semantic versioning X.Y.Z",
             Regex("^[0-9]+\\.[0-9]+\\.[0-9]+$").matches(BuildConfig.VERSION_NAME)
         )
-        assertEquals("0.0.4", BuildConfig.VERSION_NAME)
-        assertTrue("VERSION_CODE must be monotonic >= 4", BuildConfig.VERSION_CODE >= 4)
+        assertEquals("0.0.5", BuildConfig.VERSION_NAME)
+        assertTrue("VERSION_CODE must be monotonic >= 5", BuildConfig.VERSION_CODE >= 5)
     }
 
     @Test

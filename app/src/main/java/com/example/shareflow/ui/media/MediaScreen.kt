@@ -216,18 +216,35 @@ fun MediaScreen(
     }
 
     uiState.previewTarget?.let { previewFile ->
+        val siblingImages = remember(uiState.displayedItems, previewFile.uriString) {
+            if (!previewFile.isVideoMedia() &&
+                (previewFile.category == com.example.shareflow.domain.model.FileCategory.IMAGES ||
+                    previewFile.mimeType.startsWith("image/", ignoreCase = true))
+            ) {
+                uiState.displayedItems.filter {
+                    !it.isVideoMedia() &&
+                        (it.category == com.example.shareflow.domain.model.FileCategory.IMAGES ||
+                            it.mimeType.startsWith("image/", ignoreCase = true))
+                }
+            } else {
+                emptyList()
+            }
+        }
+        var activePreviewFile by remember(previewFile.uriString) { mutableStateOf(previewFile) }
         CustomFileViewerDialog(
             file = previewFile,
+            siblingImages = siblingImages,
+            onActiveFileChanged = { activePreviewFile = it },
             onSendWithShareFlow = {
                 viewModel.closePreview()
-                viewModel.queueSingleForSend(previewFile)
+                viewModel.queueSingleForSend(activePreviewFile)
                 onNavigateToSend()
             },
             onShareExternal = {
-                val ok = FileSharesheetHelper.shareFiles(context, listOf(previewFile), shareChooserTitle)
+                val ok = FileSharesheetHelper.shareFiles(context, listOf(activePreviewFile), shareChooserTitle)
                 if (!ok) viewModel.showFeedback(shareErrorText)
             },
-            onOpenExternal = { FileSharesheetHelper.openExternally(context, previewFile) },
+            onOpenExternal = { FileSharesheetHelper.openExternally(context, activePreviewFile) },
             onMoveToVaultSuccess = { message -> viewModel.showFeedback(message) },
             onOpenVaultSetup = {
                 viewModel.closePreview()
@@ -390,7 +407,13 @@ internal fun MediaStudioContent(
                             FilterChip(
                                 selected = uiState.activeTab == MediaStudioTab.ALL_MEDIA,
                                 onClick = { onSelectTab(MediaStudioTab.ALL_MEDIA) },
-                                label = { Text(stringResource(R.string.media_studio_tab_all)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.media_studio_tab_all),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Outlined.Collections,
@@ -408,7 +431,13 @@ internal fun MediaStudioContent(
                             FilterChip(
                                 selected = uiState.activeTab == MediaStudioTab.IMAGES,
                                 onClick = { onSelectTab(MediaStudioTab.IMAGES) },
-                                label = { Text(stringResource(R.string.media_studio_tab_images)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.media_studio_tab_images),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Outlined.Image,
@@ -426,7 +455,13 @@ internal fun MediaStudioContent(
                             FilterChip(
                                 selected = uiState.activeTab == MediaStudioTab.VIDEOS,
                                 onClick = { onSelectTab(MediaStudioTab.VIDEOS) },
-                                label = { Text(stringResource(R.string.media_studio_tab_videos)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.media_studio_tab_videos),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Outlined.VideoLibrary,
@@ -444,7 +479,13 @@ internal fun MediaStudioContent(
                             FilterChip(
                                 selected = uiState.activeTab == MediaStudioTab.ALBUMS,
                                 onClick = { onSelectTab(MediaStudioTab.ALBUMS) },
-                                label = { Text(stringResource(R.string.media_studio_tab_albums)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.media_studio_tab_albums),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Outlined.PhotoAlbum,

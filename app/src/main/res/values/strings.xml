@@ -4,7 +4,7 @@
 
     <!-- Navigation Destinations -->
     <string name="nav_home">Home</string>
-    <string name="nav_files">Files &amp; Media</string>
+    <string name="nav_files">Files</string>
     <string name="nav_media">Media</string>
     <string name="nav_tools">Tools</string>
     <string name="nav_history">History</string>
@@ -27,15 +27,15 @@
     <string name="home_action_send_sub">Pick &amp; share files</string>
     <string name="home_action_receive">Receive</string>
     <string name="home_action_receive_sub">Accept nearby items</string>
-    <string name="home_section_overview">Device &amp; Foundation Status</string>
+    <string name="home_section_overview">Device Status</string>
     <string name="home_section_nearby_devices">Nearby Devices</string>
     <string name="home_section_nearby_empty_title">No Nearby Devices Detected</string>
-    <string name="home_section_nearby_empty_body">Start Receive or open Device Discovery to locate nearby Android devices on your local link. ShareFlow never lists simulated devices.</string>
+    <string name="home_section_nearby_empty_body">Open Receive on the other phone or search nearby to connect.</string>
     <string name="home_section_nearby_action">Open Receive</string>
     <string name="home_section_recent_transfers">Recent Transfers</string>
     <string name="home_section_recent_files">Recent Files</string>
     <string name="home_section_recent_files_empty_title">No Recent Files Yet</string>
-    <string name="home_section_recent_files_empty_body">Files you select in Send or browse via Storage Access Framework appear here for quick reuse.</string>
+    <string name="home_section_recent_files_empty_body">Files you pick or send will appear here for quick access.</string>
     <string name="home_section_recent_files_action">Browse Files</string>
     <string name="home_section_storage">Storage Overview</string>
     <string name="home_section_quick_tools">Quick Tools</string>
@@ -44,9 +44,9 @@
     <string name="home_metric_trusted">Trusted Devices</string>
     <string name="home_metric_port">Transfer Port</string>
     <string name="home_section_modules">Application Modules</string>
-    <string name="home_section_modules_sub">Modular Clean Architecture</string>
-    <string name="home_foundation_banner_title">ShareFlow Core Foundation</string>
-    <string name="home_foundation_banner_body">Room database, Keystore crypto engine, DataStore settings, and independent networking contracts are initialized. Feature modules will be implemented incrementally without simulated data.</string>
+    <string name="home_section_modules_sub">All tools in one place</string>
+    <string name="home_foundation_banner_title">ShareFlow</string>
+    <string name="home_foundation_banner_body">Fast, private local file sharing with no internet required.</string>
 
     <!-- Send Screen -->
     <string name="send_title">Send Files</string>
@@ -60,14 +60,14 @@
     <string name="send_category_other">Other</string>
     <string name="send_selected_count_label">Selected Files</string>
     <string name="send_total_size_label">Total Size</string>
-    <string name="send_add_files_action">Select Files (SAF)</string>
+    <string name="send_add_files_action">Select Files</string>
     <string name="send_clear_selection">Clear</string>
     <string name="send_continue_action">Continue</string>
     <string name="send_empty_title">No Files Selected</string>
-    <string name="send_empty_body">Choose a category and tap Select Files to pick real documents, photos, or APKs using Android Storage Access Framework.</string>
+    <string name="send_empty_body">Choose a category and select the files you want to share.</string>
     <string name="send_confirm_title">Ready to Transfer</string>
     <string name="send_confirm_summary_title">Transfer Package Summary</string>
-    <string name="send_confirm_sha256_note">SHA-256 checksum verification will run before any transfer is marked complete.</string>
+    <string name="send_confirm_sha256_note">Every file is verified automatically before completion.</string>
     <string name="send_confirm_peers_title">Trusted &amp; Discovered Receivers</string>
     <string name="send_confirm_no_peers_title">No Receiver Connected</string>
     <string name="send_confirm_no_peers_body">Ask the receiving device to open ShareFlow Receive or scan a QR pairing code to pair over your local network.</string>
@@ -79,7 +79,7 @@
     <string name="receive_stop_action">Stop Receiving</string>
     <string name="receive_connection_status_title">Connection Status</string>
     <string name="receive_discovery_status_title">Device Discovery Status</string>
-    <string name="receive_status_listening">Listening on TCP port %1$s</string>
+    <string name="receive_status_listening">Ready on port %1$s</string>
     <string name="receive_status_not_listening">Receiver is idle</string>
     <string name="receive_discovery_advertising">Advertising \"%1$s\" on local network</string>
     <string name="receive_discovery_inactive">Discovery advertising is paused</string>
@@ -96,7 +96,7 @@
     <string name="qr_pairing_copy_action">Copy Pairing URI</string>
     <string name="qr_pairing_regenerate_action">Regenerate PIN</string>
     <string name="qr_pairing_copied_toast">Pairing URI copied to clipboard</string>
-    <string name="qr_pairing_security_note">Generated locally using SecureRandom. Share only with a trusted nearby device.</string>
+    <string name="qr_pairing_security_note">Generated privately on your device. Share only with someone you trust.</string>
 
     <!-- Files & Media Unified Hub -->
     <string name="files_title">Files &amp; Media</string>
@@ -109,12 +109,12 @@
     <string name="files_category_apks">APK</string>
     <string name="files_category_downloads">Downloads</string>
     <string name="files_category_other">Other</string>
-    <string name="files_pick_saf_action">Pick Files (SAF)</string>
+    <string name="files_pick_saf_action">Pick Files</string>
     <string name="files_pick_media_action">Pick Media</string>
     <string name="files_browse_folder_action">Select Folder</string>
     <string name="files_scan_media_action">Scan Media</string>
     <string name="files_category_empty_title">No Accessible Files in %1$s</string>
-    <string name="files_category_empty_body">Use Android Storage Access Framework, Photo Picker, or select a folder to browse files here without broad storage permissions.</string>
+    <string name="files_category_empty_body">Select a folder or pick files to browse them here.</string>
     <string name="files_directory_empty_title">Folder Is Empty</string>
     <string name="files_directory_empty_body">No files or subfolders match your current filter in this directory.</string>
     <string name="files_send_selected_action">Send Selected</string>
@@ -122,7 +122,7 @@
     <string name="files_section_categories">Categories</string>
     <string name="files_section_directories">Selected Folders</string>
     <string name="files_section_accessible">All Files &amp; Media</string>
-    <string name="files_directories_empty">No folders selected yet. Tap Select Folder to browse any directory with SAF.</string>
+    <string name="files_directories_empty">No folders added yet. Tap Select Folder to add one.</string>
     <string name="files_search_placeholder">Search files &amp; media by name or type…</string>
     <string name="files_cd_search">Search files</string>
     <string name="files_cd_clear_search">Clear search</string>
@@ -155,29 +155,29 @@
     <string name="files_sort_desc">Descending</string>
     <string name="files_details_title">File Details</string>
     <string name="files_details_name">Name</string>
-    <string name="files_details_type">MIME Type</string>
+    <string name="files_details_type">File Type</string>
     <string name="files_details_size">Size</string>
     <string name="files_details_modified">Modified</string>
     <string name="files_details_source">Source</string>
-    <string name="files_details_uri">Content URI</string>
+    <string name="files_details_uri">File Location</string>
     <string name="files_details_permissions">Permissions</string>
     <string name="files_details_perm_read">Read</string>
     <string name="files_details_perm_write">Write</string>
     <string name="files_details_perm_rename">Rename</string>
     <string name="files_details_perm_delete">Delete</string>
-    <string name="files_details_sha256_action">Compute SHA-256</string>
-    <string name="files_details_sha256_label">SHA-256 Digest</string>
-    <string name="files_source_saf_tree">SAF Folder</string>
-    <string name="files_source_saf_doc">SAF Document</string>
-    <string name="files_source_media_store">MediaStore</string>
+    <string name="files_details_sha256_action">Verify File</string>
+    <string name="files_details_sha256_label">Security Fingerprint</string>
+    <string name="files_source_saf_tree">Selected Folder</string>
+    <string name="files_source_saf_doc">Selected File</string>
+    <string name="files_source_media_store">Device Media</string>
     <string name="files_source_photo_picker">Photo Picker</string>
     <string name="files_source_shared_storage">Device Storage</string>
     <string name="files_all_files_prompt_title">Automatic Full Storage Access</string>
     <string name="files_all_files_prompt_body">Grant All Files Access in Android Settings once so ShareFlow automatically discovers and indexes your photos, videos, audio, documents, APKs, archives, ShareKaro, and Downloads without picking folders manually.</string>
     <string name="files_all_files_grant_action">Grant All Files Access</string>
     <string name="files_all_files_revoked_title">All Files Access Was Revoked</string>
-    <string name="files_all_files_revoked_body">Direct shared-storage scanning stopped and cached broad-storage entries were cleared. Re-enable All Files Access in Settings or continue using SAF &amp; MediaStore fallback.</string>
-    <string name="files_all_files_fallback_action">Use SAF Fallback</string>
+    <string name="files_all_files_revoked_body">Full storage access is off. Turn it back on in Settings or choose specific folders to browse.</string>
+    <string name="files_all_files_fallback_action">Choose Folders</string>
     <string name="files_all_files_active_title">Full Shared Storage Active</string>
     <string name="files_all_files_scanning_title">Indexing Shared Storage…</string>
     <string name="files_all_files_scanning_body">Scanning %1$s files incrementally in the background (%2$s new/updated).</string>
@@ -197,12 +197,12 @@
     <string name="files_delete_body">This permanently removes the selected file(s) from storage where permitted by Android.</string>
     <string name="files_target_copy_title">Copy to Folder</string>
     <string name="files_target_move_title">Move to Folder</string>
-    <string name="files_target_choose_new">Choose Another Folder (SAF)</string>
-    <string name="files_target_empty">Select a writable folder via SAF to complete this operation.</string>
+    <string name="files_target_choose_new">Choose Another Folder</string>
+    <string name="files_target_empty">Select a destination folder to save the files.</string>
     <string name="files_permission_revoked_title">Folder Access Revoked</string>
     <string name="files_permission_revoked_body">Android revoked persisted access for this folder or it is no longer mounted. Re-select the folder to restore access.</string>
     <string name="files_permission_dialog_title">Scoped Storage Access</string>
-    <string name="files_permission_dialog_body">ShareFlow uses Android Storage Access Framework and Photo Picker instead of unrestricted storage permissions. Grant folder access only for directories you choose to browse.</string>
+    <string name="files_permission_dialog_body">ShareFlow only accesses the folders and files you choose.</string>
     <string name="files_inaccessible_badge">Inaccessible</string>
     <string name="files_readonly_badge">Read-only</string>
     <string name="files_share_chooser_title">Share via</string>
@@ -219,19 +219,19 @@
 
     <!-- Media Screen -->
     <string name="media_title">Media</string>
-    <string name="media_subtitle">Offline Photos, Videos, and Music modules powered by Coil &amp; Media3.</string>
+    <string name="media_subtitle">Browse photos, videos, and music offline.</string>
     <string name="media_photos_title">Photos</string>
-    <string name="media_photos_desc">Browse local photos privately via Android Photo Picker and Coil.</string>
+    <string name="media_photos_desc">Browse and view photos from your device.</string>
     <string name="media_videos_title">Videos</string>
-    <string name="media_videos_desc">Play local videos with hardware acceleration via AndroidX Media3.</string>
+    <string name="media_videos_desc">Play local videos smoothly.</string>
     <string name="media_music_title">Music</string>
-    <string name="media_music_desc">Manage offline audio playlists and Media3 playback controls.</string>
+    <string name="media_music_desc">Play local audio and manage playlists.</string>
 
     <!-- Tools Screen -->
     <string name="tools_title">Tools</string>
     <string name="tools_subtitle">Privacy vault, storage insights, compression, cleanup, and migration utilities.</string>
     <string name="module_duplicate_finder_title">Duplicate Finder</string>
-    <string name="module_duplicate_finder_desc">Detect identical local files safely via SHA-256 content digests.</string>
+    <string name="module_duplicate_finder_desc">Find and review identical files safely.</string>
 
     <!-- Storage Analyzer Screen -->
     <string name="storage_analyzer_title">Storage Analyzer</string>
@@ -239,7 +239,7 @@
     <string name="storage_analyzer_total">Total Capacity</string>
     <string name="storage_analyzer_used">Used Space</string>
     <string name="storage_analyzer_available">Available Space</string>
-    <string name="storage_analyzer_note">Read directly from Android StatFs without requiring broad storage permissions.</string>
+    <string name="storage_analyzer_note">Reads device storage directly without broad permissions.</string>
 
     <!-- Module Status Badges -->
     <string name="status_ready">Ready</string>
@@ -248,35 +248,35 @@
 
     <!-- Module Names & Descriptions -->
     <string name="module_send_title">Send Files</string>
-    <string name="module_send_desc">Select local files via SAF and transmit over direct peer sockets.</string>
+    <string name="module_send_desc">Send files directly to nearby devices.</string>
     <string name="module_receive_title">Receive Files</string>
-    <string name="module_receive_desc">Listen for incoming sessions with SHA-256 integrity checks.</string>
+    <string name="module_receive_desc">Receive files securely with automatic integrity checks.</string>
     <string name="module_discovery_title">Device Discovery</string>
-    <string name="module_discovery_desc">Discover nearby Android devices over Wi-Fi Direct and local NSD.</string>
+    <string name="module_discovery_desc">Find nearby Android devices on the same Wi-Fi.</string>
     <string name="module_connection_title">Connection Manager</string>
     <string name="module_connection_desc">Manage peer handshakes, active sockets, and trusted device pairing.</string>
     <string name="module_transfer_engine_title">File Transfer Engine</string>
     <string name="module_transfer_engine_desc">Stream chunked payloads with real byte progress and verification.</string>
     <string name="module_file_manager_title">File Manager</string>
-    <string name="module_file_manager_desc">Browse, organize, and inspect directories using Storage Access Framework.</string>
+    <string name="module_file_manager_desc">Browse and organize your folders and files.</string>
     <string name="module_app_sharing_title">Application Sharing</string>
     <string name="module_app_sharing_desc">Inspect and share user-installed APK packages offline.</string>
     <string name="module_image_gallery_title">Image Gallery</string>
-    <string name="module_image_gallery_desc">Fast local photo browsing powered by Coil and Android Photo Picker.</string>
+    <string name="module_image_gallery_desc">Fast local photo gallery.</string>
     <string name="module_video_player_title">Video Player</string>
-    <string name="module_video_player_desc">Hardware-accelerated local playback built on AndroidX Media3.</string>
+    <string name="module_video_player_desc">Smooth offline video playback.</string>
     <string name="module_music_player_title">Music Player</string>
-    <string name="module_music_player_desc">Offline audio library and playback controls using Media3.</string>
+    <string name="module_music_player_desc">Offline music player and playlists.</string>
     <string name="module_private_vault_title">Private Vault</string>
-    <string name="module_private_vault_desc">AES-256-GCM encrypted local storage backed by Android Keystore.</string>
+    <string name="module_private_vault_desc">Encrypted vault protected by PIN or biometrics.</string>
     <string name="module_phone_migration_title">Phone Migration</string>
     <string name="module_phone_migration_desc">Batch migrate user media, apps, and documents between devices.</string>
     <string name="module_storage_analyzer_title">Storage Analyzer</string>
-    <string name="module_storage_analyzer_desc">Inspect real local storage capacity via StatFs and locate large files.</string>
+    <string name="module_storage_analyzer_desc">View storage usage and find large files.</string>
     <string name="module_file_compression_title">File Compression</string>
     <string name="module_file_compression_desc">Create and extract local ZIP archives offline.</string>
     <string name="module_transfer_history_title">Transfer History</string>
-    <string name="module_transfer_history_desc">Persistent Room log of verified sent and received transfers.</string>
+    <string name="module_transfer_history_desc">History of sent and received transfers.</string>
     <string name="module_settings_title">Settings</string>
     <string name="module_settings_desc">Configure device identity, theme, port, and security preferences.</string>
 
@@ -284,24 +284,24 @@
     <string name="hub_files_title">Files &amp; Utilities</string>
     <string name="hub_files_subtitle">Local storage, compression, app packages, and encrypted vault modules.</string>
     <string name="hub_media_title">Media Suite</string>
-    <string name="hub_media_subtitle">Offline gallery, video player, and music player built on Media3 &amp; Coil.</string>
+    <string name="hub_media_subtitle">Your offline photos, videos, and music.</string>
 
     <!-- Module Foundation Detail -->
-    <string name="module_detail_architecture_title">Architectural Readiness</string>
-    <string name="module_detail_layer_domain">Domain contracts &amp; immutable models defined</string>
-    <string name="module_detail_layer_data">Repository interfaces &amp; Room schema configured</string>
-    <string name="module_detail_layer_security">Zero fake progress &amp; least-privilege permission policy enforced</string>
-    <string name="module_detail_notice_title">Scheduled for Feature Implementation</string>
-    <string name="module_detail_notice_body">This module is registered in ShareFlow\'s Clean Architecture foundation. Real hardware, socket, or storage implementation will be added in its dedicated phase without simulated data.</string>
+    <string name="module_detail_architecture_title">Status</string>
+    <string name="module_detail_layer_domain">Core setup ready</string>
+    <string name="module_detail_layer_data">Local storage ready</string>
+    <string name="module_detail_layer_security">Security checks enabled</string>
+    <string name="module_detail_notice_title">Coming Soon</string>
+    <string name="module_detail_notice_body">This feature is in preparation and will be available in a future update.</string>
 
     <!-- Transfer History -->
     <string name="history_title">Transfer History</string>
     <string name="history_empty_title">No Transfers Recorded</string>
-    <string name="history_empty_body">Verified sent and received file transfers will appear here once transfer sessions complete. ShareFlow never displays simulated records.</string>
+    <string name="history_empty_body">Completed sent and received transfers will appear here.</string>
     <string name="history_clear_action">Clear History</string>
     <string name="history_clear_dialog_title">Clear transfer history?</string>
-    <string name="history_clear_dialog_body">This permanently removes all saved transfer history records from the local Room database.</string>
-    <string name="history_status_verified">SHA-256 Verified</string>
+    <string name="history_clear_dialog_body">This permanently deletes all saved transfer history from this device.</string>
+    <string name="history_status_verified">Verified</string>
     <string name="history_direction_sent">Sent</string>
     <string name="history_direction_received">Received</string>
 
@@ -368,24 +368,24 @@
     <string name="settings_port_error">Port must be a valid number between 1024 and 65535.</string>
     <string name="settings_wifi_direct_title">Prefer Wi-Fi Direct</string>
     <string name="settings_wifi_direct_desc">Prioritize direct peer-to-peer Wi-Fi links when available</string>
-    <string name="settings_sha256_title">Strict SHA-256 Verification</string>
-    <string name="settings_sha256_desc">Verify cryptographic file digest before marking transfers complete</string>
+    <string name="settings_sha256_title">Verify File Integrity</string>
+    <string name="settings_sha256_desc">Check every file automatically before marking a transfer complete.</string>
     <string name="settings_auto_accept_title">Auto-Accept Trusted Devices</string>
     <string name="settings_auto_accept_desc">Skip manual prompt only for explicitly paired devices</string>
 
     <string name="settings_section_security">Privacy</string>
     <string name="settings_vault_pin_title">Require Vault Authentication</string>
     <string name="settings_vault_pin_desc">Protect encrypted Private Vault access with device lock or PIN</string>
-    <string name="settings_keystore_status">Android Keystore AES-256-GCM Ready</string>
+    <string name="settings_keystore_status">Device Protection Active</string>
 
     <string name="settings_section_permissions">Permissions</string>
-    <string name="settings_permissions_summary">ShareFlow enforces least-privilege permissions: file browsing uses Android Storage Access Framework and Photo Picker with zero broad storage permissions.</string>
+    <string name="settings_permissions_summary">ShareFlow only asks for permissions when needed and never requests broad storage access for media selection.</string>
     <string name="settings_permissions_system_action">Open System App Permissions</string>
 
     <string name="settings_section_about">About</string>
     <string name="settings_about_version_format">Version %1$s (%2$s)</string>
     <string name="settings_about_version_unified_format">Version %1$s</string>
-    <string name="settings_about_architecture">Native Kotlin • Jetpack Compose Material 3 • Offline-First Room &amp; Keystore</string>
+    <string name="settings_about_architecture">Fast • Private • Offline-First</string>
 
     <string name="settings_about_update_app">App Update</string>
     <string name="settings_reset_action">Reset Settings to Defaults</string>
@@ -439,7 +439,7 @@
     <string name="peer_status_unavailable">Unavailable</string>
 
     <string name="connection_active_title">Encrypted Peer Connection</string>
-    <string name="connection_active_encrypted_badge">AES-256-GCM Verified</string>
+    <string name="connection_active_encrypted_badge">Encrypted</string>
     <string name="connection_sas_label">Verification Code: %1$s</string>
     <string name="connection_session_id_label">Session: %1$s</string>
     <string name="connection_disconnect_action">Disconnect</string>
@@ -455,8 +455,8 @@
     <string name="approval_approve_action">Approve Connection</string>
     <string name="approval_reject_action">Reject</string>
 
-    <string name="qr_tab_show">My QR Code</string>
-    <string name="qr_tab_scan">Scan Peer QR</string>
+    <string name="qr_tab_show">My QR</string>
+    <string name="qr_tab_scan">Scan QR</string>
     <string name="qr_expires_in_format">Token expires in %1$ds</string>
     <string name="qr_token_expired">Token expired — regenerate QR code</string>
     <string name="qr_scanner_permission_title">Camera Permission Needed</string>
@@ -474,7 +474,7 @@
     <string name="transfer_open_progress_action">View Transfer Progress</string>
     <string name="transfer_pick_folder_action">Add Folder (Preserve Structure)</string>
     <string name="transfer_empty_title">No active transfers</string>
-    <string name="transfer_empty_body">Select files or folders from Send, or connect with a nearby ShareFlow device to begin an encrypted SHA-256 verified transfer.</string>
+    <string name="transfer_empty_body">Pick files in Send or connect to a nearby device to start a fast, private transfer.</string>
     <string name="transfer_section_active">Live &amp; Resumable Sessions</string>
     <string name="transfer_section_recent">Recent Sessions</string>
     <string name="transfer_state_pending">Pending</string>
@@ -482,7 +482,7 @@
     <string name="transfer_state_waiting_approval">Waiting Approval</string>
     <string name="transfer_state_transferring">Transferring</string>
     <string name="transfer_state_paused">Paused</string>
-    <string name="transfer_state_verifying">Verifying SHA-256</string>
+    <string name="transfer_state_verifying">Verifying…</string>
     <string name="transfer_state_completed">Completed</string>
     <string name="transfer_state_failed">Failed</string>
     <string name="transfer_state_cancelled">Cancelled</string>
@@ -518,13 +518,13 @@
 
     <!-- Application Sharing UI -->
     <string name="apps_screen_title">Application Sharing</string>
-    <string name="apps_tab_installed">Installed Apps</string>
-    <string name="apps_tab_received">Received APKs</string>
+    <string name="apps_tab_installed">Installed</string>
+    <string name="apps_tab_received">Received</string>
     <string name="apps_search_placeholder">Search apps by name or package…</string>
     <string name="apps_filter_show_system">Show system apps</string>
     <string name="apps_refresh_action">Refresh</string>
-    <string name="apps_visibility_notice_title">Android Package Visibility &amp; Privacy</string>
-    <string name="apps_visibility_notice_body">Only launchable applications visible under Android package visibility rules are shown. ShareFlow extracts only public APK installation files—never private app data, credentials, or databases.</string>
+    <string name="apps_visibility_notice_title">Privacy Notice</string>
+    <string name="apps_visibility_notice_body">ShareFlow shares installation files only — never private app data or accounts.</string>
     <string name="apps_split_apk_badge">Full App (%1$d)</string>
     <string name="apps_split_apk_note">Complete app ready to share and install smoothly.</string>
     <string name="apps_unavailable_badge">Extraction unavailable</string>
@@ -537,8 +537,8 @@
     <string name="apps_empty_title">No accessible applications found</string>
     <string name="apps_empty_body">No installed applications matched your filter under Android package visibility rules.</string>
     <string name="apps_received_empty_title">No received APK files yet</string>
-    <string name="apps_received_empty_body">APK files received through ShareFlow\'s encrypted transfer engine will appear here after SHA-256 and Android APK archive verification.</string>
-    <string name="apps_received_verified_badge">SHA-256 &amp; APK Verified</string>
+    <string name="apps_received_empty_body">Received apps will appear here after transfer and safety verification.</string>
+    <string name="apps_received_verified_badge">Verified</string>
     <string name="apps_received_mismatch_badge">Checksum Mismatch</string>
     <string name="apps_received_invalid_badge">Invalid APK Archive</string>
     <string name="apps_received_missing_badge">File Missing</string>
@@ -546,7 +546,7 @@
     <string name="apps_received_from_peer">From %1$s</string>
     <string name="apps_install_action">Install via Android</string>
     <string name="apps_install_confirm_title">Review &amp; Install APK</string>
-    <string name="apps_install_confirm_body">ShareFlow verified the SHA-256 checksum and APK archive for %1$s (%2$s, v%3$s). Android\'s system package installer will now open so you can review permissions and approve installation.</string>
+    <string name="apps_install_confirm_body">ShareFlow verified %1$s (%2$s, v%3$s). The Android installer will now open so you can review and confirm installation.</string>
     <string name="apps_install_confirm_cta">Open Android Installer</string>
     <string name="apps_install_launch_failed">Unable to open Android\'s system package installer on this device: %1$s</string>
     <string name="apps_send_shortcut_action">Share Installed Apps</string>
@@ -563,14 +563,14 @@
     <string name="media_gallery_all_photos">All Photos (%1$d)</string>
     <string name="media_gallery_loading">Scanning accessible images…</string>
     <string name="media_gallery_empty_title">No Accessible Photos Yet</string>
-    <string name="media_gallery_empty_body">Use Android Photo Picker to browse photos privately without broad storage permissions, or select folders in Files.</string>
+    <string name="media_gallery_empty_body">Pick photos or select a folder in Files to browse them here.</string>
     <string name="media_gallery_share">Share Image</string>
     <string name="media_gallery_metadata">Image Metadata</string>
     <string name="media_gallery_delete_title">Delete photo?</string>
     <string name="media_gallery_delete_body">This removes \"%1$s\" where permitted by Android storage providers.</string>
     <string name="media_meta_name">File Name</string>
     <string name="media_meta_album">Album</string>
-    <string name="media_meta_mime">MIME Type</string>
+    <string name="media_meta_mime">Format</string>
     <string name="media_meta_size">Size</string>
     <string name="media_meta_resolution">Resolution</string>
     <string name="media_meta_camera">Camera</string>
@@ -581,7 +581,7 @@
     <string name="media_video_pick">Pick Videos</string>
     <string name="media_video_loading">Loading local videos…</string>
     <string name="media_video_empty_title">No Local Videos Found</string>
-    <string name="media_video_empty_body">Select videos via Android Photo Picker to play locally with AndroidX Media3, resume playback, speed controls, and subtitles.</string>
+    <string name="media_video_empty_body">Pick videos from your device to play them offline with speed controls and resume support.</string>
     <string name="media_action_play">Play</string>
     <string name="media_action_pause">Pause</string>
     <string name="media_action_next">Next</string>
@@ -597,20 +597,20 @@
     <string name="media_music_pick_audio">Pick Audio Files</string>
     <string name="media_music_loading">Scanning local audio library…</string>
     <string name="media_music_empty_title">No Local Audio Tracks Yet</string>
-    <string name="media_music_empty_body">Select local music files to play in the background with Media3 MediaSession, persistent playlists, shuffle, and repeat.</string>
+    <string name="media_music_empty_body">Pick audio files to play in the background with playlists, shuffle, and repeat.</string>
     <string name="media_music_nothing_playing">Nothing Playing</string>
     <string name="media_music_select_track_hint">Pick an audio track or playlist below to begin playback.</string>
     <string name="media_music_shuffle">Shuffle</string>
     <string name="media_music_repeat">Repeat Mode</string>
     <string name="media_music_tab_library">Library</string>
     <string name="media_music_tab_queue">Queue (%1$d)</string>
-    <string name="media_music_tab_playlists">Playlists (%1$d)</string>
+    <string name="media_music_tab_playlists">Lists (%1$d)</string>
     <string name="media_music_queue_empty_title">Playback Queue Is Empty</string>
     <string name="media_music_queue_empty_body">Start playing any track from your Library or Playlists to populate the active playback queue.</string>
     <string name="media_music_create_playlist">Create Playlist</string>
     <string name="media_music_playlist_name_hint">Playlist name</string>
     <string name="media_music_playlists_empty_title">No Playlists Created</string>
-    <string name="media_music_playlists_empty_body">Create a playlist to organize your local audio tracks in ShareFlow\'s Room database.</string>
+    <string name="media_music_playlists_empty_body">Create a playlist to organize your favorite tracks.</string>
     <string name="media_music_add_to_playlist">Add to Playlist</string>
     <string name="media_music_track_count">%1$d track(s)</string>
     <string name="media_music_delete_playlist_title">Delete playlist?</string>
@@ -618,12 +618,12 @@
 
     <!-- Private Vault -->
     <string name="vault_setup_title">Create Encrypted Private Vault</string>
-    <string name="vault_setup_subtitle">Files and metadata are encrypted with per-file AES-256-GCM keys, PBKDF2-HMAC-SHA256 PIN derivation, and Android Keystore protection.</string>
+    <string name="vault_setup_subtitle">Protect private photos and files with a PIN, strong encryption, and device security.</string>
     <string name="vault_create_pin_label">Create Vault PIN</string>
     <string name="vault_pin_requirements">4 to 12 digits. Never stored in plaintext.</string>
     <string name="vault_confirm_pin_label">Confirm PIN</string>
     <string name="vault_create_cta">Initialize Private Vault</string>
-    <string name="vault_biometric_unlock_label">Biometric Unlock (Android Keystore)</string>
+    <string name="vault_biometric_unlock_label">Unlock with Biometrics</string>
     <string name="vault_biometric_available_desc">Hardware-backed strong biometric unlock available on this device.</string>
     <string name="vault_biometric_unavailable_desc">No strong biometric authenticator enrolled on this device; PIN unlock remains active.</string>
     <string name="vault_autolock_title">Automatic Lock Policy</string>
@@ -633,7 +633,7 @@
     <string name="vault_autolock_5m">5 min</string>
     <string name="vault_autolock_15m">15 min</string>
     <string name="vault_recovery_receipt_title">Save Your Offline Recovery Key</string>
-    <string name="vault_recovery_receipt_body">Store this 160-bit Recovery Key offline in a safe place. It is shown only once and is required to reset a forgotten PIN without losing your encrypted files.</string>
+    <string name="vault_recovery_receipt_body">Save this recovery key offline in a safe place. It is shown only once and is needed if you forget your PIN.</string>
     <string name="vault_recovery_zero_backdoor_note">Zero-backdoor security: ShareFlow has no cloud copy or master backdoor. If both your PIN and Recovery Key are lost, encrypted Vault files cannot be recovered.</string>
     <string name="vault_recovery_saved_cta">I Saved My Recovery Key</string>
     <string name="vault_locked_title">Private Vault Locked</string>
@@ -644,7 +644,7 @@
     <string name="vault_biometric_prompt_title">Unlock ShareFlow Private Vault</string>
     <string name="vault_biometric_prompt_subtitle">Authenticate to unwrap the hardware-protected Vault key.</string>
     <string name="vault_use_pin_instead">Use PIN</string>
-    <string name="vault_biometric_key_invalidated_warning">Biometric key was invalidated by the Android Keystore (for example, after enrolling new biometrics). Unlock with your PIN to access all files safely and re-enable biometrics in Vault settings.</string>
+    <string name="vault_biometric_key_invalidated_warning">Biometric unlock was reset after a device security change. Unlock with your PIN, then re-enable biometrics in Vault settings.</string>
     <string name="vault_forgot_pin_cta">Forgot PIN? Recover with Recovery Key</string>
     <string name="vault_recover_pin_title">Recover Vault with Recovery Key</string>
     <string name="vault_recovery_key_input_label">Offline Recovery Key</string>
@@ -652,23 +652,23 @@
     <string name="vault_current_pin_label">Current PIN</string>
     <string name="vault_recover_submit">Reset PIN &amp; Unlock</string>
     <string name="vault_action_lock_now">Lock Vault Now</string>
-    <string name="vault_dashboard_protected_title">Vault Unlocked in Volatile Memory</string>
+    <string name="vault_dashboard_protected_title">Vault Unlocked</string>
     <string name="vault_dashboard_summary">%1$d encrypted file(s) • Auto-lock: %2$s</string>
     <string name="vault_category_all">All (%1$d)</string>
     <string name="vault_category_photos">Photos</string>
     <string name="vault_category_videos">Videos</string>
     <string name="vault_category_documents">Documents</string>
     <string name="vault_empty_title">Vault Is Empty</string>
-    <string name="vault_empty_body">Import photos, videos, or documents above. Every file is encrypted with a unique AES-256-GCM key before touching storage.</string>
-    <string name="vault_encrypted_badge_cd">Encrypted with AES-256-GCM</string>
+    <string name="vault_empty_body">Add photos, videos, or documents above. Every file is encrypted before it is saved.</string>
+    <string name="vault_encrypted_badge_cd">Encrypted file</string>
     <string name="vault_detail_category">Category</string>
     <string name="vault_detail_original_size">Original Size</string>
     <string name="vault_detail_encrypted_size">Encrypted Blob Size</string>
-    <string name="vault_detail_cipher">Authenticated Cipher</string>
+    <string name="vault_detail_cipher">Encryption</string>
     <string name="vault_action_preview_memory">Preview in Memory</string>
     <string name="vault_action_export">Export Decrypted Copy</string>
     <string name="vault_action_secure_delete">Securely Delete</string>
-    <string name="vault_preview_memory_note">Decrypted strictly in volatile RAM — zero plaintext written to storage.</string>
+    <string name="vault_preview_memory_note">Previewed privately in memory — never saved unencrypted.</string>
     <string name="vault_preview_unavailable">In-memory preview is not available for this binary format. Export after confirmation to open externally.</string>
     <string name="vault_export_confirm_title">Confirm Unencrypted Export</string>
     <string name="vault_export_confirm_body">Exporting \"%1$s\" writes a decrypted copy outside ShareFlow\'s Private Vault to a destination you select. Continue?</string>
@@ -691,7 +691,7 @@
 
     <!-- Storage Analyzer Extensions -->
     <string name="storage_analyzer_categories_title">Accessible Media Categories</string>
-    <string name="storage_analyzer_categories_empty">No accessible media or SAF files indexed yet. Open Files to grant a folder or inspect media.</string>
+    <string name="storage_analyzer_categories_empty">No indexed files yet. Open Files to add a folder or scan media.</string>
     <string name="storage_analyzer_large_files_title">Large Files (%1$d found)</string>
     <string name="storage_analyzer_view_all_large">Open Large Files Finder</string>
     <string name="storage_analyzer_trends_title">Storage Trends</string>
@@ -704,16 +704,16 @@
 
     <!-- Duplicate File Finder -->
     <string name="duplicates_title">Duplicate File Finder</string>
-    <string name="duplicates_subtitle">Stage 1 metadata size pre-filter + Stage 2 streaming SHA-256 verification. Never auto-deletes files.</string>
+    <string name="duplicates_subtitle">Finds exact duplicate files safely. Nothing is ever deleted automatically.</string>
     <string name="duplicates_scan_action">Scan for Duplicates</string>
-    <string name="duplicates_scanning_status">Verifying SHA-256 (%1$d / %2$d candidates)…</string>
+    <string name="duplicates_scanning_status">Checking files (%1$d / %2$d)…</string>
     <string name="duplicates_summary_groups">%1$d duplicate group(s)</string>
     <string name="duplicates_summary_reclaimable">Potential space: %1$s</string>
-    <string name="duplicates_summary_inspected">%1$d inspected • %2$d SHA-256 hashed</string>
+    <string name="duplicates_summary_inspected">%1$d scanned • %2$d checked</string>
     <string name="duplicates_empty_title">No Duplicate Files Found</string>
-    <string name="duplicates_empty_body">All inspected accessible files have unique SHA-256 content hashes.</string>
+    <string name="duplicates_empty_body">No identical duplicate files were found.</string>
     <string name="duplicates_group_header">%1$d identical copies • %2$s each</string>
-    <string name="duplicates_hash_prefix">SHA-256: %1$s</string>
+    <string name="duplicates_hash_prefix">ID: %1$s</string>
     <string name="duplicates_never_auto_delete_note">Safety guarantee: ShareFlow never deletes duplicates automatically. Review each copy and confirm before deleting.</string>
     <string name="duplicates_all_copies_warning">Warning: All copies in at least one group are selected. Uncheck one copy to keep it.</string>
     <string name="duplicates_delete_selected_action">Delete Selected (%1$d)</string>
@@ -735,9 +735,9 @@
 
     <!-- File Compression & Archive Extraction -->
     <string name="compression_title">Compression &amp; Extraction</string>
-    <string name="compression_tab_compress">Compress (ZIP)</string>
-    <string name="compression_tab_extract">Extract (ZIP)</string>
-    <string name="compression_format_badge">Supported format: Standard ZIP (java.util.zip) • Streaming 64 KB</string>
+    <string name="compression_tab_compress">Compress</string>
+    <string name="compression_tab_extract">Extract</string>
+    <string name="compression_format_badge">ZIP Archive</string>
     <string name="compression_select_files_action">Select Files to Compress</string>
     <string name="compression_selected_count">%1$d file(s) selected</string>
     <string name="compression_archive_name_label">Archive Name (without .zip)</string>
@@ -750,8 +750,8 @@
     <string name="compression_result_originals_preserved">Original files preserved safely.</string>
     <string name="compression_extract_pick_action">Select ZIP Archive</string>
     <string name="compression_extract_inspect_title">Archive Contents Preview (%1$d entries)</string>
-    <string name="compression_extract_action">Extract Safely</string>
-    <string name="compression_extract_security_note">Zip-Slip path traversal checks and decompression size limits are enforced automatically.</string>
+    <string name="compression_extract_action">Extract</string>
+    <string name="compression_extract_security_note">Archives are checked automatically for unsafe paths and size limits.</string>
     <string name="compression_extract_result_title">Extraction Complete</string>
     <string name="compression_extract_result_summary">Extracted %1$d file(s) (%2$s) to %3$s</string>
     <string name="compression_clear_selection">Clear</string>
@@ -760,7 +760,7 @@
     <string name="recent_files_title">Recent Files</string>
     <string name="recent_files_search_hint">Search recent files…</string>
     <string name="recent_files_empty_title">No Recent Files Found</string>
-    <string name="recent_files_empty_body">Accessible media and SAF directory files will appear here sorted by most recent modification.</string>
+    <string name="recent_files_empty_body">Your newest photos, videos, and files will appear here.</string>
     <string name="favorites_title">Favorites</string>
     <string name="favorites_add_action">Add Favorite File</string>
     <string name="favorites_safety_note">Removing a favorite only clears the bookmark in ShareFlow — your actual file is never deleted.</string>
@@ -782,33 +782,33 @@
 
     <!-- Phone Migration -->
     <string name="migration_title">Phone Migration</string>
-    <string name="migration_role_sender">Old Phone (Send)</string>
-    <string name="migration_role_receiver">New Phone (Receive)</string>
+    <string name="migration_role_sender">Old Phone</string>
+    <string name="migration_role_receiver">New Phone</string>
     <string name="migration_step_pairing">1. Pair</string>
     <string name="migration_step_categories">2. Select</string>
     <string name="migration_step_preview">3. Preview</string>
     <string name="migration_step_transfer">4. Transfer</string>
     <string name="migration_step_report">5. Report</string>
     <string name="migration_scope_disclosure_title">What Can &amp; Cannot Be Migrated</string>
-    <string name="migration_scope_disclosure_body">ShareFlow migrates user-accessible Photos, Videos, Audio, Documents, user-selected SAF folders, optional Contacts (with explicit runtime permission), and other accessible files. Android system settings, saved passwords, and private data of third-party apps cannot be accessed or migrated.</string>
+    <string name="migration_scope_disclosure_body">ShareFlow moves your photos, videos, audio, documents, selected folders, and optional contacts. System settings, saved passwords, and private app data cannot be transferred.</string>
     <string name="migration_pair_connected_title">Peer Connected &amp; Encrypted</string>
     <string name="migration_pair_not_connected_title">Connect Your Two Phones First</string>
     <string name="migration_pair_not_connected_body">Pair directly over Wi-Fi Direct, local Wi-Fi, hotspot, or QR code using ShareFlow\'s secure peer engine.</string>
     <string name="migration_open_discovery_action">Discover Nearby Phone</string>
     <string name="migration_open_qr_action">Pair via QR Code</string>
     <string name="migration_receiver_ready_title">Ready to Receive Migrated Data</string>
-    <string name="migration_receiver_ready_body">Keep this screen open or open Receive Mode. Incoming files are verified with SHA-256 before completion.</string>
+    <string name="migration_receiver_ready_body">Keep this screen open while receiving. Every file is verified before saving.</string>
     <string name="migration_open_receive_action">Open Receive &amp; Progress</string>
     <string name="migration_continue_action">Continue</string>
     <string name="migration_back_action">Back</string>
     <string name="migration_scan_categories_action">Refresh Accessible Items</string>
-    <string name="migration_add_folder_action">Add Custom Folder (SAF)</string>
+    <string name="migration_add_folder_action">Add Folder</string>
     <string name="migration_cat_photos">Photos</string>
     <string name="migration_cat_videos">Videos</string>
     <string name="migration_cat_audio">Audio</string>
     <string name="migration_cat_documents">Documents</string>
     <string name="migration_cat_user_folders">User-Selected Folders</string>
-    <string name="migration_cat_contacts">Contacts (vCard Export)</string>
+    <string name="migration_cat_contacts">Contacts</string>
     <string name="migration_cat_other_files">Other Accessible Files</string>
     <string name="migration_contacts_permission_needed">Contacts permission required — tap to grant</string>
     <string name="migration_preview_title">Migration Transfer Preview</string>
@@ -820,7 +820,7 @@
     <string name="migration_open_full_transfer">View Full Transfer Details</string>
     <string name="migration_cancel_action">Cancel Migration</string>
     <string name="migration_report_title">Migration Completion Report</string>
-    <string name="migration_report_success_badge">Completed &amp; SHA-256 Verified</string>
+    <string name="migration_report_success_badge">Verified</string>
     <string name="migration_report_partial_badge">Completed with Failed Items</string>
     <string name="migration_report_summary">%1$d transferred • %2$d failed • %3$s verified</string>
     <string name="migration_failed_items_title">Failed Items (%1$d)</string>
@@ -942,7 +942,7 @@
     <string name="smart_err_tampered_qr">QR cryptographic signature verification failed. Rejecting untrusted or modified pairing payload.</string>
     <string name="smart_err_replayed_qr">This single-use QR pairing session was already consumed. Generate a new QR code on the receiver.</string>
     <string name="smart_err_self_pairing">Cannot pair a device with itself. Scan the QR code displayed on a different ShareFlow device.</string>
-    <string name="smart_err_auth_failed">Mutual ECDSA/AES-256-GCM authentication failed. Verify the receiver session is still open and retry.</string>
+    <string name="smart_err_auth_failed">Secure connection failed. Make sure the receiver screen is open and try again.</string>
     <string name="smart_err_receiver_disconnected">The receiving device disconnected or closed its temporary network.</string>
     <string name="smart_err_app_backgrounded">Connection paused because ShareFlow moved to the background. Tap Retry to resume.</string>
     <string name="smart_err_unsupported_hardware">Local-Only Hotspot or Wi-Fi Direct is unavailable on this device hardware. Use a shared Wi-Fi network instead.</string>
@@ -971,9 +971,9 @@
     <!-- Phase 7: Receive & QR Pairing UI -->
     <string name="smart_receive_hotspot_desc">Create a temporary local hotspot so senders join automatically via QR without mobile data.</string>
     <string name="smart_receive_preparing_title">Preparing Temporary Network &amp; Server</string>
-    <string name="smart_receive_preparing_body">ShareFlow will display the signed QR code once Android confirms the local hotspot and TCP server are listening.</string>
+    <string name="smart_receive_preparing_body">Your QR code will appear as soon as the local connection is ready.</string>
     <string name="smart_receive_qr_ready_title">Signed Smart QR Ready</string>
-    <string name="smart_receive_qr_ready_subtitle">Scan from the sending device to join automatically and establish an AES-256-GCM session.</string>
+    <string name="smart_receive_qr_ready_subtitle">Scan this code from the sending phone to connect securely.</string>
     <string name="smart_receive_network_ready_badge">Network Ready</string>
     <string name="smart_receive_share_qr_action">Share QR Image</string>
     <string name="smart_receive_share_qr_chooser">Share ShareFlow QR Code</string>
@@ -1013,9 +1013,9 @@
     <string name="diag_label_local_ip">Local IP Address</string>
     <string name="diag_label_remote_ip">Remote Peer IP</string>
     <string name="diag_label_interface">Network Interface</string>
-    <string name="diag_label_server_port">TCP Server Port</string>
+    <string name="diag_label_server_port">Connection Port</string>
     <string name="diag_label_server_listening">Server Listening</string>
-    <string name="diag_label_discovery_status">NSD / UDP Discovery</string>
+    <string name="diag_label_discovery_status">Nearby Discovery</string>
     <string name="diag_label_qr_expiry">QR Session Expiration</string>
     <string name="diag_label_auth_status">Authentication Status</string>
     <string name="diag_label_last_error">Last Error</string>
@@ -1034,7 +1034,7 @@
     <string name="diag_value_ssid_available">Available (%1$s)</string>
     <string name="diag_value_ssid_unavailable">Unavailable</string>
     <string name="module_connection_diagnostics_title">Connection Diagnostics</string>
-    <string name="module_connection_diagnostics_desc">Inspect local hotspot, bound Wi-Fi network, NSD/UDP discovery, and test encrypted connectivity.</string>
+    <string name="module_connection_diagnostics_desc">Check Wi-Fi hotspot, nearby discovery, and link quality.</string>
 
     <!-- Unified SHAREit Experience: Smart Permission UX -->
     <string name="perm_allow_continue_action">Allow &amp; Continue</string>
@@ -1065,11 +1065,11 @@
     <string name="send_photos_recent_filter">Recent</string>
     <string name="send_photos_albums_filter">Albums</string>
     <string name="send_photos_empty_title">No Photos Loaded Yet</string>
-    <string name="send_photos_empty_body">Use the Android Photo Picker to browse and select original-quality photos with zero broad storage permissions.</string>
+    <string name="send_photos_empty_body">Select photos from your device to send them at full original quality.</string>
     <string name="send_photos_original_note">Original quality preserved — no forced compression.</string>
     <string name="send_videos_pick_action">Select Videos from Device</string>
     <string name="send_videos_empty_title">No Videos Loaded Yet</string>
-    <string name="send_videos_empty_body">Use the Android Photo Picker to browse and select full-resolution videos to send at original quality.</string>
+    <string name="send_videos_empty_body">Select videos from your device to send them at full original quality.</string>
     <string name="send_videos_preview_action">Preview</string>
     <string name="send_apps_search_placeholder">Search installed apps…</string>
     <string name="send_apps_sort_name">Name</string>
@@ -1124,7 +1124,7 @@
     <string name="send_connecting_peer_subtitle">Linking securely and waiting for receiver approval.</string>
     <string name="receive_waiting_searching_banner">Searching &amp; waiting for sender to scan QR…</string>
     <string name="receive_linking_sender_banner">Connecting with sender…</string>
-    <string name="home_unified_transfer_hint">Use Send or Receive above to connect via QR code or nearby wireless.</string>
+    <string name="home_unified_transfer_hint">Tap Send or Receive to connect quickly over local Wi-Fi.</string>
 
     <!-- SHAREit Direct QR Scanning & Inline Retry Feedback -->
     <string name="qr_status_scan_in_progress">Scan in progress…</string>
@@ -1156,7 +1156,7 @@
     <string name="viewer_vault_pin_label">Vault PIN</string>
     <string name="viewer_vault_unlock_and_move">Unlock &amp; Move</string>
     <string name="viewer_vault_not_setup_title">Set Up Private Vault</string>
-    <string name="viewer_vault_not_setup_body">Create a PIN-protected AES-256-GCM Private Vault first to move files into encrypted storage.</string>
+    <string name="viewer_vault_not_setup_body">Set up your PIN-protected Private Vault first to move files securely.</string>
     <string name="viewer_vault_setup_action">Set Up Vault</string>
 
     <!-- Effortless 1-Tap Device Pairing (Send & Receive) -->
@@ -1182,10 +1182,10 @@
     <!-- Cloud Updates & Official ShareFlow Update Website -->
     <string name="settings_section_cloud_update">Version Check &amp; Cloud Updates</string>
     <string name="settings_update_sudan_portal_badge">Connected to Official Website</string>
-    <string name="settings_update_sudan_portal_desc">Check and install verified ShareFlow updates directly from the official update website — no manual link needed. All updates enforce HTTPS, SHA-256 checksum, and matching signing certificate verification.</string>
+    <string name="settings_update_sudan_portal_desc">Check and install verified ShareFlow updates directly from the official update website.</string>
     <string name="settings_update_current_version_label">Installed Version</string>
     <string name="settings_update_official_source_label">Official Update Website</string>
-    <string name="settings_update_portal_url_label">Official Portal Manifest URL (HTTPS)</string>
+    <string name="settings_update_portal_url_label">Official Update Link (HTTPS)</string>
     <string name="settings_update_portal_url_placeholder">https://ow7ab.github.io/Share-Flow/version.json</string>
     <string name="settings_update_portal_url_error">Enter a valid public HTTPS URL.</string>
     <string name="settings_update_check_action">Check for Updates</string>
@@ -1201,25 +1201,25 @@
     <string name="settings_update_download_action">Download &amp; Verify Update</string>
     <string name="settings_update_downloading_format">Downloading update… %1$d%% (%2$s)</string>
     <string name="settings_update_cancel_download_action">Cancel Download</string>
-    <string name="settings_update_verifying_status">Verifying SHA-256 integrity &amp; signing certificate…</string>
+    <string name="settings_update_verifying_status">Verifying update integrity &amp; signature…</string>
     <string name="settings_update_ready_title">Update Verified &amp; Ready to Install</string>
-    <string name="settings_update_ready_body">SHA-256 checksum, package identity, and signing certificate match. Tap below to confirm installation in Android.</string>
+    <string name="settings_update_ready_body">Update verified and ready. Tap below to confirm installation in Android.</string>
     <string name="settings_update_install_action">Install Verified Update</string>
     <string name="settings_update_open_portal_action">Open Download Website</string>
     <string name="settings_update_retry_action">Retry Check</string>
     <string name="settings_update_error_title">Update Check Failed</string>
     <string name="settings_update_err_invalid_url">Update URL must use a valid public HTTPS address.</string>
     <string name="settings_update_err_network">Could not connect to the cloud update portal. Check your internet connection and retry.</string>
-    <string name="settings_update_err_manifest">The update manifest format is invalid or missing required SHA-256 verification fields.</string>
+    <string name="settings_update_err_manifest">The update details are incomplete or invalid.</string>
     <string name="settings_update_err_incompatible">This release requires a newer Android version than your device supports.</string>
-    <string name="settings_update_err_checksum">SHA-256 verification failed. The downloaded package was deleted for your security.</string>
+    <string name="settings_update_err_checksum">File verification failed. The downloaded update was deleted for your safety.</string>
     <string name="settings_update_err_package_id">Downloaded APK package ID does not match ShareFlow. Installation blocked.</string>
     <string name="settings_update_err_signature">Signing certificate does not match the installed ShareFlow app. Installation blocked to protect your data.</string>
     <string name="settings_update_err_downgrade">Downgrading to an older version is blocked for data safety.</string>
-    <string name="settings_update_err_duplicate_version">This release uses the same build number (versionCode) as your installed app despite a different version name. Installation was stopped to avoid a duplicate build conflict.</string>
-    <string name="settings_update_err_version_metadata_mismatch">GitHub release metadata conflicts with the actual downloaded APK version. Installation was stopped for safety.</string>
+    <string name="settings_update_err_duplicate_version">This update has the same build number as your installed version. Installation was stopped to avoid conflicts.</string>
+    <string name="settings_update_err_version_metadata_mismatch">Update information does not match the downloaded file. Installation was stopped for safety.</string>
     <string name="settings_update_err_invalid_apk">The downloaded APK file is corrupted or invalid and could not be verified. Please try again.</string>
-    <string name="settings_update_err_unreadable_version">Unable to read valid version metadata (versionCode / versionName) from the release or APK file.</string>
+    <string name="settings_update_err_unreadable_version">Unable to read version details from this update package.</string>
     <string name="settings_update_err_download">Update download was interrupted. Please try again.</string>
     <string name="settings_feedback_update_url_saved">Cloud update portal URL saved.</string>
     <string name="settings_feedback_update_install_perm">Allow ShareFlow to install verified updates in Android Settings, then tap Install again.</string>
@@ -1260,7 +1260,7 @@
     <string name="onboarding_welcome_subtitle">Share photos, videos, apps, and folders directly between nearby Android devices at full original quality — with no internet needed.</string>
     <string name="onboarding_welcome_feat_offline_title">No Internet Required</string>
     <string name="onboarding_welcome_feat_offline_desc">Transfers run over a direct local Wi-Fi connection at high speed with zero mobile data usage.</string>
-    <string name="onboarding_welcome_feat_verified_title">SHA-256 Verified Integrity</string>
+    <string name="onboarding_welcome_feat_verified_title">Verified File Integrity</string>
     <string name="onboarding_welcome_feat_verified_desc">Every file is verified end-to-end so nothing arrives corrupted or compressed.</string>
     <string name="onboarding_welcome_feat_private_title">Private &amp; Local Only</string>
     <string name="onboarding_welcome_feat_private_desc">Your files stay strictly between your devices — never uploaded to third-party servers.</string>
@@ -1271,7 +1271,7 @@
     <string name="onboarding_ad_free_point_1_title">Zero Ads or Pop-Ups</string>
     <string name="onboarding_ad_free_point_1_desc">No full-screen video ads, no interrupting banners, and no hidden promotional screens.</string>
     <string name="onboarding_ad_free_point_2_title">Zero Ad Tracking</string>
-    <string name="onboarding_ad_free_point_2_desc">No advertising SDKs or personal data collection — your privacy always comes first.</string>
+    <string name="onboarding_ad_free_point_2_desc">No advertising trackers or personal data collection — your privacy comes first.</string>
     <string name="onboarding_ad_free_point_3_title">Clean &amp; Ready Instantly</string>
     <string name="onboarding_ad_free_point_3_desc">Open the app and start sending or receiving files immediately without waiting.</string>
 
@@ -1294,7 +1294,7 @@
     <string name="onboarding_perm_camera_desc">Used strictly to scan the receiver\'s QR code for instant one-tap device pairing.</string>
     <string name="onboarding_perm_optional_title">Notifications &amp; App Install (Optional)</string>
     <string name="onboarding_perm_optional_desc">Shows live transfer progress notifications and lets you install received APK apps via Android\'s official installer.</string>
-    <string name="onboarding_perm_storage_badge">Zero Broad Storage Permissions — Uses Android Photo &amp; File Picker</string>
+    <string name="onboarding_perm_storage_badge">Uses Android Photo &amp; File Picker — no broad storage access</string>
 
     <!-- Settings: Personal Contact & Social Media Section -->
     <string name="settings_section_contact_me">Contact Me</string>
@@ -1351,7 +1351,7 @@
     <string name="files_persistent_access_title">Grant Persistent Folder Access</string>
     <string name="files_persistent_access_body">Link your storage folder once so ShareFlow automatically indexes your files, photos, videos, and tools every time you open the app — without asking again.</string>
     <string name="files_persistent_access_action">Grant Access Once</string>
-    <string name="media_studio_tab_all">All Media</string>
+    <string name="media_studio_tab_all">All</string>
     <string name="media_studio_tab_images">Images</string>
     <string name="media_studio_tab_videos">Videos</string>
     <string name="media_studio_tab_albums">Albums</string>
@@ -1375,7 +1375,7 @@
     <string name="apk_intent_package_label">Package ID</string>
     <string name="apk_intent_version_label">Version</string>
     <string name="apk_intent_size_label">File Size</string>
-    <string name="apk_intent_sha256_label">SHA-256</string>
+    <string name="apk_intent_sha256_label">Security Fingerprint</string>
     <string name="apk_intent_security_note">Installation always requires your explicit confirmation in Android\'s official Package Installer.</string>
     <string name="apk_intent_invalid_uri">Unable to open this APK file. Make sure the file exists and is a valid Android application package.</string>
     <string name="apk_intent_permission_needed">Allow ShareFlow to install apps in Android Settings to proceed with installation.</string>
@@ -1398,7 +1398,7 @@
     <string name="updates_status_ready">Ready to Install</string>
     <string name="updates_status_error">Attention Needed</string>
     <string name="updates_server_label">Update Server</string>
-    <string name="updates_server_connected">Connected to GitHub Releases</string>
+    <string name="updates_server_connected">Connected</string>
     <string name="updates_server_offline">Offline</string>
     <string name="updates_server_rate_limited">Rate Limited</string>
     <string name="updates_server_checking">Connecting…</string>
@@ -1407,35 +1407,35 @@
     <string name="updates_last_checked_label">Last Checked</string>
     <string name="updates_last_checked_never">Not checked yet</string>
     <string name="updates_push_status_label">Instant Release Alerts</string>
-    <string name="updates_push_status_subscribed">Active (share_flow_updates)</string>
-    <string name="updates_push_status_not_configured">Waiting for Firebase setup</string>
+    <string name="updates_push_status_subscribed">Active</string>
+    <string name="updates_push_status_not_configured">Unavailable right now</string>
     <string name="updates_push_status_failed">Retry on next launch</string>
     <string name="updates_push_status_unknown">Initializing…</string>
     <string name="updates_version_transition_format">Current %1$s  →  New %2$s</string>
     <string name="updates_published_date_format">Published: %1$s</string>
     <string name="updates_apk_size_format">Size: %1$s</string>
-    <string name="updates_sha256_verified_badge">HTTPS + SHA-256 + Signature Verified</string>
+    <string name="updates_sha256_verified_badge">Verified Official Update</string>
     <string name="updates_pause_download_action">Pause</string>
     <string name="updates_resume_download_action">Resume Download</string>
     <string name="updates_paused_progress_format">Download paused — %1$d%% (%2$s / %3$s)</string>
     <string name="updates_downloading_total_format">Downloading… %1$d%% (%2$s / %3$s)</string>
     <string name="updates_history_section_title">Previous Releases</string>
-    <string name="updates_history_empty">Tap Check for Updates to load the official Share Flow release history from GitHub Releases.</string>
+    <string name="updates_history_empty">Tap Check for Updates to load previous releases.</string>
     <string name="updates_history_prerelease_badge">Pre-release</string>
     <string name="updates_history_stable_badge">Stable</string>
     <string name="updates_history_no_notes">General stability and performance improvements.</string>
     <string name="updates_dialog_view_details_action">View Update Details</string>
     <string name="updates_dialog_update_now_action">Update Now</string>
     <string name="updates_notification_channel_name">Share Flow Updates</string>
-    <string name="updates_notification_channel_desc">Instant alerts whenever a new verified Share Flow release is published on GitHub Releases.</string>
+    <string name="updates_notification_channel_desc">Alerts when a new verified ShareFlow update is available.</string>
     <string name="updates_push_default_title">New Update Available | Share Flow</string>
     <string name="updates_push_default_body">Share Flow %1$s is now available. Update your app to enjoy new features and improvements.</string>
     <string name="updates_err_no_internet">No active internet connection. Connect to Wi-Fi or mobile data and try again.</string>
-    <string name="updates_err_timeout">Connection to GitHub Releases timed out. Please check your signal and retry.</string>
-    <string name="updates_err_ssl">Secure TLS/SSL verification failed. Check your device date &amp; time or network proxy.</string>
-    <string name="updates_err_rate_limited">GitHub Releases API rate limit reached temporarily. Please wait a few minutes and retry.</string>
-    <string name="updates_err_server_unavailable">GitHub Releases servers are temporarily unavailable. Please try again shortly.</string>
-    <string name="updates_err_release_not_found">No official release package was found on GitHub Releases yet.</string>
+    <string name="updates_err_timeout">Connection to the update service timed out. Check your signal and retry.</string>
+    <string name="updates_err_ssl">Secure connection failed. Check your device date and time or network.</string>
+    <string name="updates_err_rate_limited">Too many update checks right now. Please wait a few minutes and try again.</string>
+    <string name="updates_err_server_unavailable">The update service is temporarily unavailable. Please try again shortly.</string>
+    <string name="updates_err_release_not_found">No official update is available yet.</string>
     <string name="updates_allow_notifications_action">Enable Push Alerts</string>
 
     <!-- Persistent Foreground Transfer Notification -->
@@ -1454,7 +1454,7 @@
     <string name="transfer_notif_body_progress_with_speed">%1$s • %2$s / %3$s • %4$s</string>
     <string name="transfer_notif_body_progress_with_eta">%1$s • %2$s / %3$s • %4$s • %5$s</string>
     <string name="transfer_notif_body_progress_simple">%1$s • %2$s / %3$s</string>
-    <string name="transfer_notif_body_verifying">Verifying SHA-256 checksum…</string>
+    <string name="transfer_notif_body_verifying">Verifying file integrity…</string>
     <string name="transfer_notif_action_cancel">Cancel</string>
     <string name="transfer_notif_done_title_sent">Files sent</string>
     <string name="transfer_notif_done_title_received">Files received</string>
@@ -1473,7 +1473,7 @@
     <string name="transfer_app_package_components_badge">Application Package • %1$d Components</string>
     <string name="transfer_app_components_verified_format">%1$d/%2$d components verified</string>
     <string name="transfer_app_component_base_badge">Base APK</string>
-    <string name="transfer_app_component_split_badge">Split APK</string>
+    <string name="transfer_app_component_split_badge">Part</string>
     <string name="transfer_app_expand_components_cd">Show application components</string>
     <string name="transfer_app_collapse_components_cd">Hide application components</string>
     <string name="transfer_app_components_header">Package Components (%1$d)</string>
@@ -1544,17 +1544,17 @@
     <string name="tools_category_security_storage">Security, Storage &amp; History</string>
     <string name="tools_card_short_send">Send files over local Wi-Fi</string>
     <string name="tools_card_short_receive">Receive verified files</string>
-    <string name="tools_card_short_qr_scanner">Scan a peer pairing QR</string>
-    <string name="tools_card_short_qr_generator">Share your pairing QR</string>
+    <string name="tools_card_short_qr_scanner">Scan pairing code</string>
+    <string name="tools_card_short_qr_generator">Show your pairing code</string>
     <string name="tools_card_short_file_transfer">Track live transfer speed</string>
     <string name="tools_card_short_connection">Diagnose local links</string>
     <string name="tools_card_short_file_manager">Browse folders &amp; files</string>
-    <string name="tools_card_short_app_sharing">Share installed APKs</string>
+    <string name="tools_card_short_app_sharing">Share installed apps</string>
     <string name="tools_card_short_image_tools">Browse &amp; zoom photos</string>
     <string name="tools_card_short_video_tools">Play local videos</string>
     <string name="tools_card_short_recent_files">Newest accessible files</string>
-    <string name="tools_card_short_compression">Create &amp; extract ZIPs</string>
-    <string name="tools_card_short_vault">AES-256 encrypted vault</string>
+    <string name="tools_card_short_compression">Zip &amp; unzip files</string>
+    <string name="tools_card_short_vault">Encrypted private vault</string>
     <string name="tools_card_short_storage">Inspect device storage</string>
     <string name="tools_card_short_migration">Move data to a new phone</string>
     <string name="tools_card_short_history">Sent &amp; received logs</string>

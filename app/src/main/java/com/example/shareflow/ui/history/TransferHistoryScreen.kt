@@ -379,7 +379,13 @@ fun TransferHistoryContent(
                                         FilterChip(
                                             selected = filterSelected,
                                             onClick = { onFilterSelected(filter) },
-                                            label = { Text(stringResource(labelRes)) },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(labelRes),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
                                             shape = ShareFlowDesign.shapes.chip,
                                             colors = com.example.shareflow.core.designsystem.components.ShareFlowChipDefaults.filterChipColors(),
                                             border = com.example.shareflow.core.designsystem.components.ShareFlowChipDefaults.filterChipBorder(selected = filterSelected),

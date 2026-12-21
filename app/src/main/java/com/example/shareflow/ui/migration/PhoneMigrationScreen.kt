@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -221,7 +222,13 @@ fun PhoneMigrationContent(
                         FilterChip(
                             selected = uiState.role == MigrationRole.SENDER_OLD_PHONE,
                             onClick = { onSelectRole(MigrationRole.SENDER_OLD_PHONE) },
-                            label = { Text(stringResource(R.string.migration_role_sender)) },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.migration_role_sender),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             shape = ShareFlowDesign.shapes.chip,
                             colors = ShareFlowChipDefaults.filterChipColors(),
                             border = ShareFlowChipDefaults.filterChipBorder(
@@ -235,7 +242,13 @@ fun PhoneMigrationContent(
                         FilterChip(
                             selected = uiState.role == MigrationRole.RECEIVER_NEW_PHONE,
                             onClick = { onSelectRole(MigrationRole.RECEIVER_NEW_PHONE) },
-                            label = { Text(stringResource(R.string.migration_role_receiver)) },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.migration_role_receiver),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             shape = ShareFlowDesign.shapes.chip,
                             colors = ShareFlowChipDefaults.filterChipColors(),
                             border = ShareFlowChipDefaults.filterChipBorder(

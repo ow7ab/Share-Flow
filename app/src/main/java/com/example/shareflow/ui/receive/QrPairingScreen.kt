@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -240,7 +241,13 @@ fun QrPairingScreen(
                         FilterChip(
                             selected = !scanMode,
                             onClick = { scanMode = false },
-                            label = { Text(stringResource(R.string.qr_tab_show)) },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.qr_tab_show),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             leadingIcon = {
                                 Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                             },
@@ -258,7 +265,13 @@ fun QrPairingScreen(
                                 scanMode = true
                                 viewModel.resetScannerState()
                             },
-                            label = { Text(stringResource(R.string.qr_tab_scan)) },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.qr_tab_scan),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             leadingIcon = {
                                 Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                             },

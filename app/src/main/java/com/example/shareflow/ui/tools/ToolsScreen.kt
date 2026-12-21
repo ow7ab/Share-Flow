@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SdStorage
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Timeline
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -91,12 +90,6 @@ fun ToolsScreen(
     val scope = rememberCoroutineScope()
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedCategory = remember(selectedCategoryName) {
-        selectedCategoryName?.let { name ->
-            ToolCategory.entries.firstOrNull { it.name == name }
-        }
-    }
 
     var selectedPdfUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPdfDisplayName by rememberSaveable { mutableStateOf("Document.pdf") }
@@ -132,7 +125,7 @@ fun ToolsScreen(
                 val resolvedName = ExternalPdfIntentHelper.resolveDisplayName(context, uri)
                 var resolvedSize = 0L
                 if (uri.scheme == "content") {
-                    runCatching {
+                    try {
                         context.contentResolver.query(
                             uri,
                             arrayOf(OpenableColumns.SIZE),
@@ -147,6 +140,10 @@ fun ToolsScreen(
                                 }
                             }
                         }
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        resolvedSize = 0L
                     }
                 }
                 resolvedName to resolvedSize
@@ -161,26 +158,14 @@ fun ToolsScreen(
     val allTools = ShareFlowToolsCatalog.items
     val normalizedQuery = remember(searchQuery) { searchQuery.trim().lowercase() }
 
-    val filteredTools = remember(normalizedQuery, selectedCategory, locale, allTools) {
+    val filteredTools = remember(normalizedQuery, locale, allTools) {
+        if (normalizedQuery.isEmpty()) return@remember allTools
         allTools.filter { tool ->
-            val categoryMatch = selectedCategory == null || tool.category == selectedCategory
-            if (!categoryMatch) return@filter false
-            if (normalizedQuery.isEmpty()) return@filter true
-
             val title = context.getString(tool.titleRes).lowercase()
             val description = context.getString(tool.descriptionRes).lowercase()
-            val categoryTitle = context.getString(tool.category.titleRes).lowercase()
             title.contains(normalizedQuery) ||
                 description.contains(normalizedQuery) ||
-                categoryTitle.contains(normalizedQuery) ||
                 tool.searchKeywords.lowercase().contains(normalizedQuery)
-        }
-    }
-
-    val groupedTools = remember(filteredTools) {
-        ToolCategory.entries.mapNotNull { category ->
-            val categoryItems = filteredTools.filter { it.category == category }
-            if (categoryItems.isEmpty()) null else category to categoryItems
         }
     }
 
@@ -214,54 +199,36 @@ fun ToolsScreen(
                 ToolsHeaderSection(
                     visibleCount = filteredTools.size,
                     searchQuery = searchQuery,
-                    onSearchQueryChange = { searchQuery = it },
-                    selectedCategory = selectedCategory,
-                    onSelectCategory = { category -> selectedCategoryName = category?.name }
+                    onSearchQueryChange = { searchQuery = it }
                 )
             }
 
-            if (groupedTools.isEmpty()) {
+            if (filteredTools.isEmpty()) {
                 item(
                     key = "tools_empty_search",
                     span = { GridItemSpan(maxLineSpan) },
                     contentType = "empty"
                 ) {
                     ToolsSearchEmptyState(
-                        onClearSearch = {
-                            searchQuery = ""
-                            selectedCategoryName = null
-                        }
+                        onClearSearch = { searchQuery = "" }
                     )
                 }
             } else {
-                groupedTools.forEach { (category, categoryItems) ->
-                    item(
-                        key = "tools_category_${category.name}",
-                        span = { GridItemSpan(maxLineSpan) },
-                        contentType = "category_header"
-                    ) {
-                        ToolsCategoryHeader(
-                            title = stringResource(category.titleRes),
-                            count = categoryItems.size
-                        )
-                    }
-
-                    items(
-                        items = categoryItems,
-                        key = { it.id },
-                        contentType = { "tool_card" }
-                    ) { tool ->
-                        ToolGridCard(
-                            item = tool,
-                            onClick = {
-                                if (tool.route == ShareFlowToolsCatalog.ACTION_OPEN_PDF_PICKER) {
-                                    runCatching { pdfPickerLauncher.launch(arrayOf("application/pdf")) }
-                                } else {
-                                    onNavigateToRoute(tool.route)
-                                }
+                items(
+                    items = filteredTools,
+                    key = { it.id },
+                    contentType = { "tool_card" }
+                ) { tool ->
+                    ToolGridCard(
+                        item = tool,
+                        onClick = {
+                            if (tool.route == ShareFlowToolsCatalog.ACTION_OPEN_PDF_PICKER) {
+                                runCatching { pdfPickerLauncher.launch(arrayOf("application/pdf")) }
+                            } else {
+                                onNavigateToRoute(tool.route)
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
 
@@ -613,30 +580,6 @@ fun StorageAnalyzerScreen(
                             }
                         }
 
-                        item(key = "storage_privacy_note") {
-                            SFGlassCard(
-                                contentPadding = PaddingValues(spacing.md),
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = semantic.verifiedBadge,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.storage_analyzer_note),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }

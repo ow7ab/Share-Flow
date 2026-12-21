@@ -18,8 +18,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -111,6 +114,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.filled.ZoomOutMap
+import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
@@ -669,10 +675,14 @@ private fun GalleryGridTile(
         isVideo = false,
         lastModifiedEpochMillis = image.dateModifiedEpochMillis
     )
-    val cardShape = ShareFlowDesign.shapes.card
+    val cardShape = RoundedCornerShape(16.dp)
+    val imageScale by animateFloatAsState(
+        targetValue = if (isSelected) 0.90f else 1f,
+        label = "gallery_tile_scale"
+    )
     Surface(
         modifier = modifier
-            .aspectRatio(0.92f)
+            .aspectRatio(0.9f)
             .clip(cardShape)
             .combinedClickable(
                 onClick = onClick,
@@ -680,12 +690,13 @@ private fun GalleryGridTile(
             ),
         shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = if (isSelected) 4.dp else 1.dp,
         border = BorderStroke(
             width = if (isSelected) 2.5.dp else 0.75.dp,
             color = if (isSelected) {
                 MaterialTheme.colorScheme.primary
             } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
             }
         )
     ) {
@@ -698,9 +709,8 @@ private fun GalleryGridTile(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val targetScale = if (isSelected) 0.92f else 1f
-                        scaleX = targetScale
-                        scaleY = targetScale
+                        scaleX = imageScale
+                        scaleY = imageScale
                     }
             )
 
@@ -708,31 +718,38 @@ private fun GalleryGridTile(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
                 )
             }
 
-            // 2. Bottom gradient scrim displaying ONLY file size (never file name on grid cards)
+            // 2. Subtle frosted pill displaying ONLY file size (never file name on grid cards)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(GALLERY_BOTTOM_SCRIM_BRUSH)
-                    .padding(horizontal = 8.dp, vertical = 7.dp)
+                    .padding(horizontal = 7.dp, vertical = 7.dp)
             ) {
-                Text(
-                    text = formattedSize,
-                    style = ShareFlowMonoStyle.copy(
-                        fontSize = MaterialTheme.typography.labelSmall.fontSize,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .testTag("gallery_tile_size_$index")
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.42f),
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.18f)),
+                    modifier = Modifier.align(Alignment.BottomStart)
+                ) {
+                    Text(
+                        text = formattedSize,
+                        style = ShareFlowMonoStyle.copy(
+                            fontSize = MaterialTheme.typography.labelSmall.fontSize,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .testTag("gallery_tile_size_$index")
+                    )
+                }
             }
 
             // 3. Top-start selection indicator in multi-select mode
@@ -851,6 +868,7 @@ private fun FullScreenImageViewer(
     onMoveToVault: (MediaImageItem) -> Unit,
     onRequestDelete: (MediaImageItem) -> Unit
 ) {
+    if (images.isEmpty()) return
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, images.lastIndex),
@@ -858,15 +876,18 @@ private fun FullScreenImageViewer(
     )
     val filmstripState = rememberLazyListState()
     var chromeVisible by remember { mutableStateOf(true) }
+    var isCurrentPageZoomed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pagerState.currentPage) {
-        onPageChanged(pagerState.currentPage)
+    LaunchedEffect(pagerState.currentPage, images.size) {
+        isCurrentPageZoomed = false
+        val safePage = pagerState.currentPage.coerceIn(0, images.lastIndex)
+        onPageChanged(safePage)
         if (images.size > 1) {
-            runCatching { filmstripState.animateScrollToItem(pagerState.currentPage) }
+            filmstripState.animateScrollToItem(safePage)
         }
     }
 
-    val activeImage = images.getOrNull(pagerState.currentPage)
+    val activeImage = images.getOrNull(pagerState.currentPage.coerceIn(0, images.lastIndex))
 
     Box(
         modifier = Modifier
@@ -876,16 +897,25 @@ private fun FullScreenImageViewer(
     ) {
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = !isCurrentPageZoomed,
+            pageSpacing = 12.dp,
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val item = images[page]
             ZoomableImagePage(
                 image = item,
-                onSingleTap = { chromeVisible = !chromeVisible }
+                isCurrentPage = page == pagerState.currentPage,
+                onSingleTap = { chromeVisible = !chromeVisible },
+                onZoomChanged = { zoomed ->
+                    if (page == pagerState.currentPage) {
+                        isCurrentPageZoomed = zoomed
+                    }
+                }
             )
         }
 
-        // Top overlay bar with real status bar + display cutout insets
+        // Top floating overlay bar with real status bar + display cutout insets
         AnimatedVisibility(
             visible = chromeVisible,
             enter = fadeIn() + slideInVertically { -it / 2 },
@@ -898,8 +928,9 @@ private fun FullScreenImageViewer(
                     .background(GALLERY_VIEWER_TOP_SCRIM)
                     .statusBarsPadding()
                     .displayCutoutPadding()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 IconButton(
                     onClick = onClose,
@@ -907,25 +938,47 @@ private fun FullScreenImageViewer(
                         .minimumInteractiveComponentSize()
                         .testTag("gallery_viewer_close_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_navigate_back),
-                        tint = Color.White
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_navigate_back),
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = activeImage?.displayName.orEmpty(),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "${pagerState.currentPage + 1} / ${images.size}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.78f)
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = "${pagerState.currentPage + 1} / ${images.size}",
+                            style = ShareFlowMonoStyle.copy(
+                                fontSize = MaterialTheme.typography.labelSmall.fontSize,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                 }
                 if (activeImage != null) {
                     IconButton(
@@ -934,11 +987,21 @@ private fun FullScreenImageViewer(
                             .minimumInteractiveComponentSize()
                             .testTag("gallery_viewer_info_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = stringResource(R.string.media_gallery_metadata),
-                            tint = Color.White
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Info,
+                                contentDescription = stringResource(R.string.media_gallery_metadata),
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                     IconButton(
                         onClick = { onShare(activeImage) },
@@ -946,11 +1009,21 @@ private fun FullScreenImageViewer(
                             .minimumInteractiveComponentSize()
                             .testTag("gallery_viewer_share_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = stringResource(R.string.media_gallery_share),
-                            tint = Color.White
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = stringResource(R.string.media_gallery_share),
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                     IconButton(
                         onClick = { onRequestDelete(activeImage) },
@@ -958,120 +1031,146 @@ private fun FullScreenImageViewer(
                             .minimumInteractiveComponentSize()
                             .testTag("gallery_viewer_delete_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.DeleteOutline,
-                            contentDescription = stringResource(R.string.action_delete),
-                            tint = Color.White
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteOutline,
+                                contentDescription = stringResource(R.string.action_delete),
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Bottom filmstrip + action dock
+        // Bottom floating glass filmstrip + action dock
         AnimatedVisibility(
             visible = chromeVisible && activeImage != null,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(GALLERY_VIEWER_BOTTOM_SCRIM)
                     .navigationBarsPadding()
-                    .padding(top = 8.dp, bottom = 12.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                if (images.size > 1) {
-                    LazyRow(
-                        state = filmstripState,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color(0xCC141418),
+                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("gallery_viewer_filmstrip")
+                            .padding(vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        itemsIndexed(
-                            items = images,
-                            key = { _, img -> "strip_${img.uriString}" }
-                        ) { idx, img ->
-                            val active = idx == pagerState.currentPage
-                            val stripReq = rememberThumbnailImageRequest(
-                                uriString = img.uriString,
-                                targetSizePx = 128,
-                                isVideo = false,
-                                lastModifiedEpochMillis = img.dateModifiedEpochMillis
-                            )
-                            Box(
+                        if (images.size > 1) {
+                            LazyRow(
+                                state = filmstripState,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(if (active) 48.dp else 40.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(
-                                        width = if (active) 2.dp else 0.75.dp,
-                                        color = if (active) Color.White else Color.White.copy(alpha = 0.28f),
-                                        shape = RoundedCornerShape(8.dp)
-                                    )
-                                    .clickable {
-                                        scope.launch { pagerState.animateScrollToPage(idx) }
-                                    }
+                                    .fillMaxWidth()
+                                    .testTag("gallery_viewer_filmstrip")
                             ) {
-                                AsyncImage(
-                                    model = stripReq,
-                                    contentDescription = stringResource(R.string.files_category_images),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                                itemsIndexed(
+                                    items = images,
+                                    key = { _, img -> "strip_${img.uriString}" }
+                                ) { idx, img ->
+                                    val active = idx == pagerState.currentPage
+                                    val stripReq = rememberThumbnailImageRequest(
+                                        uriString = img.uriString,
+                                        targetSizePx = 128,
+                                        isVideo = false,
+                                        lastModifiedEpochMillis = img.dateModifiedEpochMillis
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(if (active) 48.dp else 40.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .border(
+                                                width = if (active) 2.dp else 0.75.dp,
+                                                color = if (active) Color.White else Color.White.copy(alpha = 0.25f),
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable {
+                                                scope.launch { pagerState.animateScrollToPage(idx) }
+                                            }
+                                    ) {
+                                        AsyncImage(
+                                            model = stripReq,
+                                            contentDescription = stringResource(R.string.files_category_images),
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
                             }
                         }
-                    }
-                }
 
-                if (activeImage != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilledTonalButton(
-                            onClick = { onMoveToVault(activeImage) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("gallery_viewer_vault_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Lock,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.viewer_action_move_to_vault),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Button(
-                            onClick = { onSendWithShareFlow(activeImage) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("gallery_viewer_send_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.viewer_action_send_shareflow),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        if (activeImage != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { onMoveToVault(activeImage) },
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("gallery_viewer_vault_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.viewer_action_move_to_vault),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Button(
+                                    onClick = { onSendWithShareFlow(activeImage) },
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("gallery_viewer_send_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.viewer_action_send_shareflow),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1083,7 +1182,9 @@ private fun FullScreenImageViewer(
 @Composable
 private fun ZoomableImagePage(
     image: MediaImageItem,
-    onSingleTap: () -> Unit
+    isCurrentPage: Boolean,
+    onSingleTap: () -> Unit,
+    onZoomChanged: (Boolean) -> Unit
 ) {
     val maxPreviewPx = ShareFlowDesign.performanceProfile.previewMaxSizePx
     val previewRequest = rememberPreviewImageRequest(
@@ -1093,6 +1194,18 @@ private fun ZoomableImagePage(
     var scale by remember(image.uriString) { mutableFloatStateOf(1f) }
     var offset by remember(image.uriString) { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    LaunchedEffect(scale, isCurrentPage) {
+        if (isCurrentPage) {
+            onZoomChanged(scale > 1.05f)
+        }
+    }
+    LaunchedEffect(isCurrentPage) {
+        if (!isCurrentPage && scale != 1f) {
+            scale = 1f
+            offset = Offset.Zero
+        }
+    }
 
     fun clampOffset(raw: Offset, targetScale: Float): Offset {
         if (targetScale <= 1f || containerSize.width == 0 || containerSize.height == 0) {
@@ -1125,10 +1238,35 @@ private fun ZoomableImagePage(
                 )
             }
             .pointerInput(image.uriString) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val nextScale = (scale * zoom).coerceIn(1f, 5f)
-                    scale = nextScale
-                    offset = clampOffset(offset + pan, nextScale)
+                // Only consume touch events when pinching (2+ pointers) or already zoomed in.
+                // When at 1x with a single finger, leave events unconsumed so HorizontalPager
+                // smoothly swipes left/right between previous and next images.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pointerCount = event.changes.count { it.pressed }
+                        val isZooming = pointerCount >= 2
+                        val isPanningWhileZoomed = scale > 1.05f && pointerCount >= 1
+                        if (isZooming || isPanningWhileZoomed) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val nextScale = (scale * zoomChange).coerceIn(1f, 5f)
+                            scale = nextScale
+                            offset = if (nextScale > 1.02f) {
+                                clampOffset(offset + panChange, nextScale)
+                            } else {
+                                Offset.Zero
+                            }
+                            if (isZooming || panChange != Offset.Zero) {
+                                event.changes.forEach { change ->
+                                    if (change.pressed) {
+                                        change.consume()
+                                    }
+                                }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             },
         contentAlignment = Alignment.Center
@@ -1146,6 +1284,45 @@ private fun ZoomableImagePage(
                     translationY = offset.y
                 }
         )
+
+        if (scale > 1.05f) {
+            Surface(
+                onClick = {
+                    scale = 1f
+                    offset = Offset.Zero
+                },
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.62f),
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 68.dp, end = 16.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("gallery_reset_zoom_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ZoomOutMap,
+                        contentDescription = stringResource(R.string.viewer_action_reset_zoom),
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.1fx", scale),
+                        style = ShareFlowMonoStyle.copy(
+                            fontSize = MaterialTheme.typography.labelSmall.fontSize,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = Color.White
+                    )
+                }
+            }
+        }
     }
 }
 

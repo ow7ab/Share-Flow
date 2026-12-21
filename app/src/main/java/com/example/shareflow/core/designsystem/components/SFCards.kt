@@ -30,13 +30,23 @@ import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DevicesOther
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.TabletAndroid
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.foundation.shape.RoundedCornerShape
+import coil.compose.AsyncImage
+import com.example.shareflow.core.common.rememberThumbnailImageRequest
+import com.example.shareflow.domain.model.TransferFileType
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -227,6 +237,142 @@ fun SFDeviceCard(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+/**
+ * Compact Recent Transfer card for the Home Dashboard.
+ * Displays strictly the file thumbnail/icon, file name, and file size.
+ */
+@Composable
+fun SFRecentTransferCompactCard(
+    record: TransferRecord,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val spacing = ShareFlowDesign.spacing
+    val locale = ShareFlowDesign.locale
+    val isSent = record.direction == TransferDirection.SENT
+    val isApp = record.isApplicationPackage
+    val isImage = record.fileType == TransferFileType.IMAGE ||
+        record.mimeType.startsWith("image/", ignoreCase = true)
+    val isVideo = record.fileType == TransferFileType.VIDEO ||
+        record.mimeType.startsWith("video/", ignoreCase = true)
+    val displayName = if (isApp) {
+        record.appName?.takeIf { it.isNotBlank() }
+            ?: TransferDisplayPresentation.cleanAppDisplayName(record.fileName)
+    } else {
+        record.fileName
+    }
+    val thumbShape = RoundedCornerShape(12.dp)
+
+    SFGlassCard(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = spacing.cardPadding, vertical = 12.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+        ) {
+            when {
+                isApp && !isSent -> {
+                    ReceivedHistoryAppIcon(
+                        apkPathOrUri = record.localUri,
+                        appDisplayName = displayName,
+                        recordKey = record.id,
+                        iconSize = 48.dp,
+                        packageName = record.packageName,
+                        iconCachePath = record.iconCachePath,
+                        modifier = Modifier.testTag("home_recent_transfer_icon_${record.id}")
+                    )
+                }
+                isApp && isSent -> {
+                    SentHistoryAppIcon(
+                        packageName = record.packageName,
+                        apkPathOrUri = record.localUri,
+                        iconCachePath = record.iconCachePath,
+                        appDisplayName = displayName,
+                        modifier = Modifier.testTag("home_recent_transfer_icon_${record.id}")
+                    )
+                }
+                (isImage || isVideo) && !record.localUri.isNullOrBlank() -> {
+                    val uri = record.localUri.orEmpty()
+                    val thumbRequest = rememberThumbnailImageRequest(
+                        uriString = uri,
+                        targetSizePx = 144,
+                        isVideo = isVideo,
+                        lastModifiedEpochMillis = record.completedAtEpochMillis ?: record.startedAtEpochMillis
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(thumbShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncImage(
+                            model = thumbRequest,
+                            contentDescription = displayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                else -> {
+                    val fallbackIcon = when {
+                        isImage -> Icons.Outlined.Image
+                        isVideo -> Icons.Outlined.VideoFile
+                        record.fileType == TransferFileType.AUDIO ||
+                            record.mimeType.startsWith("audio/", ignoreCase = true) -> Icons.Outlined.AudioFile
+                        record.fileType == TransferFileType.DOCUMENT ||
+                            record.mimeType.contains("pdf", ignoreCase = true) ||
+                            record.mimeType.startsWith("text/", ignoreCase = true) -> Icons.Outlined.Description
+                        record.fileType == TransferFileType.ARCHIVE ||
+                            record.fileName.endsWith(".zip", ignoreCase = true) -> Icons.Outlined.Archive
+                        else -> Icons.AutoMirrored.Outlined.InsertDriveFile
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(thumbShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f))
+                    ) {
+                        Icon(
+                            imageVector = fallbackIcon,
+                            contentDescription = displayName,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Start,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("home_recent_transfer_name_${record.id}")
+                )
+                Text(
+                    text = ShareFlowFormatters.formatBytes(record.fileSizeBytes, locale),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("home_recent_transfer_size_${record.id}")
+                )
+            }
         }
     }
 }

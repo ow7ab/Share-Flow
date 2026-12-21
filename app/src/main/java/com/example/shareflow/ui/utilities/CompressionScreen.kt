@@ -297,14 +297,6 @@ fun CompressionContent(
                 ),
                 verticalArrangement = Arrangement.spacedBy(spacing.md)
             ) {
-                item(key = "comp_format_pill") {
-                    StatusPill(
-                        label = stringResource(R.string.compression_format_badge),
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-
                 item(key = "comp_tabs") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -313,7 +305,20 @@ fun CompressionContent(
                         FilterChip(
                             selected = uiState.activeTab == CompressionTab.COMPRESS,
                             onClick = { onSelectTab(CompressionTab.COMPRESS) },
-                            label = { Text(stringResource(R.string.compression_tab_compress)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.FolderZip,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.compression_tab_compress),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             shape = ShareFlowDesign.shapes.chip,
                             colors = ShareFlowChipDefaults.filterChipColors(),
                             border = ShareFlowChipDefaults.filterChipBorder(
@@ -327,7 +332,20 @@ fun CompressionContent(
                         FilterChip(
                             selected = uiState.activeTab == CompressionTab.EXTRACT,
                             onClick = { onSelectTab(CompressionTab.EXTRACT) },
-                            label = { Text(stringResource(R.string.compression_tab_extract)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Archive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.compression_tab_extract),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             shape = ShareFlowDesign.shapes.chip,
                             colors = ShareFlowChipDefaults.filterChipColors(),
                             border = ShareFlowChipDefaults.filterChipBorder(

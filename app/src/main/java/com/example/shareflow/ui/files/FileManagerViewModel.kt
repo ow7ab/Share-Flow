@@ -134,6 +134,9 @@ class FileManagerViewModel(
     private var activeRefreshJob: Job? = null
     private var activeVisibleCountJob: Job? = null
 
+    @Volatile
+    private var lastDirectSyncCompletedAtMs: Long = 0L
+
     /**
      * Strictly minimal filter parameters that should trigger a new [Pager].
      * Unrelated UI state changes (selection toggles, dialogs, snackbar messages, storageSummary)
@@ -265,15 +268,22 @@ class FileManagerViewModel(
             }
 
             val hasCachedNow = allAccessibleEntries.value.isNotEmpty()
-            // 2. Load current view (silent if cached files are already visible)
-            refreshCurrentView(silent = hasCachedNow)
-
-            // 3. Perform incremental background diff check without blocking or hiding cached files
             if (hasCachedNow) {
+                // 2. Refresh storage summary & run incremental background diff WITHOUT a redundant pre-sync full read.
+                launch { storageAnalyzerRepository.refreshStorageSummary() }
                 val changed = fileManagerRepository.syncIncrementalInBackground(forceFullRescan = false)
+                lastDirectSyncCompletedAtMs = System.currentTimeMillis()
                 if (changed) {
                     refreshCurrentView(silent = true)
+                } else {
+                    // Refresh SQL category summaries silently if not yet populated from warm cache
+                    if (_uiState.value.categorySummaries.isEmpty()) {
+                        refreshCurrentView(silent = true)
+                    }
                 }
+            } else {
+                // First launch with empty Room cache: perform initial load & progressive indexing.
+                refreshCurrentView(silent = false)
             }
         }
     }
@@ -315,6 +325,7 @@ class FileManagerViewModel(
             val hasCached = allAccessibleEntries.value.isNotEmpty()
             _uiState.update { it.copy(isLoading = !hasCached, errorMessage = null) }
             fileManagerRepository.syncIncrementalInBackground(forceFullRescan = forceFullRescan)
+            lastDirectSyncCompletedAtMs = System.currentTimeMillis()
             scanAccessibleMediaInternal()
         }
     }
@@ -391,6 +402,10 @@ class FileManagerViewModel(
             fileManagerRepository.observeStorageChanges()
                 .debounce(STORAGE_CHANGE_DEBOUNCE_MS)
                 .collect {
+                    val elapsed = System.currentTimeMillis() - lastDirectSyncCompletedAtMs
+                    if (elapsed in 0 until SELF_SYNC_SUPPRESS_WINDOW_MS) {
+                        return@collect
+                    }
                     refreshCurrentView(silent = true)
                 }
         }
@@ -446,6 +461,7 @@ class FileManagerViewModel(
             _uiState.update { it.copy(isLoading = !hasCached, errorMessage = null, isPermissionRevoked = false) }
             // Prefer incremental sync without prematurely firing notifyStorageChanged() (which caused duplicate scans).
             fileManagerRepository.syncIncrementalInBackground(forceFullRescan = false)
+            lastDirectSyncCompletedAtMs = System.currentTimeMillis()
             val count = scanAccessibleMediaInternal()
             _uiState.update {
                 it.copy(
@@ -1128,6 +1144,7 @@ class FileManagerViewModel(
         const val PREFETCH_DISTANCE = 20
         const val STORAGE_CHANGE_DEBOUNCE_MS = 450L
         const val SEARCH_DEBOUNCE_MS = 120L
+        private const val SELF_SYNC_SUPPRESS_WINDOW_MS = 1_200L
         private const val SYNC_COUNT_THRESHOLD = 500
     }
 }

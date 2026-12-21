@@ -73,7 +73,7 @@ import com.example.shareflow.core.designsystem.components.EmptyState
 import com.example.shareflow.core.designsystem.components.LoadingState
 import com.example.shareflow.core.designsystem.components.SFGlassCard
 import com.example.shareflow.core.designsystem.components.SFSectionHeader
-import com.example.shareflow.core.designsystem.components.SFTransferCard
+import com.example.shareflow.core.designsystem.components.SFRecentTransferCompactCard
 import com.example.shareflow.core.designsystem.components.StatusPill
 import com.example.shareflow.core.designsystem.components.StorageIndicator
 import com.example.shareflow.core.designsystem.theme.ShareFlowBrandGradients
@@ -242,15 +242,6 @@ fun HomeDashboardContent(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            Text(
-                                text = stringResource(R.string.home_unified_transfer_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp)
-                                    .testTag("home_unified_transfer_hint")
-                            )
                         }
                     }
 
@@ -340,7 +331,7 @@ fun HomeDashboardContent(
                             key = { "transfer_${it.id}" },
                             contentType = { "transfer_card" }
                         ) { record ->
-                            SFTransferCard(
+                            SFRecentTransferCompactCard(
                                 record = record,
                                 onClick = { onNavigateToRoute(ShareFlowRoutes.TRANSFER_HISTORY) },
                                 modifier = Modifier.testTag("home_recent_transfer_${record.id}")
