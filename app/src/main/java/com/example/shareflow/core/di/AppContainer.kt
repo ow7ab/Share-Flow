@@ -254,6 +254,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             checksumVerifier = checksumVerifier,
             dispatchers = dispatchers,
             indexedFileDao = database.indexedFileDao(),
+            storageIndexMetadataDao = database.storageIndexMetadataDao(),
             permissionManager = permissionManager
         )
     }

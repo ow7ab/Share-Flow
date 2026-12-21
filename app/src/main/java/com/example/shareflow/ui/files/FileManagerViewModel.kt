@@ -176,8 +176,9 @@ class FileManagerViewModel(
     private val sharedAccessRevisionFlow: Flow<Long> = _uiState
         .map { state ->
             val s = state.sharedStorageState
-            val base = s.lastCompletedAtEpochMillis ?: 0L
-            (base * 31L) + (s.permissionStatus.ordinal * 7L) + s.indexedCount
+            (s.permissionStatus.ordinal * 1_000_000L) +
+                (s.indexedCount * 31L) +
+                s.lastChangedCount
         }
         .distinctUntilChanged()
 
@@ -209,8 +210,7 @@ class FileManagerViewModel(
             pagingSourceFactory = {
                 val filter = _uiState.value
                 val useIndexedSql = filter.browseMode != FileBrowseMode.DIRECTORY &&
-                    sessionController.recentFiles.value.isEmpty() &&
-                    filter.sharedStorageState.isFullAccessActive
+                    sessionController.recentFiles.value.isEmpty()
                 if (useIndexedSql) {
                     fileManagerRepository.createIndexedPagingSource(
                         category = key.category,
@@ -241,7 +241,41 @@ class FileManagerViewModel(
         observeGrantedDirectories()
         observeSessionRecentFiles()
         observeStorageChanges()
-        refreshCurrentView(silent = warmEntries.isNotEmpty())
+        hydrateAndLoadCachedThenSync(hasWarmEntries = warmEntries.isNotEmpty())
+    }
+
+    private fun hydrateAndLoadCachedThenSync(hasWarmEntries: Boolean) {
+        viewModelScope.launch {
+            if (!hasWarmEntries) {
+                // 1. Hydrate persistent Room checkpoints & immediately display any cached entries
+                val hydrated = fileManagerRepository.hydratePersistentIndex()
+                val persistedSnapshot = fileManagerRepository.loadPersistedIndexSnapshot()
+                if (persistedSnapshot.isNotEmpty()) {
+                    allAccessibleEntries.value = persistedSnapshot
+                    updateCategoryAndVisibleCounts(persistedSnapshot)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            sharedStorageState = hydrated
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(sharedStorageState = hydrated) }
+                }
+            }
+
+            val hasCachedNow = allAccessibleEntries.value.isNotEmpty()
+            // 2. Load current view (silent if cached files are already visible)
+            refreshCurrentView(silent = hasCachedNow)
+
+            // 3. Perform incremental background diff check without blocking or hiding cached files
+            if (hasCachedNow) {
+                val changed = fileManagerRepository.syncIncrementalInBackground(forceFullRescan = false)
+                if (changed) {
+                    refreshCurrentView(silent = true)
+                }
+            }
+        }
     }
 
     private fun observeSharedStorageState() {
@@ -269,17 +303,18 @@ class FileManagerViewModel(
 
     fun onAppResumed() {
         viewModelScope.launch {
-            val changed = fileManagerRepository.recheckAllFilesAccessAndSync()
+            val changed = fileManagerRepository.recheckAllFilesAccessAndSync(forceRescan = false)
             if (changed) {
                 refreshCurrentView(silent = true)
             }
         }
     }
 
-    fun rescanSharedStorage() {
+    fun rescanSharedStorage(forceFullRescan: Boolean = false) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            fileManagerRepository.recheckAllFilesAccessAndSync(forceRescan = true)
+            val hasCached = allAccessibleEntries.value.isNotEmpty()
+            _uiState.update { it.copy(isLoading = !hasCached, errorMessage = null) }
+            fileManagerRepository.syncIncrementalInBackground(forceFullRescan = forceFullRescan)
             scanAccessibleMediaInternal()
         }
     }
@@ -407,8 +442,10 @@ class FileManagerViewModel(
 
     fun scanAccessibleMedia() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, isPermissionRevoked = false) }
-            fileManagerRepository.notifyStorageChanged()
+            val hasCached = allAccessibleEntries.value.isNotEmpty()
+            _uiState.update { it.copy(isLoading = !hasCached, errorMessage = null, isPermissionRevoked = false) }
+            // Prefer incremental sync without prematurely firing notifyStorageChanged() (which caused duplicate scans).
+            fileManagerRepository.syncIncrementalInBackground(forceFullRescan = false)
             val count = scanAccessibleMediaInternal()
             _uiState.update {
                 it.copy(

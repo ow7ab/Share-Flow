@@ -275,7 +275,10 @@ class SharedStorageScannerAndMigrationTest {
         helper.close()
 
         val migratedDb = Room.databaseBuilder(context, ShareFlowDatabase::class.java, dbName)
-            .addMigrations(ShareFlowDatabase.MIGRATION_6_7)
+            .addMigrations(
+                ShareFlowDatabase.MIGRATION_6_7,
+                ShareFlowDatabase.MIGRATION_7_8
+            )
             .allowMainThreadQueries()
             .build()
 

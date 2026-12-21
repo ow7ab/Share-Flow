@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
+import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import com.example.shareflow.core.common.AppError
 import com.example.shareflow.core.common.AppResult
@@ -14,13 +15,17 @@ import com.example.shareflow.core.common.SafDocumentInspector
 import com.example.shareflow.core.permissions.PermissionManager
 import com.example.shareflow.data.local.database.dao.IndexedFileDao
 import com.example.shareflow.data.local.database.dao.IndexedFileFingerprint
+import com.example.shareflow.data.local.database.dao.StorageIndexMetadataDao
 import com.example.shareflow.data.local.database.entity.IndexedFileEntity
+import com.example.shareflow.data.local.database.entity.StorageIndexMetadataEntity
 import com.example.shareflow.data.repository.AndroidAppSharingRepository
 import com.example.shareflow.domain.model.AllFilesAccessStatus
 import com.example.shareflow.domain.model.SharedStorageIndexState
 import com.example.shareflow.domain.model.SharedStorageScanPhase
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,11 +36,17 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Incremental background scanner & indexer for shared Android storage once
+ * Persistent, multi-volume incremental scanner & indexer for shared Android storage once
  * [PermissionManager.isAllFilesAccessGranted] (`Environment.isExternalStorageManager()`) is enabled.
  *
- * Security & correctness invariants:
- * - Never attempts to grant or bypass All Files Access settings.
+ * Persistence & reliability invariants:
+ * - Persists per-volume indexing checkpoints, `initial_scan_completed`, and MediaStore generation
+ *   numbers in Room (`storage_index_metadata`) so app restarts NEVER trigger another full scan.
+ * - Flushes newly discovered entries progressively in batches during the initial scan so the UI
+ *   displays files immediately and interrupted scans resume safely without losing work.
+ * - Scopes diffs strictly per mounted `volume_id`, so temporarily unmounted removable storage
+ *   volumes preserve their cached entries instead of being wiped.
+ * - Never clears the existing index before a replacement scan finishes and permission is re-verified.
  * - Strictly excludes `Android/data`, `Android/obb`, `Android/sandbox`, `.android_secure`,
  *   `LOST.DIR`, `.shareflow_staging`, and dot-prefixed hidden/trash/thumbnail directories.
  * - Detects and avoids symbolic-link cycles and canonical path duplicates.
@@ -47,13 +58,20 @@ class SharedStorageScanner(
     private val indexedFileDao: IndexedFileDao,
     private val dispatchers: DispatcherProvider,
     private val clock: Clock,
-    private val storageRootsProvider: (() -> List<File>)? = null
+    private val storageRootsProvider: (() -> List<File>)? = null,
+    private val metadataDao: StorageIndexMetadataDao? = null,
+    private val volumeIdProvider: ((File) -> String)? = null,
+    private val generationProvider: ((String) -> Long)? = null
 ) {
     private val appContext = context.applicationContext
     private val scanMutex = Mutex()
+    private val hydrateMutex = Mutex()
 
     @Volatile
     private var wasGrantedInSession = false
+
+    @Volatile
+    private var hydratedFromDb = false
 
     private val _state = MutableStateFlow(initialStateSnapshot())
     val state: StateFlow<SharedStorageIndexState> = _state.asStateFlow()
@@ -80,51 +98,154 @@ class SharedStorageScanner(
     }
 
     /**
-     * Rechecks [PermissionManager.isAllFilesAccessGranted].
-     * - If newly granted or ready without a completed scan, runs an incremental sync.
-     * - If revoked, immediately stops and clears broad shared-storage index entries.
-     * Returns true if the effective index or permission status changed.
+     * Hydrates in-memory state from persistent Room metadata (`storage_index_metadata` + `indexed_files`)
+     * so subsequent launches immediately know whether initial indexing already completed without
+     * touching the filesystem.
      */
-    suspend fun recheckPermissionAndSync(forceRescan: Boolean = false): Boolean =
-        withContext(dispatchers.io) {
-            if (!permissionManager.isAllFilesAccessSupported()) {
-                val hadRows = indexedFileDao.countAll() > 0
-                if (hadRows) {
-                    indexedFileDao.clearAll()
-                }
-                val prev = _state.value
-                _state.value = SharedStorageIndexState(
+    suspend fun hydrateFromDatabase(): SharedStorageIndexState = withContext(dispatchers.io) {
+        if (hydratedFromDb) return@withContext _state.value
+        hydrateMutex.withLock {
+            if (hydratedFromDb) return@withLock _state.value
+            val currentStatus = evaluatePermissionStatus()
+            if (currentStatus == AllFilesAccessStatus.NOT_APPLICABLE_LEGACY) {
+                hydratedFromDb = true
+                val next = SharedStorageIndexState(
                     permissionStatus = AllFilesAccessStatus.NOT_APPLICABLE_LEGACY,
                     phase = SharedStorageScanPhase.IDLE
                 )
-                return@withContext hadRows || prev.permissionStatus != AllFilesAccessStatus.NOT_APPLICABLE_LEGACY
+                _state.value = next
+                return@withLock next
+            }
+            if (currentStatus != AllFilesAccessStatus.GRANTED) {
+                val persistedRows = indexedFileDao.countBySourceType(SOURCE_SHARED)
+                val persistedMeta = metadataDao?.getBySourceType(SOURCE_SHARED).orEmpty()
+                if (persistedRows > 0 || persistedMeta.isNotEmpty()) {
+                    // Permission was revoked while the app was closed — purge broad index safely.
+                    indexedFileDao.deleteBySourceType(SOURCE_SHARED)
+                    metadataDao?.deleteBySourceType(SOURCE_SHARED)
+                    wasGrantedInSession = false
+                    val revokedState = SharedStorageIndexState(
+                        permissionStatus = AllFilesAccessStatus.REVOKED,
+                        phase = SharedStorageScanPhase.PERMISSION_REVOKED,
+                        indexedCount = 0
+                    )
+                    _state.value = revokedState
+                    hydratedFromDb = true
+                    return@withLock revokedState
+                }
+                hydratedFromDb = true
+                return@withLock _state.value
             }
 
-            if (!permissionManager.isAllFilesAccessGranted()) {
-                val revoked = handleRevocationOrMissing()
-                return@withContext revoked
+            wasGrantedInSession = true
+            val metaRows = metadataDao?.getBySourceType(SOURCE_SHARED).orEmpty()
+            val indexedCount = indexedFileDao.countBySourceType(SOURCE_SHARED)
+            val allCompleted = metaRows.isNotEmpty() && metaRows.all { it.initialScanCompleted }
+            val anyCompleted = metaRows.any { it.initialScanCompleted }
+            val hasInterrupted = metaRows.any {
+                it.scanState == StorageIndexMetadataEntity.STATE_INTERRUPTED ||
+                    it.scanState == StorageIndexMetadataEntity.STATE_SCANNING
+            }
+            val latestCompletedAt = metaRows.mapNotNull { it.lastCompletedEpochMillis }.maxOrNull()
+            val latestSyncAt = metaRows.maxOfOrNull { it.lastSyncEpochMillis }
+            val rootPaths = metaRows.map { it.rootPath }.filter { it.isNotBlank() }.distinct()
+
+            val hydratedPhase = when {
+                (allCompleted || (anyCompleted && !hasInterrupted)) -> SharedStorageScanPhase.READY
+                hasInterrupted && indexedCount > 0 -> SharedStorageScanPhase.IDLE
+                indexedCount > 0 && latestCompletedAt != null -> SharedStorageScanPhase.READY
+                else -> SharedStorageScanPhase.IDLE
             }
 
+            val hydratedState = SharedStorageIndexState(
+                permissionStatus = AllFilesAccessStatus.GRANTED,
+                phase = hydratedPhase,
+                indexedCount = indexedCount,
+                lastCompletedAtEpochMillis = latestCompletedAt,
+                lastSyncAtEpochMillis = latestSyncAt,
+                rootPaths = rootPaths,
+                isInitialScanCompleted = allCompleted || (anyCompleted && !hasInterrupted) || (indexedCount > 0 && latestCompletedAt != null)
+            )
+            _state.value = hydratedState
+            hydratedFromDb = true
+            hydratedState
+        }
+    }
+
+    /**
+     * Rechecks [PermissionManager.isAllFilesAccessGranted] and syncs incrementally when needed.
+     * - Hydrates persistent checkpoint state from Room first so app restarts NEVER re-trigger a full scan.
+     * - If newly granted, interrupted, or not yet initially scanned, performs a progressive sync.
+     * - If already completed, performs a lightweight background incremental diff (or skips if unchanged).
+     * - If revoked, immediately stops and clears broad shared-storage index entries.
+     * Returns true if the effective index or permission status changed.
+     */
+    suspend fun recheckPermissionAndSync(
+        forceRescan: Boolean = false,
+        skipIfCompletedRecently: Boolean = false
+    ): Boolean = withContext(dispatchers.io) {
+        hydrateFromDatabase()
+
+        if (!permissionManager.isAllFilesAccessSupported()) {
+            val hadRows = indexedFileDao.countBySourceType(SOURCE_SHARED) > 0
+            if (hadRows) {
+                indexedFileDao.deleteBySourceType(SOURCE_SHARED)
+                metadataDao?.deleteBySourceType(SOURCE_SHARED)
+            }
             val prev = _state.value
-            val needsScan = forceRescan ||
-                prev.permissionStatus != AllFilesAccessStatus.GRANTED ||
-                prev.phase != SharedStorageScanPhase.READY ||
-                prev.lastCompletedAtEpochMillis == null
-
-            if (needsScan) {
-                val result = sync(forceFullRescan = forceRescan)
-                return@withContext result is AppResult.Success ||
-                    prev.permissionStatus != _state.value.permissionStatus
-            }
-            false
+            _state.value = SharedStorageIndexState(
+                permissionStatus = AllFilesAccessStatus.NOT_APPLICABLE_LEGACY,
+                phase = SharedStorageScanPhase.IDLE
+            )
+            return@withContext hadRows || prev.permissionStatus != AllFilesAccessStatus.NOT_APPLICABLE_LEGACY
         }
 
+        if (!permissionManager.isAllFilesAccessGranted()) {
+            return@withContext handleRevocationOrMissing()
+        }
+
+        val prev = _state.value
+        val alreadyCompleted = prev.isInitialScanCompleted &&
+            prev.phase == SharedStorageScanPhase.READY &&
+            prev.lastCompletedAtEpochMillis != null
+
+        if (!forceRescan && alreadyCompleted && skipIfCompletedRecently) {
+            return@withContext false
+        }
+
+        val result = sync(forceFullRescan = forceRescan)
+        return@withContext when (result) {
+            is AppResult.Success -> {
+                val next = result.data
+                next.updatedFilesThisPass > 0 ||
+                    next.removedFilesThisPass > 0 ||
+                    prev.permissionStatus != next.permissionStatus ||
+                    prev.phase != next.phase
+            }
+            is AppResult.Failure -> prev.permissionStatus != _state.value.permissionStatus
+        }
+    }
+
+    /**
+     * Checks whether the persisted Room database already has a completed initial shared-storage scan.
+     */
+    suspend fun hasCompletedInitialScan(): Boolean = withContext(dispatchers.io) {
+        hydrateFromDatabase()
+        _state.value.isInitialScanCompleted
+    }
+
+    /**
+     * Executes a single-flight volume-scoped incremental (or atomic full replacement) scan.
+     * Multiple simultaneous callers serialize cleanly via [scanMutex] and never run duplicate scans.
+     */
     suspend fun sync(forceFullRescan: Boolean = false): AppResult<SharedStorageIndexState> =
         withContext(dispatchers.io) {
+            hydrateFromDatabase()
             scanMutex.withLock {
                 if (!permissionManager.isAllFilesAccessSupported()) {
-                    if (indexedFileDao.countAll() > 0) {
-                        indexedFileDao.clearAll()
+                    if (indexedFileDao.countBySourceType(SOURCE_SHARED) > 0) {
+                        indexedFileDao.deleteBySourceType(SOURCE_SHARED)
+                        metadataDao?.deleteBySourceType(SOURCE_SHARED)
                     }
                     val next = SharedStorageIndexState(
                         permissionStatus = AllFilesAccessStatus.NOT_APPLICABLE_LEGACY,
@@ -147,92 +268,217 @@ class SharedStorageScanner(
 
                 wasGrantedInSession = true
                 val roots = resolveAccessibleRoots()
-                val existingFingerprints = if (forceFullRescan) {
-                    emptyMap()
-                } else {
-                    indexedFileDao.getAllFingerprints().associateBy { it.canonicalPath }
-                }
+                val priorState = _state.value
+                val isBackgroundUpdate = !forceFullRescan &&
+                    priorState.isInitialScanCompleted &&
+                    priorState.indexedCount > 0
 
-                _state.value = _state.value.copy(
+                _state.value = priorState.copy(
                     permissionStatus = AllFilesAccessStatus.GRANTED,
-                    phase = SharedStorageScanPhase.SCANNING,
+                    phase = if (isBackgroundUpdate) SharedStorageScanPhase.READY else SharedStorageScanPhase.SCANNING,
+                    isBackgroundSyncing = true,
                     rootPaths = roots.map { it.path },
                     errorMessage = null
                 )
 
-                val scanOutcome = performIncrementalWalk(
-                    roots = roots,
-                    existingFingerprints = existingFingerprints,
-                    forceFullRescan = forceFullRescan
-                )
+                var totalScannedFiles = 0
+                var totalUpserts = 0
+                var totalRemoved = 0
+                var totalSkippedDirs = 0
+                var totalSkippedSymlinks = 0
+                var totalDuplicatesSkipped = 0
+                var anyVolumeCompleted = false
+                val now = clock.nowEpochMillis()
 
-                when (scanOutcome) {
-                    is WalkResult.AbortedRevoked -> {
-                        handleRevocationOrMissing(forceRevoked = true)
-                        AppResult.Failure(
-                            AppError.PermissionDenied(
-                                "All Files Access permission was revoked during storage indexing."
+                for (root in roots) {
+                    currentCoroutineContext().ensureActive()
+                    val rootCanonical = runCatching { root.canonicalPath }.getOrNull() ?: continue
+                    val volumeId = resolveVolumeId(root)
+                    val existingMeta = metadataDao?.getByVolumeId(volumeId)
+                    val initialDoneForVolume = existingMeta?.initialScanCompleted == true
+                    val currentGeneration = readVolumeGeneration(volumeId)
+
+                    // For incremental runs, load fingerprints strictly for this volume so
+                    // temporarily unmounted SD cards preserve their cached records untouched.
+                    val existingFingerprints = if (forceFullRescan) {
+                        indexedFileDao.getFingerprintsByVolume(volumeId, SOURCE_SHARED)
+                            .associateBy { it.canonicalPath }
+                    } else {
+                        indexedFileDao.getFingerprintsByVolume(volumeId, SOURCE_SHARED)
+                            .associateBy { it.canonicalPath }
+                    }
+
+                    // Persist SCANNING checkpoint so process death can detect & safely resume.
+                    metadataDao?.upsert(
+                        StorageIndexMetadataEntity(
+                            volumeId = volumeId,
+                            sourceType = SOURCE_SHARED,
+                            rootPath = rootCanonical,
+                            initialScanCompleted = initialDoneForVolume,
+                            scanState = StorageIndexMetadataEntity.STATE_SCANNING,
+                            lastGeneration = existingMeta?.lastGeneration ?: currentGeneration,
+                            lastCheckpointPath = existingMeta?.lastCheckpointPath ?: rootCanonical,
+                            lastSyncEpochMillis = now,
+                            lastCompletedEpochMillis = existingMeta?.lastCompletedEpochMillis,
+                            indexedCount = existingFingerprints.size,
+                            lastError = null
+                        )
+                    )
+
+                    val walkOutcome = try {
+                        performVolumeIncrementalWalk(
+                            root = root,
+                            rootCanonical = rootCanonical,
+                            volumeId = volumeId,
+                            generation = currentGeneration,
+                            existingFingerprints = existingFingerprints,
+                            forceFullRescan = forceFullRescan,
+                            progressiveFlush = !forceFullRescan && !initialDoneForVolume
+                        )
+                    } catch (ce: CancellationException) {
+                        withContext(NonCancellable) {
+                            val partialCount = indexedFileDao.countByVolume(volumeId, SOURCE_SHARED)
+                            metadataDao?.upsert(
+                                StorageIndexMetadataEntity(
+                                    volumeId = volumeId,
+                                    sourceType = SOURCE_SHARED,
+                                    rootPath = rootCanonical,
+                                    initialScanCompleted = initialDoneForVolume,
+                                    scanState = StorageIndexMetadataEntity.STATE_INTERRUPTED,
+                                    lastGeneration = existingMeta?.lastGeneration ?: currentGeneration,
+                                    lastCheckpointPath = rootCanonical,
+                                    lastSyncEpochMillis = clock.nowEpochMillis(),
+                                    lastCompletedEpochMillis = existingMeta?.lastCompletedEpochMillis,
+                                    indexedCount = partialCount,
+                                    lastError = "Scan interrupted; will resume on next sync."
+                                )
                             )
-                        )
+                            _state.value = _state.value.copy(
+                                isBackgroundSyncing = false,
+                                indexedCount = indexedFileDao.countBySourceType(SOURCE_SHARED)
+                            )
+                        }
+                        throw ce
                     }
 
-                    is WalkResult.Failed -> {
-                        val currentCount = indexedFileDao.countAll()
-                        _state.value = _state.value.copy(
-                            permissionStatus = AllFilesAccessStatus.GRANTED,
-                            phase = SharedStorageScanPhase.FAILED,
-                            indexedCount = currentCount,
-                            errorMessage = scanOutcome.error.message
-                        )
-                        AppResult.Failure(scanOutcome.error)
-                    }
-
-                    is WalkResult.Completed -> {
-                        // Re-verify permission immediately before committing SQLite diff.
-                        if (!permissionManager.isAllFilesAccessGranted()) {
+                    when (walkOutcome) {
+                        is WalkResult.AbortedRevoked -> {
                             handleRevocationOrMissing(forceRevoked = true)
                             return@withLock AppResult.Failure(
                                 AppError.PermissionDenied(
-                                    "All Files Access permission was revoked before index commit."
+                                    "All Files Access permission was revoked during storage indexing."
                                 )
                             )
                         }
 
-                        if (forceFullRescan) {
-                            indexedFileDao.clearAll()
-                            if (scanOutcome.upserts.isNotEmpty()) {
-                                indexedFileDao.applyIncrementalDiff(
-                                    upserts = scanOutcome.upserts,
-                                    deletePaths = emptyList()
+                        is WalkResult.Failed -> {
+                            val currentCount = indexedFileDao.countByVolume(volumeId, SOURCE_SHARED)
+                            metadataDao?.upsert(
+                                StorageIndexMetadataEntity(
+                                    volumeId = volumeId,
+                                    sourceType = SOURCE_SHARED,
+                                    rootPath = rootCanonical,
+                                    initialScanCompleted = initialDoneForVolume,
+                                    scanState = StorageIndexMetadataEntity.STATE_FAILED,
+                                    lastGeneration = existingMeta?.lastGeneration ?: currentGeneration,
+                                    lastCheckpointPath = walkOutcome.lastCheckpointPath,
+                                    lastSyncEpochMillis = clock.nowEpochMillis(),
+                                    lastCompletedEpochMillis = existingMeta?.lastCompletedEpochMillis,
+                                    indexedCount = currentCount,
+                                    lastError = walkOutcome.error.message
+                                )
+                            )
+                            val totalCount = indexedFileDao.countBySourceType(SOURCE_SHARED)
+                            _state.value = _state.value.copy(
+                                permissionStatus = AllFilesAccessStatus.GRANTED,
+                                phase = if (totalCount > 0 && priorState.isInitialScanCompleted) {
+                                    SharedStorageScanPhase.READY
+                                } else {
+                                    SharedStorageScanPhase.FAILED
+                                },
+                                isBackgroundSyncing = false,
+                                indexedCount = totalCount,
+                                errorMessage = walkOutcome.error.message
+                            )
+                            return@withLock AppResult.Failure(walkOutcome.error)
+                        }
+
+                        is WalkResult.Completed -> {
+                            // Re-verify permission immediately before committing SQLite diff.
+                            if (!permissionManager.isAllFilesAccessGranted()) {
+                                handleRevocationOrMissing(forceRevoked = true)
+                                return@withLock AppResult.Failure(
+                                    AppError.PermissionDenied(
+                                        "All Files Access permission was revoked before index commit."
+                                    )
                                 )
                             }
-                        } else if (scanOutcome.upserts.isNotEmpty() || scanOutcome.deletePaths.isNotEmpty()) {
-                            indexedFileDao.applyIncrementalDiff(
-                                upserts = scanOutcome.upserts,
-                                deletePaths = scanOutcome.deletePaths
-                            )
-                        }
 
-                        val totalCount = indexedFileDao.countAll()
-                        val completedAt = clock.nowEpochMillis()
-                        val readyState = SharedStorageIndexState(
-                            permissionStatus = AllFilesAccessStatus.GRANTED,
-                            phase = SharedStorageScanPhase.READY,
-                            indexedCount = totalCount,
-                            scannedFilesThisPass = scanOutcome.scannedFilesCount,
-                            updatedFilesThisPass = scanOutcome.upserts.size,
-                            removedFilesThisPass = scanOutcome.deletePaths.size,
-                            skippedInaccessibleDirs = scanOutcome.skippedInaccessibleDirs,
-                            skippedSymlinkLoops = scanOutcome.skippedSymlinkLoops,
-                            duplicateEntriesSkipped = scanOutcome.duplicateEntriesSkipped,
-                            lastCompletedAtEpochMillis = completedAt,
-                            rootPaths = roots.map { it.path },
-                            errorMessage = null
-                        )
-                        _state.value = readyState
-                        AppResult.Success(readyState)
+                            // Atomic transactional commit — NEVER wipes existing rows before replacement completes.
+                            if (walkOutcome.pendingUpserts.isNotEmpty() || walkOutcome.deletePaths.isNotEmpty()) {
+                                indexedFileDao.applyVolumeIncrementalDiff(
+                                    volumeId = volumeId,
+                                    sourceType = SOURCE_SHARED,
+                                    upserts = walkOutcome.pendingUpserts,
+                                    deletePaths = walkOutcome.deletePaths
+                                )
+                            }
+
+                            val volumeCount = indexedFileDao.countByVolume(volumeId, SOURCE_SHARED)
+                            val completedAt = clock.nowEpochMillis()
+                            metadataDao?.upsert(
+                                StorageIndexMetadataEntity(
+                                    volumeId = volumeId,
+                                    sourceType = SOURCE_SHARED,
+                                    rootPath = rootCanonical,
+                                    initialScanCompleted = true,
+                                    scanState = StorageIndexMetadataEntity.STATE_READY,
+                                    lastGeneration = currentGeneration,
+                                    lastCheckpointPath = null,
+                                    lastSyncEpochMillis = completedAt,
+                                    lastCompletedEpochMillis = completedAt,
+                                    indexedCount = volumeCount,
+                                    lastError = null
+                                )
+                            )
+
+                            anyVolumeCompleted = true
+                            totalScannedFiles += walkOutcome.scannedFilesCount
+                            totalUpserts += walkOutcome.totalUpdatedCount
+                            totalRemoved += walkOutcome.deletePaths.size
+                            totalSkippedDirs += walkOutcome.skippedInaccessibleDirs
+                            totalSkippedSymlinks += walkOutcome.skippedSymlinkLoops
+                            totalDuplicatesSkipped += walkOutcome.duplicateEntriesSkipped
+                        }
                     }
                 }
+
+                val totalCount = indexedFileDao.countBySourceType(SOURCE_SHARED)
+                val completedAt = clock.nowEpochMillis()
+                val allMetaCompleted = metadataDao?.getBySourceType(SOURCE_SHARED)
+                    ?.let { rows -> rows.isNotEmpty() && rows.all { it.initialScanCompleted } }
+                    ?: anyVolumeCompleted
+
+                val readyState = SharedStorageIndexState(
+                    permissionStatus = AllFilesAccessStatus.GRANTED,
+                    phase = SharedStorageScanPhase.READY,
+                    indexedCount = totalCount,
+                    scannedFilesThisPass = totalScannedFiles,
+                    updatedFilesThisPass = totalUpserts,
+                    removedFilesThisPass = totalRemoved,
+                    skippedInaccessibleDirs = totalSkippedDirs,
+                    skippedSymlinkLoops = totalSkippedSymlinks,
+                    duplicateEntriesSkipped = totalDuplicatesSkipped,
+                    lastCompletedAtEpochMillis = completedAt,
+                    lastSyncAtEpochMillis = completedAt,
+                    rootPaths = roots.map { it.path },
+                    errorMessage = null,
+                    isInitialScanCompleted = allMetaCompleted || anyVolumeCompleted || roots.isEmpty(),
+                    isBackgroundSyncing = false,
+                    lastChangedCount = totalUpserts + totalRemoved
+                )
+                _state.value = readyState
+                AppResult.Success(readyState)
             }
         }
 
@@ -246,6 +492,52 @@ class SharedStorageScanner(
             }
         }
         return deduped.values.toList()
+    }
+
+    fun resolveVolumeId(root: File): String {
+        volumeIdProvider?.let { provider ->
+            val provided = runCatching { provider(root) }.getOrNull()
+            if (!provided.isNullOrBlank()) return provided
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val storageManager = appContext.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+            val volume = runCatching { storageManager?.getStorageVolume(root) }.getOrNull()
+            if (volume != null) {
+                return if (volume.isPrimary) {
+                    IndexedFileEntity.DEFAULT_VOLUME_ID
+                } else {
+                    volume.uuid?.lowercase()?.takeIf { it.isNotBlank() } ?: root.canonicalPath
+                }
+            }
+        }
+        val primaryDir = runCatching { Environment.getExternalStorageDirectory().canonicalFile }.getOrNull()
+        val canonical = runCatching { root.canonicalFile }.getOrNull() ?: root
+        return if (primaryDir != null && canonical == primaryDir) {
+            IndexedFileEntity.DEFAULT_VOLUME_ID
+        } else {
+            canonical.path
+        }
+    }
+
+    private fun readVolumeGeneration(volumeId: String): Long {
+        generationProvider?.let { provider ->
+            return runCatching { provider(volumeId) }.getOrDefault(0L)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val msVolumeName = if (volumeId == IndexedFileEntity.DEFAULT_VOLUME_ID) {
+                MediaStore.VOLUME_EXTERNAL_PRIMARY
+            } else {
+                volumeId
+            }
+            return runCatching { MediaStore.getGeneration(appContext, msVolumeName) }.getOrDefault(0L)
+        }
+        return 0L
+    }
+
+    private fun evaluatePermissionStatus(): AllFilesAccessStatus = when {
+        !permissionManager.isAllFilesAccessSupported() -> AllFilesAccessStatus.NOT_APPLICABLE_LEGACY
+        permissionManager.isAllFilesAccessGranted() -> AllFilesAccessStatus.GRANTED
+        else -> AllFilesAccessStatus.MISSING
     }
 
     @Suppress("DEPRECATION")
@@ -266,15 +558,20 @@ class SharedStorageScanner(
     }
 
     private suspend fun handleRevocationOrMissing(forceRevoked: Boolean = false): Boolean {
-        val existingCount = indexedFileDao.countAll()
+        val existingCount = indexedFileDao.countBySourceType(SOURCE_SHARED)
+        val hasMeta = metadataDao?.getBySourceType(SOURCE_SHARED)?.isNotEmpty() == true
         val wasActiveBefore = forceRevoked ||
             wasGrantedInSession ||
             existingCount > 0 ||
+            hasMeta ||
             _state.value.permissionStatus == AllFilesAccessStatus.GRANTED ||
             _state.value.permissionStatus == AllFilesAccessStatus.REVOKED
 
         if (existingCount > 0) {
-            indexedFileDao.clearAll()
+            indexedFileDao.deleteBySourceType(SOURCE_SHARED)
+        }
+        if (hasMeta) {
+            metadataDao?.deleteBySourceType(SOURCE_SHARED)
         }
         wasGrantedInSession = false
 
@@ -290,19 +587,23 @@ class SharedStorageScanner(
             permissionStatus = status,
             phase = phase,
             indexedCount = 0,
-            rootPaths = emptyList()
+            rootPaths = emptyList(),
+            isInitialScanCompleted = false,
+            isBackgroundSyncing = false
         )
         return existingCount > 0 ||
+            hasMeta ||
             prev.permissionStatus != status ||
             prev.phase != phase
     }
 
     private sealed interface WalkResult {
         data object AbortedRevoked : WalkResult
-        data class Failed(val error: AppError) : WalkResult
+        data class Failed(val error: AppError, val lastCheckpointPath: String?) : WalkResult
         data class Completed(
             val scannedFilesCount: Int,
-            val upserts: List<IndexedFileEntity>,
+            val pendingUpserts: List<IndexedFileEntity>,
+            val totalUpdatedCount: Int,
             val deletePaths: List<String>,
             val skippedInaccessibleDirs: Int,
             val skippedSymlinkLoops: Int,
@@ -310,35 +611,39 @@ class SharedStorageScanner(
         ) : WalkResult
     }
 
-    private suspend fun performIncrementalWalk(
-        roots: List<File>,
+    private suspend fun performVolumeIncrementalWalk(
+        root: File,
+        rootCanonical: String,
+        volumeId: String,
+        generation: Long,
         existingFingerprints: Map<String, IndexedFileFingerprint>,
-        forceFullRescan: Boolean
+        forceFullRescan: Boolean,
+        progressiveFlush: Boolean
     ): WalkResult {
         val visitedDirs = HashSet<String>(256)
         val seenCanonicalFiles = HashSet<String>(existingFingerprints.size.coerceAtLeast(256))
         val unseenPaths = existingFingerprints.keys.toMutableSet()
-        val upserts = ArrayList<IndexedFileEntity>(256)
+        val pendingUpserts = ArrayList<IndexedFileEntity>(PROGRESSIVE_BATCH_SIZE)
 
         var scannedFiles = 0
+        var totalUpdated = 0
         var skippedInaccessibleDirs = 0
         var skippedSymlinkLoops = 0
         var duplicateEntriesSkipped = 0
+        var lastDirPath: String? = rootCanonical
         val indexedAt = clock.nowEpochMillis()
 
-        val dirStack = ArrayDeque<Pair<File, String>>(roots.size.coerceAtLeast(8))
-        for (root in roots) {
-            val rootCanonical = runCatching { root.canonicalPath }.getOrNull() ?: continue
-            if (visitedDirs.add(rootCanonical)) {
-                dirStack.addLast(root to rootCanonical)
-            }
+        val dirStack = ArrayDeque<File>(32)
+        if (visitedDirs.add(rootCanonical)) {
+            dirStack.addLast(root)
         }
 
         return try {
             while (dirStack.isNotEmpty()) {
                 currentCoroutineContext().ensureActive()
 
-                val (dir, rootCanonical) = dirStack.removeLast()
+                val dir = dirStack.removeLast()
+                lastDirPath = dir.path
                 if (!dir.exists() || !dir.isDirectory || !dir.canRead()) {
                     skippedInaccessibleDirs++
                     continue
@@ -380,7 +685,6 @@ class SharedStorageScanner(
                             skippedSymlinkLoops++
                             continue
                         }
-                        // Skip symlinks to external directories to prevent cross-tree traversal cycles.
                         if (child.isDirectory) {
                             skippedSymlinkLoops++
                             continue
@@ -404,7 +708,7 @@ class SharedStorageScanner(
                             skippedSymlinkLoops++
                             continue
                         }
-                        dirStack.addLast(childCanonical to rootCanonical)
+                        dirStack.addLast(childCanonical)
                     } else if (child.isFile) {
                         if (shouldSkipFile(child)) continue
 
@@ -433,10 +737,11 @@ class SharedStorageScanner(
                             prev.sizeBytes == sizeBytes &&
                             prev.lastModifiedEpochMillis == modifiedMs &&
                             prev.category == category.name &&
-                            prev.isDownload == isDownload
+                            prev.isDownload == isDownload &&
+                            prev.volumeId == volumeId
 
                         if (!unchanged) {
-                            upserts.add(
+                            pendingUpserts.add(
                                 IndexedFileEntity(
                                     canonicalPath = canonicalPath,
                                     uriString = Uri.fromFile(canonicalFile).toString(),
@@ -451,9 +756,45 @@ class SharedStorageScanner(
                                     isDownload = isDownload,
                                     canRead = true,
                                     canWrite = runCatching { canonicalFile.canWrite() }.getOrDefault(false),
-                                    indexedAtEpochMillis = indexedAt
+                                    indexedAtEpochMillis = indexedAt,
+                                    volumeId = volumeId,
+                                    dateAddedEpochMillis = modifiedMs,
+                                    sourceType = SOURCE_SHARED,
+                                    mediaStoreGeneration = generation
                                 )
                             )
+                            totalUpdated++
+
+                            // Progressive batch flush during initial scan so UI shows discovered files right away
+                            // and interrupted scans preserve all already-indexed rows.
+                            if (progressiveFlush && pendingUpserts.size >= PROGRESSIVE_BATCH_SIZE) {
+                                if (!permissionManager.isAllFilesAccessGranted()) {
+                                    return WalkResult.AbortedRevoked
+                                }
+                                indexedFileDao.applyProgressiveBatch(pendingUpserts.toList())
+                                pendingUpserts.clear()
+                                val partialCount = indexedFileDao.countByVolume(volumeId, SOURCE_SHARED)
+                                metadataDao?.upsert(
+                                    StorageIndexMetadataEntity(
+                                        volumeId = volumeId,
+                                        sourceType = SOURCE_SHARED,
+                                        rootPath = rootCanonical,
+                                        initialScanCompleted = false,
+                                        scanState = StorageIndexMetadataEntity.STATE_SCANNING,
+                                        lastGeneration = generation,
+                                        lastCheckpointPath = lastDirPath,
+                                        lastSyncEpochMillis = clock.nowEpochMillis(),
+                                        lastCompletedEpochMillis = null,
+                                        indexedCount = partialCount,
+                                        lastError = null
+                                    )
+                                )
+                                _state.value = _state.value.copy(
+                                    indexedCount = indexedFileDao.countBySourceType(SOURCE_SHARED),
+                                    scannedFilesThisPass = scannedFiles,
+                                    updatedFilesThisPass = totalUpdated
+                                )
+                            }
                         }
                     }
                 }
@@ -461,18 +802,19 @@ class SharedStorageScanner(
 
             WalkResult.Completed(
                 scannedFilesCount = scannedFiles,
-                upserts = upserts,
+                pendingUpserts = pendingUpserts,
+                totalUpdatedCount = totalUpdated,
                 deletePaths = unseenPaths.toList(),
                 skippedInaccessibleDirs = skippedInaccessibleDirs,
                 skippedSymlinkLoops = skippedSymlinkLoops,
                 duplicateEntriesSkipped = duplicateEntriesSkipped
             )
-        } catch (ce: kotlinx.coroutines.CancellationException) {
+        } catch (ce: CancellationException) {
             throw ce
         } catch (se: SecurityException) {
-            WalkResult.Failed(AppError.PermissionDenied("Shared storage permission error", se))
+            WalkResult.Failed(AppError.PermissionDenied("Shared storage permission error", se), lastDirPath)
         } catch (t: Throwable) {
-            WalkResult.Failed(AppError.Storage("Failed to scan shared storage", t))
+            WalkResult.Failed(AppError.Storage("Failed to scan shared storage", t), lastDirPath)
         }
     }
 
@@ -496,7 +838,9 @@ class SharedStorageScanner(
     }
 
     companion object {
+        const val SOURCE_SHARED = StorageIndexMetadataEntity.SOURCE_SHARED_STORAGE
         private const val PERMISSION_CHECK_INTERVAL = 128
+        private const val PROGRESSIVE_BATCH_SIZE = 100
 
         private val BLOCKED_TOP_LEVEL_DIRS = setOf(
             ".android_secure",

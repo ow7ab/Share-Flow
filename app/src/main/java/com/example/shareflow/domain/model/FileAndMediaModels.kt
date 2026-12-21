@@ -57,7 +57,11 @@ data class SharedStorageIndexState(
     val duplicateEntriesSkipped: Int = 0,
     val lastCompletedAtEpochMillis: Long? = null,
     val rootPaths: List<String> = emptyList(),
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val isInitialScanCompleted: Boolean = false,
+    val isBackgroundSyncing: Boolean = false,
+    val lastSyncAtEpochMillis: Long? = null,
+    val lastChangedCount: Int = 0
 ) {
     val isFullAccessActive: Boolean
         get() = permissionStatus == AllFilesAccessStatus.GRANTED

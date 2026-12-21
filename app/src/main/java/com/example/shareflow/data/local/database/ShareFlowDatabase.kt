@@ -10,6 +10,7 @@ import com.example.shareflow.data.local.database.dao.FavoriteFileDao
 import com.example.shareflow.data.local.database.dao.IndexedFileDao
 import com.example.shareflow.data.local.database.dao.MediaPlaybackDao
 import com.example.shareflow.data.local.database.dao.MusicPlaylistDao
+import com.example.shareflow.data.local.database.dao.StorageIndexMetadataDao
 import com.example.shareflow.data.local.database.dao.StorageSnapshotDao
 import com.example.shareflow.data.local.database.dao.TransferHistoryDao
 import com.example.shareflow.data.local.database.dao.TransferSessionDao
@@ -21,6 +22,7 @@ import com.example.shareflow.data.local.database.entity.IndexedFileEntity
 import com.example.shareflow.data.local.database.entity.MediaPlaybackStateEntity
 import com.example.shareflow.data.local.database.entity.MusicPlaylistEntity
 import com.example.shareflow.data.local.database.entity.MusicPlaylistTrackEntity
+import com.example.shareflow.data.local.database.entity.StorageIndexMetadataEntity
 import com.example.shareflow.data.local.database.entity.StorageSnapshotEntity
 import com.example.shareflow.data.local.database.entity.TransferComponentEntity
 import com.example.shareflow.data.local.database.entity.TransferHistoryEntity
@@ -49,9 +51,10 @@ import com.example.shareflow.data.local.database.entity.VaultItemEntity
         VaultConfigEntity::class,
         FavoriteFileEntity::class,
         StorageSnapshotEntity::class,
-        IndexedFileEntity::class
+        IndexedFileEntity::class,
+        StorageIndexMetadataEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class ShareFlowDatabase : RoomDatabase() {
@@ -65,6 +68,7 @@ abstract class ShareFlowDatabase : RoomDatabase() {
     abstract fun favoriteFileDao(): FavoriteFileDao
     abstract fun storageSnapshotDao(): StorageSnapshotDao
     abstract fun indexedFileDao(): IndexedFileDao
+    abstract fun storageIndexMetadataDao(): StorageIndexMetadataDao
 
     companion object {
         const val DATABASE_NAME = "shareflow_local.db"
@@ -442,6 +446,53 @@ abstract class ShareFlowDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Safe non-destructive migration from v7 to v8:
+         * - Extends `indexed_files` with volume_id, date_added_epoch_millis, source_type,
+         *   mediastore_generation, and thumbnail_cache_ref columns (preserving 100% of existing rows).
+         * - Creates `storage_index_metadata` table for persistent per-volume checkpoints,
+         *   initial-scan completion state, and MediaStore generation numbers.
+         */
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `indexed_files` ADD COLUMN `volume_id` TEXT NOT NULL DEFAULT 'primary'")
+                db.execSQL("ALTER TABLE `indexed_files` ADD COLUMN `date_added_epoch_millis` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `indexed_files` ADD COLUMN `source_type` TEXT NOT NULL DEFAULT 'SHARED_STORAGE'")
+                db.execSQL("ALTER TABLE `indexed_files` ADD COLUMN `mediastore_generation` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `indexed_files` ADD COLUMN `thumbnail_cache_ref` TEXT")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_indexed_files_volume_id_source_type` ON `indexed_files` (`volume_id`, `source_type`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_indexed_files_source_type_last_modified` ON `indexed_files` (`source_type`, `last_modified_epoch_millis`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `storage_index_metadata` (
+                        `volume_id` TEXT NOT NULL,
+                        `source_type` TEXT NOT NULL,
+                        `root_path` TEXT NOT NULL,
+                        `initial_scan_completed` INTEGER NOT NULL,
+                        `scan_state` TEXT NOT NULL,
+                        `last_generation` INTEGER NOT NULL,
+                        `last_checkpoint_path` TEXT,
+                        `last_sync_epoch_millis` INTEGER NOT NULL,
+                        `last_completed_epoch_millis` INTEGER,
+                        `indexed_count` INTEGER NOT NULL,
+                        `last_error` TEXT,
+                        PRIMARY KEY(`volume_id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_storage_index_metadata_source_type` ON `storage_index_metadata` (`source_type`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_storage_index_metadata_scan_state` ON `storage_index_metadata` (`scan_state`)"
+                )
+            }
+        }
+
         fun create(context: Context): ShareFlowDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -455,7 +506,8 @@ abstract class ShareFlowDatabase : RoomDatabase() {
                     MIGRATION_3_4,
                     MIGRATION_4_5,
                     MIGRATION_5_6,
-                    MIGRATION_6_7
+                    MIGRATION_6_7,
+                    MIGRATION_7_8
                 )
                 .build()
     }

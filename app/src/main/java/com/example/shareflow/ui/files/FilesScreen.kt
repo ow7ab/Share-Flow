@@ -614,7 +614,7 @@ internal fun FileManagerHost(
             onOpenGrantedDirectory = viewModel::openGrantedDirectory,
             onRequestAllFilesAccess = { showAllFilesPermissionInfo = true },
             onBrowseSharedStorage = { viewModel.openSharedStorageRoot(deviceStorageLabel) },
-            onRescanSharedStorage = viewModel::rescanSharedStorage,
+            onRescanSharedStorage = { viewModel.rescanSharedStorage() },
             onNavigateBreadcrumb = viewModel::navigateToBreadcrumb,
             onNavigateToStorageAnalyzer = onNavigateToStorageAnalyzer,
             onItemClick = { entry ->
@@ -755,6 +755,14 @@ private fun FileManagerBody(
                 .fillMaxWidth(),
             contentAlignment = Alignment.TopCenter
         ) {
+            if (uiState.sharedStorageState.isBackgroundSyncing && pagedFiles.itemCount > 0) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .testTag("files_background_sync_indicator")
+                )
+            }
             if (uiState.viewLayout == FileViewLayout.GRID) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 156.dp),

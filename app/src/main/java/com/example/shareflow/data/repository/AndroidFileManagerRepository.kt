@@ -18,7 +18,9 @@ import com.example.shareflow.data.files.RoomIndexedFilePagingSource
 import com.example.shareflow.data.files.SafStorageEngine
 import com.example.shareflow.data.files.SharedStorageScanner
 import com.example.shareflow.data.local.database.dao.IndexedFileDao
+import com.example.shareflow.data.local.database.dao.StorageIndexMetadataDao
 import com.example.shareflow.data.local.database.entity.IndexedFileEntity
+import com.example.shareflow.data.local.database.entity.StorageIndexMetadataEntity
 import com.example.shareflow.data.repository.AndroidAppSharingRepository
 import com.example.shareflow.domain.model.AllFilesAccessStatus
 import com.example.shareflow.domain.model.FileCapabilities
@@ -65,7 +67,8 @@ class AndroidFileManagerRepository(
     private val indexedFileDao: IndexedFileDao? = null,
     private val permissionManager: PermissionManager = PermissionManager(context.applicationContext),
     private val clock: Clock = SystemClock(),
-    private val sharedRootsProvider: (() -> List<File>)? = null
+    private val sharedRootsProvider: (() -> List<File>)? = null,
+    private val storageIndexMetadataDao: StorageIndexMetadataDao? = null
 ) : FileManagerRepository {
 
     private val appContext = context.applicationContext
@@ -78,9 +81,13 @@ class AndroidFileManagerRepository(
             indexedFileDao = dao,
             dispatchers = dispatchers,
             clock = clock,
-            storageRootsProvider = sharedRootsProvider
+            storageRootsProvider = sharedRootsProvider,
+            metadataDao = storageIndexMetadataDao
         )
     }
+
+    @Volatile
+    private var hasPersistedMediaStoreCache: Boolean = false
 
     private val mutationEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     // Populated asynchronously on IO dispatcher — never runs DocumentFile I/O on Main Thread at DI init.
@@ -124,9 +131,11 @@ class AndroidFileManagerRepository(
     override suspend fun syncSharedStorage(forceFullRescan: Boolean): AppResult<SharedStorageIndexState> {
         val scanner = sharedStorageScanner ?: return AppResult.Success(getSharedStorageState())
         val result = scanner.sync(forceFullRescan = forceFullRescan)
-        invalidateMediaCache()
         if (result is AppResult.Success) {
-            mutationEvents.tryEmit(Unit)
+            if (forceFullRescan || result.data.updatedFilesThisPass > 0 || result.data.removedFilesThisPass > 0) {
+                invalidateMediaCache()
+                mutationEvents.tryEmit(Unit)
+            }
         }
         return result
     }
@@ -141,6 +150,91 @@ class AndroidFileManagerRepository(
         return changed
     }
 
+    override suspend fun hydratePersistentIndex(): SharedStorageIndexState = withContext(dispatchers.io) {
+        val scanner = sharedStorageScanner
+        val sharedState = scanner?.hydrateFromDatabase() ?: getSharedStorageState()
+        val dao = indexedFileDao
+        if (dao != null && !permissionManager.isAllFilesAccessGranted()) {
+            val msCount = dao.countBySourceType(StorageIndexMetadataEntity.SOURCE_MEDIA_STORE)
+            hasPersistedMediaStoreCache = msCount > 0
+            if (msCount > 0) {
+                val msMeta = storageIndexMetadataDao?.getBySourceType(StorageIndexMetadataEntity.SOURCE_MEDIA_STORE).orEmpty()
+                val latestCompleted = msMeta.mapNotNull { it.lastCompletedEpochMillis }.maxOrNull()
+                return@withContext sharedState.copy(
+                    indexedCount = msCount,
+                    isInitialScanCompleted = msMeta.any { it.initialScanCompleted } || latestCompleted != null,
+                    lastCompletedAtEpochMillis = latestCompleted ?: sharedState.lastCompletedAtEpochMillis
+                )
+            }
+        }
+        sharedState
+    }
+
+    override suspend fun loadPersistedIndexSnapshot(): List<LocalFileEntry> = withContext(dispatchers.io) {
+        val dao = indexedFileDao ?: return@withContext emptyList()
+        sharedStorageScanner?.hydrateFromDatabase()
+        val activeSource = activeIndexSourceType()
+        val persistedRows = dao.getAccessibleFilesBySource(activeSource, MAX_MEMORY_INDEX_ITEMS)
+            .map { it.toDomainModel() }
+        if (activeSource == StorageIndexMetadataEntity.SOURCE_MEDIA_STORE) {
+            hasPersistedMediaStoreCache = persistedRows.isNotEmpty()
+        }
+        if (persistedRows.isEmpty()) return@withContext emptyList()
+        val received = scanReceivedDirectoryEntries()
+        val merged = mergeDeduplicatedEntries(primary = persistedRows, secondary = received)
+        cachedMediaIndex = merged
+        cachedMediaIndexTimestampMs = System.currentTimeMillis()
+        merged
+    }
+
+    override suspend fun syncIncrementalInBackground(forceFullRescan: Boolean): Boolean =
+        withContext(dispatchers.io) {
+            val scanner = sharedStorageScanner
+            if (scanner != null && permissionManager.isAllFilesAccessGranted()) {
+                val changed = scanner.recheckPermissionAndSync(forceRescan = forceFullRescan)
+                if (changed || forceFullRescan) {
+                    invalidateMediaCache()
+                    mutationEvents.tryEmit(Unit)
+                }
+                return@withContext changed
+            }
+
+            if (scanner != null) {
+                // Ensure revoked All Files Access clears broad index even when running background sync.
+                val revokedChanged = scanner.recheckPermissionAndSync(forceRescan = false)
+                if (revokedChanged) {
+                    invalidateMediaCache()
+                    mutationEvents.tryEmit(Unit)
+                }
+            }
+
+            val dao = indexedFileDao ?: return@withContext false
+            val metaDao = storageIndexMetadataDao ?: return@withContext false
+            val outcome = scanMutex.withLock {
+                mediaStoreScanner.syncIncrementalToDatabase(
+                    context = appContext,
+                    indexedFileDao = dao,
+                    metadataDao = metaDao,
+                    ioDispatcher = dispatchers.io,
+                    clock = clock,
+                    forceFullRescan = forceFullRescan
+                )
+            }
+            hasPersistedMediaStoreCache = outcome.totalIndexedCount > 0
+            val changed = outcome.changedCount > 0
+            if (changed || forceFullRescan) {
+                invalidateMediaCache()
+                mutationEvents.tryEmit(Unit)
+            }
+            changed
+        }
+
+    private fun activeIndexSourceType(): String = if (permissionManager.isAllFilesAccessGranted()) {
+        StorageIndexMetadataEntity.SOURCE_SHARED_STORAGE
+    } else {
+        StorageIndexMetadataEntity.SOURCE_MEDIA_STORE
+    }
+
     override fun getSharedStorageRootUris(): List<String> {
         if (!permissionManager.isAllFilesAccessGranted()) return emptyList()
         val scanner = sharedStorageScanner ?: return emptyList()
@@ -153,32 +247,47 @@ class AndroidFileManagerRepository(
         sortSpec: FileSortSpec
     ): PagingSource<Int, LocalFileEntry>? {
         val dao = indexedFileDao ?: return null
-        if (!permissionManager.isAllFilesAccessGranted()) return null
-        val state = sharedStorageScanner?.state?.value ?: return null
-        if (state.phase != SharedStorageScanPhase.READY && state.indexedCount <= 0) {
+        val useShared = permissionManager.isAllFilesAccessGranted()
+        if (!useShared && !hasPersistedMediaStoreCache) {
             return null
+        }
+        val sourceType = if (useShared) {
+            StorageIndexMetadataEntity.SOURCE_SHARED_STORAGE
+        } else {
+            StorageIndexMetadataEntity.SOURCE_MEDIA_STORE
         }
         return RoomIndexedFilePagingSource(
             indexedFileDao = dao,
             ioDispatcher = dispatchers.io,
             category = category,
             searchQuery = searchQuery,
-            sortSpec = sortSpec
+            sortSpec = sortSpec,
+            sourceType = sourceType
         )
     }
 
     override suspend fun queryIndexedCategorySummary(): Map<FileCategory, StorageCategoryUsage>? =
         withContext(dispatchers.io) {
             val dao = indexedFileDao ?: return@withContext null
-            if (!permissionManager.isAllFilesAccessGranted()) return@withContext null
-            val scanner = sharedStorageScanner ?: return@withContext null
-            if (scanner.state.value.lastCompletedAtEpochMillis == null) {
-                scanner.recheckPermissionAndSync()
+            val scanner = sharedStorageScanner
+            val isShared = permissionManager.isAllFilesAccessGranted()
+            if (isShared) {
+                if (scanner != null) {
+                    scanner.hydrateFromDatabase()
+                    if (!scanner.hasCompletedInitialScan()) {
+                        scanner.recheckPermissionAndSync()
+                    }
+                }
+                if (!permissionManager.isAllFilesAccessGranted()) return@withContext null
+            } else if (!hasPersistedMediaStoreCache) {
+                val msCount = dao.countBySourceType(StorageIndexMetadataEntity.SOURCE_MEDIA_STORE)
+                if (msCount <= 0) return@withContext null
+                hasPersistedMediaStoreCache = true
             }
-            if (!permissionManager.isAllFilesAccessGranted()) return@withContext null
 
+            val sourceType = activeIndexSourceType()
             val categoryMap = LinkedHashMap<FileCategory, StorageCategoryUsage>()
-            dao.getCategoryAggregates().forEach { row ->
+            dao.getCategoryAggregatesBySource(sourceType).forEach { row ->
                 val cat = runCatching { FileCategory.valueOf(row.category) }.getOrNull() ?: return@forEach
                 categoryMap[cat] = StorageCategoryUsage(
                     category = cat,
@@ -186,7 +295,7 @@ class AndroidFileManagerRepository(
                     itemCount = row.itemCount
                 )
             }
-            val downloads = dao.getDownloadsAggregate()
+            val downloads = dao.getDownloadsAggregateBySource(sourceType)
             if (downloads.itemCount > 0 || !categoryMap.containsKey(FileCategory.DOWNLOADS)) {
                 categoryMap[FileCategory.DOWNLOADS] = StorageCategoryUsage(
                     category = FileCategory.DOWNLOADS,
@@ -245,9 +354,7 @@ class AndroidFileManagerRepository(
     override suspend fun scanAccessibleMedia(): AppResult<List<LocalFileEntry>> =
         withContext(dispatchers.io) {
             val scanner = sharedStorageScanner
-            if (scanner != null) {
-                scanner.recheckPermissionAndSync()
-            }
+            scanner?.hydrateFromDatabase()
 
             val now = System.currentTimeMillis()
             val fastCached = cachedMediaIndex
@@ -265,10 +372,16 @@ class AndroidFileManagerRepository(
                 refreshGrantedDirectories()
 
                 if (indexedFileDao != null && permissionManager.isAllFilesAccessGranted()) {
+                    // Only run an inline initial scan when Room has no completed shared-storage index yet.
+                    if (scanner != null && !scanner.hasCompletedInitialScan()) {
+                        scanner.recheckPermissionAndSync()
+                    }
                     val (indexedEntries, receivedEntries, safEntries) = coroutineScope {
                         val indexedDeferred = async(dispatchers.io) {
-                            indexedFileDao.getAllAccessibleFiles(MAX_MEMORY_INDEX_ITEMS)
-                                .map { it.toDomainModel() }
+                            indexedFileDao.getAccessibleFilesBySource(
+                                StorageIndexMetadataEntity.SOURCE_SHARED_STORAGE,
+                                MAX_MEMORY_INDEX_ITEMS
+                            ).map { it.toDomainModel() }
                         }
                         val receivedDeferred = async(dispatchers.io) {
                             scanReceivedDirectoryEntries()
@@ -286,6 +399,68 @@ class AndroidFileManagerRepository(
                         primary = indexedEntries,
                         secondary = if (safEntries.isEmpty()) receivedEntries else receivedEntries + safEntries
                     )
+                    cachedMediaIndex = merged
+                    cachedMediaIndexTimestampMs = System.currentTimeMillis()
+                    return@withLock AppResult.Success(merged)
+                }
+
+                // Scoped Storage / MediaStore persistent path: reuse Room index immediately if populated.
+                if (indexedFileDao != null && storageIndexMetadataDao != null) {
+                    val existingMsCount = indexedFileDao.countBySourceType(
+                        StorageIndexMetadataEntity.SOURCE_MEDIA_STORE
+                    )
+                    if (existingMsCount > 0) {
+                        hasPersistedMediaStoreCache = true
+                        val (msRows, receivedEntries, safEntries) = coroutineScope {
+                            val msDeferred = async(dispatchers.io) {
+                                indexedFileDao.getAccessibleFilesBySource(
+                                    StorageIndexMetadataEntity.SOURCE_MEDIA_STORE,
+                                    MAX_MEMORY_INDEX_ITEMS
+                                ).map { it.toDomainModel() }
+                            }
+                            val receivedDeferred = async(dispatchers.io) {
+                                scanReceivedDirectoryEntries()
+                            }
+                            val safDeferred = async(dispatchers.io) {
+                                scanGrantedSafDirectoriesRecursiveParallel()
+                            }
+                            Triple(msDeferred.await(), receivedDeferred.await(), safDeferred.await())
+                        }
+                        val merged = mergeDeduplicatedEntries(
+                            primary = msRows,
+                            secondary = if (safEntries.isEmpty()) receivedEntries else receivedEntries + safEntries
+                        )
+                        cachedMediaIndex = merged
+                        cachedMediaIndexTimestampMs = System.currentTimeMillis()
+                        return@withLock AppResult.Success(merged)
+                    }
+
+                    val syncOutcome = mediaStoreScanner.syncIncrementalToDatabase(
+                        context = appContext,
+                        indexedFileDao = indexedFileDao,
+                        metadataDao = storageIndexMetadataDao,
+                        ioDispatcher = dispatchers.io,
+                        clock = clock,
+                        forceFullRescan = false
+                    )
+                    hasPersistedMediaStoreCache = syncOutcome.totalIndexedCount > 0
+                    val msRows = indexedFileDao.getAccessibleFilesBySource(
+                        StorageIndexMetadataEntity.SOURCE_MEDIA_STORE,
+                        MAX_MEMORY_INDEX_ITEMS
+                    ).map { it.toDomainModel() }
+                    val receivedEntries = scanReceivedDirectoryEntries()
+                    val safEntries = scanGrantedSafDirectoriesRecursiveParallel()
+                    val merged = mergeDeduplicatedEntries(
+                        primary = msRows,
+                        secondary = if (safEntries.isEmpty()) receivedEntries else receivedEntries + safEntries
+                    )
+                    if (merged.isEmpty() && syncOutcome.permissionDenied && grantedDirectoriesState.value.isEmpty()) {
+                        return@withLock AppResult.Failure(
+                            AppError.PermissionDenied(
+                                "MediaStore access is currently restricted. Use Photo Picker or select a folder via SAF."
+                            )
+                        )
+                    }
                     cachedMediaIndex = merged
                     cachedMediaIndexTimestampMs = System.currentTimeMillis()
                     return@withLock AppResult.Success(merged)
@@ -371,12 +546,25 @@ class AndroidFileManagerRepository(
     override suspend fun queryByCategory(category: FileCategory): AppResult<List<LocalFileEntry>> =
         withContext(dispatchers.io) {
             if (indexedFileDao != null && permissionManager.isAllFilesAccessGranted()) {
-                sharedStorageScanner?.recheckPermissionAndSync()
+                val scanner = sharedStorageScanner
+                if (scanner != null) {
+                    scanner.hydrateFromDatabase()
+                    if (!scanner.hasCompletedInitialScan()) {
+                        scanner.recheckPermissionAndSync()
+                    }
+                }
                 if (permissionManager.isAllFilesAccessGranted()) {
                     val indexed = if (category == FileCategory.DOWNLOADS) {
-                        indexedFileDao.getDownloadFiles(MAX_MEMORY_INDEX_ITEMS)
+                        indexedFileDao.getDownloadFilesBySource(
+                            StorageIndexMetadataEntity.SOURCE_SHARED_STORAGE,
+                            MAX_MEMORY_INDEX_ITEMS
+                        )
                     } else {
-                        indexedFileDao.getFilesByCategory(category.name, MAX_MEMORY_INDEX_ITEMS)
+                        indexedFileDao.getFilesBySourceAndCategory(
+                            StorageIndexMetadataEntity.SOURCE_SHARED_STORAGE,
+                            category.name,
+                            MAX_MEMORY_INDEX_ITEMS
+                        )
                     }.map { it.toDomainModel() }
                     val received = scanReceivedDirectoryEntries().filter {
                         !it.isDirectory && it.matchesCategory(category)
@@ -951,13 +1139,14 @@ class AndroidFileManagerRepository(
         val rootPath = root.canonicalPath
         val mime = SharedStorageScanner.resolveMimeType(canonical.name)
         val category = SafDocumentInspector.classifyCategory(mime, canonical.name)
+        val modified = canonical.lastModified().coerceAtLeast(0L)
         return IndexedFileEntity(
             canonicalPath = canonical.path,
             uriString = Uri.fromFile(canonical).toString(),
             displayName = canonical.name,
             mimeType = mime,
             sizeBytes = canonical.length().coerceAtLeast(0L),
-            lastModifiedEpochMillis = canonical.lastModified().coerceAtLeast(0L),
+            lastModifiedEpochMillis = modified,
             category = category.name,
             isDirectory = false,
             parentPath = canonical.parentFile?.path.orEmpty(),
@@ -965,7 +1154,10 @@ class AndroidFileManagerRepository(
             isDownload = SharedStorageScanner.isInsideDownloadsPath(canonical.path, rootPath),
             canRead = canonical.canRead(),
             canWrite = canonical.canWrite(),
-            indexedAtEpochMillis = clock.nowEpochMillis()
+            indexedAtEpochMillis = clock.nowEpochMillis(),
+            volumeId = sharedStorageScanner?.resolveVolumeId(root) ?: IndexedFileEntity.DEFAULT_VOLUME_ID,
+            dateAddedEpochMillis = modified,
+            sourceType = StorageIndexMetadataEntity.SOURCE_SHARED_STORAGE
         )
     }
 

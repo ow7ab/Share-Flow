@@ -44,6 +44,14 @@ import com.example.shareflow.domain.model.LocalFileEntry
         Index(
             name = "index_indexed_files_uri_string",
             value = ["uri_string"]
+        ),
+        Index(
+            name = "index_indexed_files_volume_id_source_type",
+            value = ["volume_id", "source_type"]
+        ),
+        Index(
+            name = "index_indexed_files_source_type_last_modified",
+            value = ["source_type", "last_modified_epoch_millis"]
         )
     ]
 )
@@ -76,12 +84,31 @@ data class IndexedFileEntity(
     @ColumnInfo(name = "can_write")
     val canWrite: Boolean,
     @ColumnInfo(name = "indexed_at_epoch_millis")
-    val indexedAtEpochMillis: Long
+    val indexedAtEpochMillis: Long,
+    @ColumnInfo(name = "volume_id", defaultValue = "'primary'")
+    val volumeId: String = DEFAULT_VOLUME_ID,
+    @ColumnInfo(name = "date_added_epoch_millis", defaultValue = "0")
+    val dateAddedEpochMillis: Long = 0L,
+    @ColumnInfo(name = "source_type", defaultValue = "'SHARED_STORAGE'")
+    val sourceType: String = StorageIndexMetadataEntity.SOURCE_SHARED_STORAGE,
+    @ColumnInfo(name = "mediastore_generation", defaultValue = "0")
+    val mediaStoreGeneration: Long = 0L,
+    @ColumnInfo(name = "thumbnail_cache_ref")
+    val thumbnailCacheRef: String? = null
 ) {
     fun toDomainModel(): LocalFileEntry {
         val parsedCategory = runCatching { FileCategory.valueOf(category) }
             .getOrDefault(FileCategory.OTHER)
-        val parentUri = parentPath.takeIf { it.isNotBlank() }?.let { "file://$it" }
+        val parsedSource = when (sourceType) {
+            StorageIndexMetadataEntity.SOURCE_MEDIA_STORE -> FileSource.MEDIA_STORE
+            else -> FileSource.SHARED_STORAGE
+        }
+        val parentUri = when {
+            parentPath.isBlank() -> null
+            parentPath.startsWith("content://") || parentPath.startsWith("file://") -> parentPath
+            else -> "file://$parentPath"
+        }
+        val isMediaStore = parsedSource == FileSource.MEDIA_STORE
         return LocalFileEntry(
             uriString = uriString,
             displayName = displayName,
@@ -91,16 +118,20 @@ data class IndexedFileEntity(
             category = parsedCategory,
             isDirectory = isDirectory,
             parentUriString = parentUri,
-            source = FileSource.SHARED_STORAGE,
+            source = parsedSource,
             capabilities = FileCapabilities(
                 canRead = canRead,
                 canWrite = canWrite,
-                canRename = canWrite,
-                canDelete = canWrite,
+                canRename = if (isMediaStore) false else canWrite,
+                canDelete = if (isMediaStore) true else canWrite,
                 canCreateChildren = isDirectory && canWrite
             ),
             isAccessible = canRead,
             isDownload = isDownload
         )
+    }
+
+    companion object {
+        const val DEFAULT_VOLUME_ID = "primary"
     }
 }

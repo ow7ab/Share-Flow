@@ -116,6 +116,22 @@ interface FileManagerRepository {
     ): PagingSource<Int, LocalFileEntry>? = null
 
     /**
+     * Immediately reads previously indexed entries from Room without triggering any filesystem scan.
+     */
+    suspend fun loadPersistedIndexSnapshot(): List<LocalFileEntry> = emptyList()
+
+    /**
+     * Hydrates persistent per-volume indexing checkpoints from Room so restarts never repeat full scans.
+     */
+    suspend fun hydratePersistentIndex(): SharedStorageIndexState = getSharedStorageState()
+
+    /**
+     * Runs a single-flight background incremental sync across mounted volumes (Shared Storage or
+     * MediaStore generation-based delta tracking). Returns true only when indexed rows or permissions changed.
+     */
+    suspend fun syncIncrementalInBackground(forceFullRescan: Boolean = false): Boolean = false
+
+    /**
      * Computes aggregated category counts and sizes directly from the persistent database index
      * using SQL GROUP BY when broad access is active.
      */

@@ -18,7 +18,8 @@ class RoomIndexedFilePagingSource(
     private val ioDispatcher: CoroutineDispatcher,
     private val category: FileCategory?,
     private val searchQuery: String,
-    private val sortSpec: FileSortSpec
+    private val sortSpec: FileSortSpec,
+    private val sourceType: String? = null
 ) : PagingSource<Int, LocalFileEntry>() {
 
     override fun getRefreshKey(state: PagingState<Int, LocalFileEntry>): Int? {
@@ -39,11 +40,13 @@ class RoomIndexedFilePagingSource(
                     searchQuery = searchQuery,
                     sortSpec = sortSpec,
                     limit = limit,
-                    offset = offset
+                    offset = offset,
+                    sourceType = sourceType
                 )
                 val countQuery = IndexedFileDao.buildCountQuery(
                     category = category,
-                    searchQuery = searchQuery
+                    searchQuery = searchQuery,
+                    sourceType = sourceType
                 )
                 val entities = indexedFileDao.queryPagedRaw(query)
                 val total = indexedFileDao.countMatchingRaw(countQuery)
