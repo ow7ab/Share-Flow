@@ -7,7 +7,9 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.provider.MediaStore
+import androidx.lifecycle.ViewModelStore
 import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -36,6 +38,7 @@ import com.example.shareflow.testutil.TestDispatcherProvider
 import com.example.shareflow.ui.files.FileManagerViewModel
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -60,6 +63,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -83,8 +87,11 @@ class PersistentStorageIndexingTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        val directExecutor = Executor { runnable -> runnable.run() }
         db = Room.inMemoryDatabaseBuilder(context, ShareFlowDatabase::class.java)
             .allowMainThreadQueries()
+            .setQueryExecutor(directExecutor)
+            .setTransactionExecutor(directExecutor)
             .build()
         testBase = File(context.cacheDir, "persistent_idx_test_${UUID.randomUUID()}").apply { mkdirs() }
         primaryRoot = File(testBase, "primary").apply { mkdirs() }
@@ -230,6 +237,7 @@ class PersistentStorageIndexingTest {
 
         val testDispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(testDispatcher)
+        val viewModelStore = ViewModelStore()
         try {
             val restartedRepo = newRepository()
             val vm = FileManagerViewModel(
@@ -238,12 +246,16 @@ class PersistentStorageIndexingTest {
                 sessionController = LocalSessionController(context, TestDispatcherProvider(testDispatcher)),
                 defaultDispatcher = testDispatcher
             )
+            viewModelStore.put("file_manager_vm", vm)
             advanceUntilIdle()
+            shadowOf(Looper.getMainLooper()).idle()
 
             assertFalse(vm.uiState.value.isLoading)
             assertTrue(vm.uiState.value.sharedStorageState.isInitialScanCompleted)
             assertEquals(2, vm.uiState.value.visibleEntriesCount)
         } finally {
+            viewModelStore.clear()
+            shadowOf(Looper.getMainLooper()).idle()
             Dispatchers.resetMain()
         }
     }
