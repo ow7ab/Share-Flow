@@ -1066,33 +1066,117 @@
     updateThemeToggleUi();
   }
 
+  let scrollMetricsVersion = 0;
+  let scrollSpyController = null;
+
   function setupScrollProgressBar() {
     const bar = document.getElementById("scroll-progress-bar");
     const fill = document.getElementById("scroll-progress-fill");
-    if (!bar || !fill) return;
+    const header = document.getElementById("site-header");
+    const backToTop = document.getElementById("back-to-top-btn");
+    if (!bar && !fill && !header && !backToTop) return;
 
+    let cachedMaxScroll = 0;
+    let lastScrollTop = -1;
+    let lastRatio = -1;
+    let lastPercent = -1;
+    let lastScrolled = null;
+    let lastBackToTopVisible = null;
     let rafId = 0;
-    const updateProgress = () => {
+
+    const measureMaxScroll = () => {
+      const docEl = document.documentElement;
+      const viewportH = window.innerHeight || docEl.clientHeight || 0;
+      cachedMaxScroll = Math.max(0, (docEl.scrollHeight || 0) - viewportH);
+      scrollMetricsVersion++;
+    };
+
+    const syncScrollUi = () => {
       rafId = 0;
       const docEl = document.documentElement;
-      const scrollTop = window.scrollY || docEl.scrollTop || 0;
-      const ratio = calculateScrollProgress(scrollTop, docEl.scrollHeight, window.innerHeight || docEl.clientHeight);
-      fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-      bar.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
+      const scrollTop = window.scrollY || window.pageYOffset || docEl.scrollTop || 0;
+      if (scrollTop !== lastScrollTop) {
+        lastScrollTop = scrollTop;
+        scrollMetricsVersion++;
+      }
+      const ratio = calculateScrollProgress(
+        scrollTop,
+        cachedMaxScroll + (window.innerHeight || docEl.clientHeight || 0),
+        window.innerHeight || docEl.clientHeight || 0
+      );
+
+      if (fill && Math.abs(ratio - lastRatio) >= 0.0005) {
+        lastRatio = ratio;
+        fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      }
+      if (bar) {
+        const percent = Math.round(ratio * 100);
+        if (percent !== lastPercent) {
+          lastPercent = percent;
+          bar.setAttribute("aria-valuenow", String(percent));
+        }
+      }
+      if (header) {
+        const scrolled = scrollTop > 24;
+        if (scrolled !== lastScrolled) {
+          lastScrolled = scrolled;
+          header.classList.toggle("is-scrolled", scrolled);
+        }
+      }
+      if (backToTop) {
+        const visible = scrollTop > 420;
+        if (visible !== lastBackToTopVisible) {
+          lastBackToTopVisible = visible;
+          backToTop.classList.toggle("is-visible", visible);
+          backToTop.setAttribute("aria-hidden", visible ? "false" : "true");
+          backToTop.tabIndex = visible ? 0 : -1;
+        }
+      }
+      if (scrollSpyController) {
+        scrollSpyController.handleEdges(scrollTop, cachedMaxScroll);
+      }
     };
 
     const scheduleUpdate = () => {
       if (rafId) return;
       if (typeof window.requestAnimationFrame === "function") {
-        rafId = window.requestAnimationFrame(updateProgress);
+        rafId = window.requestAnimationFrame(syncScrollUi);
       } else {
-        updateProgress();
+        syncScrollUi();
       }
     };
 
+    const scheduleMeasureAndUpdate = () => {
+      measureMaxScroll();
+      scheduleUpdate();
+    };
+
     window.addEventListener("scroll", scheduleUpdate, { passive: true });
-    window.addEventListener("resize", scheduleUpdate, { passive: true });
-    updateProgress();
+    window.addEventListener("resize", scheduleMeasureAndUpdate, { passive: true });
+    window.addEventListener("load", scheduleMeasureAndUpdate, { passive: true });
+
+    if (typeof ResizeObserver === "function" && document.body) {
+      const resizeObserver = new ResizeObserver(scheduleMeasureAndUpdate);
+      resizeObserver.observe(document.body);
+    }
+
+    if (backToTop) {
+      backToTop.addEventListener("click", () => {
+        window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      });
+    }
+
+    const brandHomeLink = document.querySelector(".site-header .brand");
+    if (brandHomeLink) {
+      brandHomeLink.addEventListener("click", (event) => {
+        if (brandHomeLink.getAttribute("href") !== "#top") return;
+        event.preventDefault();
+        window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      });
+    }
+
+    measureMaxScroll();
+    syncScrollUi();
   }
 
   function markGalleryImageLoaded(wrap, img, src) {
@@ -1193,11 +1277,15 @@
 
       const card = document.createElement("button");
       card.type = "button";
-      card.className = "glass-card gallery-card";
+      const itemKind = item.kind === "screenshot" ? "screenshot" : item.kind === "brand" ? "brand" : "artwork";
+      const itemAccent = ["ruby", "coral", "peach", "cream"].includes(item.accent) ? item.accent : "ruby";
+      card.className = `glass-card gallery-card gallery-card-${itemKind} gallery-accent-${itemAccent}`;
+      card.setAttribute("data-kind", itemKind);
       card.addEventListener("click", () => openLightbox(index, card));
 
       const wrap = document.createElement("div");
-      wrap.className = imageState.initialState === "loaded" ? "gallery-thumb-wrap is-loaded" : "gallery-thumb-wrap is-loading";
+      const wrapStateClass = imageState.initialState === "loaded" ? "is-loaded" : "is-loading";
+      wrap.className = `gallery-thumb-wrap gallery-stage-${itemKind} ${wrapStateClass}`;
       wrap.setAttribute("aria-busy", imageState.initialState === "loaded" ? "false" : "true");
 
       const skeletonOverlay = document.createElement("div");
@@ -1218,19 +1306,67 @@
       }
       img.dataset.src = src;
       img.dataset.lazyState = imageState.initialState;
-      const baseImgClass = src.includes("icon") ? "gallery-thumb contain-media" : "gallery-thumb";
+      const baseImgClass = src.includes("icon")
+        ? "gallery-thumb contain-media"
+        : itemKind === "screenshot"
+          ? "gallery-thumb screenshot-media"
+          : "gallery-thumb";
       img.className = imageState.initialState === "loaded" ? `${baseImgClass} is-loaded` : baseImgClass;
+
+      wrap.appendChild(skeletonOverlay);
+
+      if (itemKind === "screenshot") {
+        const aura = document.createElement("span");
+        aura.className = "gallery-aura";
+        aura.setAttribute("aria-hidden", "true");
+        wrap.appendChild(aura);
+
+        const deviceFrame = document.createElement("div");
+        deviceFrame.className = "gallery-device-frame";
+
+        const notch = document.createElement("span");
+        notch.className = "gallery-device-notch";
+        notch.setAttribute("aria-hidden", "true");
+
+        const screen = document.createElement("div");
+        screen.className = "gallery-device-screen";
+        screen.appendChild(img);
+
+        const sheen = document.createElement("span");
+        sheen.className = "gallery-device-sheen";
+        sheen.setAttribute("aria-hidden", "true");
+        screen.appendChild(sheen);
+
+        deviceFrame.appendChild(notch);
+        deviceFrame.appendChild(screen);
+        wrap.appendChild(deviceFrame);
+      } else {
+        wrap.appendChild(img);
+      }
+
+      const badgeText = currentLang === "ar" ? item.badgeAr || "" : item.badgeEn || "";
+      if (badgeText) {
+        const teaserBadge = document.createElement("span");
+        teaserBadge.className = "gallery-teaser-badge";
+        teaserBadge.textContent = badgeText;
+        wrap.appendChild(teaserBadge);
+      }
 
       const zoomTag = document.createElement("span");
       zoomTag.className = "gallery-zoom-tag";
       zoomTag.textContent = t.zoomLabel;
-
-      wrap.appendChild(skeletonOverlay);
-      wrap.appendChild(img);
       wrap.appendChild(zoomTag);
 
       const meta = document.createElement("div");
       meta.className = "gallery-meta";
+
+      const hookText = currentLang === "ar" ? item.hookAr || "" : item.hookEn || "";
+      if (hookText) {
+        const hookPill = document.createElement("span");
+        hookPill.className = "gallery-hook-pill";
+        hookPill.textContent = hookText;
+        meta.appendChild(hookPill);
+      }
 
       const title = document.createElement("h3");
       title.textContent = currentLang === "ar" ? item.titleAr || "" : item.titleEn || "";
@@ -1814,12 +1950,12 @@
       if (event.key === "ArrowRight") stepLightbox(currentLang === "ar" ? -1 : 1);
     });
 
+    setupScrollSpy();
     setupScrollProgressBar();
     setupMobileMenu();
-    setupScrollEnhancements();
-    setupScrollSpy();
     setupScrollReveal();
     setupCardSpotlights();
+    setupLightboxGestures();
     fetchLatestRelease();
   }
 
@@ -1829,16 +1965,48 @@
   }
 
   function setupMobileMenu() {
+    const header = document.getElementById("site-header");
     const toggle = document.getElementById("mobile-menu-toggle");
     const drawer = document.getElementById("mobile-nav-drawer");
     if (!toggle || !drawer) return;
 
+    let closeTimer = null;
+
     const setOpen = (open) => {
-      drawer.classList.toggle("hidden", !open);
+      if (closeTimer) {
+        clearTimeout(closeTimer);
+        closeTimer = null;
+      }
       toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      drawer.setAttribute("aria-hidden", open ? "false" : "true");
       const t = I18N[currentLang];
       if (t) {
         toggle.setAttribute("aria-label", open ? t.menuCloseAria : t.menuOpenAria);
+      }
+
+      if (open) {
+        drawer.classList.remove("hidden");
+        const activate = () => drawer.classList.add("is-open");
+        if (prefersReducedMotion()) {
+          activate();
+        } else if (typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(() => window.requestAnimationFrame(activate));
+        } else {
+          activate();
+        }
+      } else {
+        drawer.classList.remove("is-open");
+        const finalizeHide = () => {
+          if (toggle.getAttribute("aria-expanded") === "true") return;
+          drawer.classList.add("hidden");
+          closeTimer = null;
+        };
+        if (prefersReducedMotion()) {
+          finalizeHide();
+        } else {
+          drawer.addEventListener("transitionend", finalizeHide, { once: true });
+          closeTimer = setTimeout(finalizeHide, 260);
+        }
       }
     };
 
@@ -1849,6 +2017,12 @@
 
     drawer.querySelectorAll("a").forEach((link) => {
       link.addEventListener("click", () => setOpen(false));
+    });
+
+    document.addEventListener("click", (event) => {
+      if (toggle.getAttribute("aria-expanded") !== "true") return;
+      if (header && header.contains(event.target)) return;
+      setOpen(false);
     });
 
     document.addEventListener("keydown", (event) => {
@@ -1865,38 +2039,6 @@
     }, { passive: true });
   }
 
-  function setupScrollEnhancements() {
-    const header = document.getElementById("site-header");
-    const backToTop = document.getElementById("back-to-top-btn");
-    if (!header && !backToTop) return;
-
-    let ticking = false;
-    const sync = () => {
-      const y = window.scrollY || window.pageYOffset || 0;
-      if (header) header.classList.toggle("is-scrolled", y > 24);
-      if (backToTop) backToTop.classList.toggle("is-visible", y > 420);
-      ticking = false;
-    };
-
-    window.addEventListener("scroll", () => {
-      if (ticking) return;
-      ticking = true;
-      if (typeof window.requestAnimationFrame === "function") {
-        window.requestAnimationFrame(sync);
-      } else {
-        sync();
-      }
-    }, { passive: true });
-
-    if (backToTop) {
-      backToTop.addEventListener("click", () => {
-        window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
-      });
-    }
-
-    sync();
-  }
-
   function setupScrollSpy() {
     if (typeof IntersectionObserver !== "function") return;
     const sectionIds = ["features", "about", "screenshots", "releases", "faq", "contact"];
@@ -1908,9 +2050,13 @@
     const navLinks = Array.from(document.querySelectorAll("[data-section]"));
     if (!navLinks.length) return;
 
+    let lastActiveId = "";
+
     const setActive = (id) => {
+      if (id === lastActiveId) return;
+      lastActiveId = id;
       navLinks.forEach((link) => {
-        const active = link.getAttribute("data-section") === id;
+        const active = Boolean(id) && link.getAttribute("data-section") === id;
         link.classList.toggle("is-active", active);
         if (active) {
           link.setAttribute("aria-current", "true");
@@ -1929,10 +2075,20 @@
           setActive(visible[0].target.id);
         }
       },
-      { rootMargin: "-25% 0px -55% 0px", threshold: [0.1, 0.35, 0.6] }
+      { rootMargin: "-20% 0px -55% 0px", threshold: [0, 0.15, 0.4] }
     );
 
     sections.forEach((section) => observer.observe(section));
+
+    scrollSpyController = {
+      handleEdges(scrollTop, maxScroll) {
+        if (scrollTop < 160) {
+          setActive("");
+        } else if (maxScroll > 160 && scrollTop >= maxScroll - 24) {
+          setActive(sectionIds[sectionIds.length - 1]);
+        }
+      }
+    };
   }
 
   function setupScrollReveal() {
@@ -1953,7 +2109,7 @@
           }
         });
       },
-      { rootMargin: "0px 0px -8% 0px", threshold: 0.08 }
+      { rootMargin: "0px 0px -4% 0px", threshold: 0.01 }
     );
 
     items.forEach((el) => {
@@ -1977,12 +2133,26 @@
       let rafId = 0;
       let nextX = 50;
       let nextY = 50;
+      let cachedRect = null;
+      let cachedVersion = -1;
+
+      const refreshRect = () => {
+        cachedRect = surface.getBoundingClientRect();
+        cachedVersion = scrollMetricsVersion;
+      };
+
+      surface.addEventListener("pointerenter", refreshRect, { passive: true });
+      surface.addEventListener("pointerleave", () => {
+        cachedRect = null;
+      }, { passive: true });
 
       surface.addEventListener("pointermove", (event) => {
-        const rect = surface.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        nextX = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
-        nextY = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
+        if (!cachedRect || cachedVersion !== scrollMetricsVersion) {
+          refreshRect();
+        }
+        if (!cachedRect.width || !cachedRect.height) return;
+        nextX = Math.max(0, Math.min(100, ((event.clientX - cachedRect.left) / cachedRect.width) * 100));
+        nextY = Math.max(0, Math.min(100, ((event.clientY - cachedRect.top) / cachedRect.height) * 100));
         if (rafId) return;
         rafId = window.requestAnimationFrame(() => {
           surface.style.setProperty("--mx", `${nextX.toFixed(1)}%`);
@@ -1991,6 +2161,37 @@
         });
       }, { passive: true });
     });
+  }
+
+  function setupLightboxGestures() {
+    const stage = document.getElementById("lightbox-stage");
+    if (!stage) return;
+
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+
+    stage.addEventListener("pointerdown", (event) => {
+      if (activeLightboxIndex < 0) return;
+      tracking = true;
+      startX = event.clientX;
+      startY = event.clientY;
+    }, { passive: true });
+
+    const cancelTracking = () => {
+      tracking = false;
+    };
+
+    stage.addEventListener("pointercancel", cancelTracking, { passive: true });
+    stage.addEventListener("pointerup", (event) => {
+      if (!tracking || activeLightboxIndex < 0) return;
+      tracking = false;
+      const dx = event.clientX - startX;
+      const dy = event.clientY - startY;
+      if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+      const goNext = currentLang === "ar" ? dx > 0 : dx < 0;
+      stepLightbox(goNext ? 1 : -1);
+    }, { passive: true });
   }
 
   if (typeof module !== "undefined" && module.exports) {

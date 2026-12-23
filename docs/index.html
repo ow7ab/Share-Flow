@@ -89,17 +89,17 @@
           aria-expanded="false"
           aria-controls="mobile-nav-drawer"
         >
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-            <line x1="4" y1="7" x2="20" y2="7" />
-            <line x1="4" y1="12" x2="20" y2="12" />
-            <line x1="4" y1="17" x2="20" y2="17" />
+          <svg class="mobile-menu-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <line class="menu-line menu-line-1" x1="4" y1="7" x2="20" y2="7" />
+            <line class="menu-line menu-line-2" x1="4" y1="12" x2="20" y2="12" />
+            <line class="menu-line menu-line-3" x1="4" y1="17" x2="20" y2="17" />
           </svg>
         </button>
       </div>
     </nav>
 
     <!-- Mobile Slide-Down Glass Drawer -->
-    <div id="mobile-nav-drawer" class="mobile-nav-drawer container hidden" aria-label="Mobile Navigation">
+    <div id="mobile-nav-drawer" class="mobile-nav-drawer container hidden" aria-label="Mobile Navigation" aria-hidden="true">
       <a href="#features" id="mobile-nav-features" data-section="features">المميزات</a>
       <a href="#about" id="mobile-nav-about" data-section="about">عن التطبيق</a>
       <a href="#screenshots" id="mobile-nav-gallery" data-section="screenshots">واجهة التطبيق</a>
@@ -723,8 +723,10 @@
   <button
     type="button"
     id="back-to-top-btn"
-    class="back-to-top hidden"
+    class="back-to-top"
     aria-label="العودة إلى أعلى الصفحة"
+    aria-hidden="true"
+    tabindex="-1"
   >
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M12 19V5M5 12l7-7 7 7" />
