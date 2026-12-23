@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Top Reading / Scroll Progress Bar -->
+  <!-- Top GPU-Composited Reading / Scroll Progress Bar -->
   <div
     id="scroll-progress-bar"
     class="scroll-progress-track"
@@ -31,25 +31,29 @@
     <div id="scroll-progress-fill" class="scroll-progress-fill"></div>
   </div>
 
-  <!-- Ambient Liquid Glass Lighting Backdrop (Official 4-Color Palette) -->
+  <!-- Next-Gen Spatial Backdrop: Architectural Micro-Grid + Aurora Mesh (Official 4-Color Palette) -->
   <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-grid"></div>
     <span class="ambient-orb orb-primary"></span>
     <span class="ambient-orb orb-secondary"></span>
     <span class="ambient-orb orb-accent"></span>
+    <span class="ambient-beam"></span>
   </div>
 
-  <!-- Floating Glass Header -->
-  <header class="site-header">
+  <!-- Floating Dynamic Island Header -->
+  <header class="site-header" id="site-header">
     <nav class="glass-nav container" aria-label="Primary Navigation">
       <a href="#top" class="brand" aria-label="Share Flow Home">
-        <img
-          src="assets/shareflow-icon.png"
-          alt="Share Flow"
-          class="brand-logo"
-          width="46"
-          height="46"
-          decoding="async"
-        />
+        <span class="brand-logo-frame">
+          <img
+            src="assets/shareflow-icon.png"
+            alt="Share Flow"
+            class="brand-logo"
+            width="42"
+            height="42"
+            decoding="async"
+          />
+        </span>
         <div class="brand-text">
           <span class="brand-title">Share Flow</span>
           <span class="brand-subtitle" id="brand-subtitle">مشاركة ملفات سريعة بلا إعلانات • أندرويد</span>
@@ -57,12 +61,12 @@
       </a>
 
       <div class="nav-links" id="nav-links">
-        <a href="#features" id="nav-features">المميزات</a>
-        <a href="#about" id="nav-about">عن التطبيق</a>
-        <a href="#screenshots" id="nav-gallery">واجهة التطبيق</a>
-        <a href="#releases" id="nav-releases">الإصدارات</a>
-        <a href="#faq" id="nav-faq">الأسئلة الشائعة</a>
-        <a href="#contact" id="nav-contact">تواصل معي</a>
+        <a href="#features" id="nav-features" data-section="features">المميزات</a>
+        <a href="#about" id="nav-about" data-section="about">عن التطبيق</a>
+        <a href="#screenshots" id="nav-gallery" data-section="screenshots">واجهة التطبيق</a>
+        <a href="#releases" id="nav-releases" data-section="releases">الإصدارات</a>
+        <a href="#faq" id="nav-faq" data-section="faq">الأسئلة الشائعة</a>
+        <a href="#contact" id="nav-contact" data-section="contact">تواصل معي</a>
       </div>
 
       <div class="nav-actions">
@@ -77,174 +81,288 @@
           <span class="theme-toggle-label" id="theme-toggle-label">فاتح</span>
         </button>
         <button type="button" id="lang-toggle" class="glass-pill-btn" aria-label="Switch Language">English</button>
+        <button
+          type="button"
+          id="mobile-menu-toggle"
+          class="glass-pill-btn mobile-menu-btn"
+          aria-label="فتح قائمة التنقل"
+          aria-expanded="false"
+          aria-controls="mobile-nav-drawer"
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
       </div>
     </nav>
+
+    <!-- Mobile Slide-Down Glass Drawer -->
+    <div id="mobile-nav-drawer" class="mobile-nav-drawer container hidden" aria-label="Mobile Navigation">
+      <a href="#features" id="mobile-nav-features" data-section="features">المميزات</a>
+      <a href="#about" id="mobile-nav-about" data-section="about">عن التطبيق</a>
+      <a href="#screenshots" id="mobile-nav-gallery" data-section="screenshots">واجهة التطبيق</a>
+      <a href="#releases" id="mobile-nav-releases" data-section="releases">الإصدارات</a>
+      <a href="#faq" id="mobile-nav-faq" data-section="faq">الأسئلة الشائعة</a>
+      <a href="#contact" id="mobile-nav-contact" data-section="contact">تواصل معي</a>
+    </div>
   </header>
 
   <main id="top" class="container">
-    <!-- 1. HERO SECTION -->
-    <section class="hero-grid" aria-labelledby="hero-title">
-      <div class="hero-content glass-panel">
-        <div class="hero-badges">
-          <span class="pill-badge badge-light" id="hero-eyebrow">هل مللت من الإعلانات المزعجة في تطبيقات مشاركة الملفات؟</span>
-          <span class="pill-badge badge-secondary" id="official-badge">الموقع الرسمي • خالي تماماً من الإعلانات</span>
+    <!-- 1. HERO SECTION — Editorial Asymmetric Flagship Launchpad -->
+    <section class="hero-section" aria-labelledby="hero-title">
+      <div class="hero-grid">
+        <div class="hero-content glass-panel spotlight-surface">
+          <div class="hero-badges">
+            <span class="pill-badge badge-light" id="hero-eyebrow">هل مللت من الإعلانات المزعجة في تطبيقات مشاركة الملفات؟</span>
+            <span class="pill-badge badge-secondary" id="official-badge">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span id="official-badge-text">الموقع الرسمي • خالي تماماً من الإعلانات</span>
+            </span>
+          </div>
+
+          <h1 id="hero-title">جرّب Share Flow. شارك ملفاتك بسهولة، بسرعة، وبتجربة أكثر راحة.</h1>
+
+          <p class="hero-desc" id="hero-desc">
+            تجربة مشاركة ملفات مصممة لتكون بسيطة وسلسة، دون تشتيت غير ضروري. انقل الصور والفيديوهات والتطبيقات والمستندات مباشرة عبر Wi-Fi ورمز QR بلا إنترنت.
+          </p>
+
+          <div class="hero-cta-row">
+            <a
+              id="download-apk-btn"
+              class="btn-primary-brand"
+              aria-disabled="true"
+              rel="noopener noreferrer"
+            >جاري تجهيز تحميل Share Flow…</a>
+
+            <a href="#features" id="discover-features-btn" class="btn-glass-secondary">
+              اكتشف المميزات
+            </a>
+          </div>
+
+          <div id="download-feedback" class="download-feedback hidden" role="status" aria-live="polite"></div>
+
+          <!-- Pure Fact-Based Highlight Counters (Zero Fabricated Metrics) -->
+          <div class="hero-facts-strip" aria-label="Core specs">
+            <div class="fact-tile">
+              <span class="fact-value">0%</span>
+              <span class="fact-label" id="stat-ads-label">إعلانات وتتبع</span>
+            </div>
+            <div class="fact-tile">
+              <span class="fact-value">AES-256</span>
+              <span class="fact-label" id="stat-crypto-label">تشفير النقل</span>
+            </div>
+            <div class="fact-tile">
+              <span class="fact-value">SHA-256</span>
+              <span class="fact-label" id="stat-verify-label">تحقق السلامة</span>
+            </div>
+            <div class="fact-tile">
+              <span class="fact-value">API 24+</span>
+              <span class="fact-label" id="stat-sdk-label">دعم أندرويد</span>
+            </div>
+          </div>
+
+          <!-- Live Release Telemetry Command Deck -->
+          <div class="release-console">
+            <div class="console-top-row">
+              <div id="status-banner" class="status-banner status-loading" role="status" aria-live="polite">
+                <span id="status-spinner" class="spinner" aria-hidden="true"></span>
+                <span id="status-text">جاري التحقق من أحدث إصدار رسمي موقّع (Share-Flow.apk)…</span>
+              </div>
+
+              <div class="utility-actions">
+                <button type="button" id="retry-btn" class="btn-glass-small hidden">إعادة الفحص</button>
+                <button type="button" id="copy-sha-btn" class="btn-glass-small hidden">نسخ SHA-256</button>
+              </div>
+            </div>
+
+            <p id="private-hint" class="status-subhint hidden"></p>
+
+            <div class="meta-grid">
+              <div class="meta-card">
+                <span class="meta-label" id="meta-version-label">رقم الإصدار</span>
+                <span class="meta-value" id="meta-version-value">…</span>
+              </div>
+              <div class="meta-card hidden" id="meta-prev-version-card">
+                <span class="meta-label" id="meta-prev-version-label">الإصدار السابق</span>
+                <span class="meta-value" id="meta-prev-version-value">—</span>
+              </div>
+              <div class="meta-card">
+                <span class="meta-label" id="meta-size-label">حجم الملف</span>
+                <span class="meta-value" id="meta-size-value">…</span>
+              </div>
+              <div class="meta-card">
+                <span class="meta-label" id="meta-updated-label">تاريخ آخر تحديث</span>
+                <span class="meta-value" id="meta-updated-value">…</span>
+              </div>
+              <div class="meta-card meta-card-wide">
+                <span class="meta-label" id="meta-package-label">صيغة التثبيت</span>
+                <span class="meta-value" id="meta-package-value">Share-Flow.apk (مباشر بدون ZIP)</span>
+              </div>
+            </div>
+
+            <div class="meta-card sha-card hidden" id="meta-sha-card">
+              <span class="meta-label" id="meta-sha-label">بصمة التحقق الأمني SHA-256</span>
+              <span class="meta-value mono" id="meta-sha-value"></span>
+            </div>
+
+            <div class="meta-card release-notes-card hidden" id="release-notes-card">
+              <span class="meta-label" id="release-notes-label">سجل التغييرات في هذا الإصدار</span>
+              <ul class="changelog-list" id="release-notes-list"></ul>
+            </div>
+          </div>
         </div>
 
-        <h1 id="hero-title">جرّب Share Flow. شارك ملفاتك بسهولة، بسرعة، وبتجربة أكثر راحة.</h1>
-
-        <p class="hero-desc" id="hero-desc">
-          تجربة مشاركة ملفات مصممة لتكون بسيطة وسلسة، دون تشتيت غير ضروري. انقل الصور والفيديوهات والتطبيقات والمستندات مباشرة عبر Wi-Fi ورمز QR بلا إنترنت.
-        </p>
-
-        <div class="hero-cta-row">
-          <a
-            id="download-apk-btn"
-            class="btn-primary-brand"
-            aria-disabled="true"
-            rel="noopener noreferrer"
-          >جاري تجهيز تحميل Share Flow…</a>
-
-          <a href="#features" id="discover-features-btn" class="btn-glass-secondary">
-            اكتشف المميزات
-          </a>
-        </div>
-
-        <div id="download-feedback" class="download-feedback hidden" role="status" aria-live="polite"></div>
-
-        <!-- Live Release Status & Download Telemetry -->
-        <div class="release-console">
-          <div id="status-banner" class="status-banner status-loading" role="status" aria-live="polite">
-            <span id="status-spinner" class="spinner" aria-hidden="true"></span>
-            <span id="status-text">جاري التحقق من أحدث إصدار رسمي موقّع (Share-Flow.apk)…</span>
-          </div>
-
-          <p id="private-hint" class="status-subhint hidden"></p>
-
-          <div class="utility-actions">
-            <button type="button" id="retry-btn" class="btn-glass-small hidden">إعادة الفحص</button>
-            <button type="button" id="copy-sha-btn" class="btn-glass-small hidden">نسخ SHA-256</button>
-          </div>
-
-          <div class="meta-grid">
-            <div class="meta-card">
-              <span class="meta-label" id="meta-version-label">رقم الإصدار</span>
-              <span class="meta-value" id="meta-version-value">…</span>
-            </div>
-            <div class="meta-card hidden" id="meta-prev-version-card">
-              <span class="meta-label" id="meta-prev-version-label">الإصدار السابق</span>
-              <span class="meta-value" id="meta-prev-version-value">—</span>
-            </div>
-            <div class="meta-card">
-              <span class="meta-label" id="meta-size-label">حجم الملف</span>
-              <span class="meta-value" id="meta-size-value">…</span>
-            </div>
-            <div class="meta-card">
-              <span class="meta-label" id="meta-updated-label">تاريخ آخر تحديث</span>
-              <span class="meta-value" id="meta-updated-value">…</span>
-            </div>
-            <div class="meta-card">
-              <span class="meta-label" id="meta-package-label">صيغة التثبيت</span>
-              <span class="meta-value" id="meta-package-value">Share-Flow.apk (مباشر بدون ZIP)</span>
-            </div>
-          </div>
-
-          <div class="meta-card hidden" id="meta-sha-card">
-            <span class="meta-label" id="meta-sha-label">بصمة التحقق الأمني SHA-256</span>
-            <span class="meta-value mono" id="meta-sha-value"></span>
-          </div>
-
-          <div class="meta-card release-notes-card hidden" id="release-notes-card">
-            <span class="meta-label" id="release-notes-label">سجل التغييرات في هذا الإصدار</span>
-            <ul class="changelog-list" id="release-notes-list"></ul>
-          </div>
-        </div>
-      </div>
-
-      <!-- Hero Visual Spotlight Card -->
-      <aside class="hero-visual glass-panel" aria-label="Share Flow Visual Preview">
-        <div class="visual-stage">
-          <img
-            src="assets/shareflow-hero.webp"
-            alt="Share Flow Local Transfer Engine"
-            class="visual-backdrop"
-            width="1376"
-            height="768"
-            loading="eager"
-            decoding="async"
-            fetchpriority="high"
-          />
-          <div class="visual-overlay">
+        <!-- Hero Visual Spotlight Stage — Orbital Signal Radar + Glass Device Framing -->
+        <aside class="hero-visual glass-panel spotlight-surface" aria-label="Share Flow Visual Preview">
+          <div class="visual-stage">
             <img
-              src="assets/shareflow-icon.png"
-              alt="Share Flow Logo"
-              class="spotlight-icon"
-              width="112"
-              height="112"
+              src="assets/shareflow-hero.webp"
+              alt="Share Flow Local Transfer Engine"
+              class="visual-backdrop"
+              width="1376"
+              height="768"
+              loading="eager"
               decoding="async"
+              fetchpriority="high"
             />
-            <h2 class="spotlight-title">Share Flow</h2>
-            <p class="spotlight-tagline" id="spotlight-tagline">
-              نقل محلي مشفّر • تثبيت مباشر • تحديث تلقائي
-            </p>
-            <div class="spotlight-chips">
-              <span class="mini-chip" id="chip-adfree">0% إعلانات</span>
-              <span class="mini-chip" id="chip-offline">بدون إنترنت</span>
-              <span class="mini-chip" id="chip-encrypted">AES-256-GCM</span>
-              <span class="mini-chip" id="chip-android">Android 7.0+</span>
+            <div class="visual-overlay">
+              <div class="orbital-hub" aria-hidden="true">
+                <span class="orbit-ring orbit-ring-1"></span>
+                <span class="orbit-ring orbit-ring-2"></span>
+                <span class="orbit-ring orbit-ring-3"></span>
+                <span class="orbit-node orbit-node-a"></span>
+                <span class="orbit-node orbit-node-b"></span>
+                <div class="spotlight-icon-glow">
+                  <img
+                    src="assets/shareflow-icon.png"
+                    alt="Share Flow Logo"
+                    class="spotlight-icon"
+                    width="112"
+                    height="112"
+                    decoding="async"
+                  />
+                </div>
+              </div>
+
+              <div class="spotlight-copy">
+                <h2 class="spotlight-title">Share Flow</h2>
+                <p class="spotlight-tagline" id="spotlight-tagline">
+                  نقل محلي مشفّر • تثبيت مباشر • تحديث تلقائي
+                </p>
+              </div>
+
+              <div class="spotlight-chips">
+                <span class="mini-chip" id="chip-adfree">0% إعلانات</span>
+                <span class="mini-chip" id="chip-offline">بدون إنترنت</span>
+                <span class="mini-chip" id="chip-encrypted">AES-256-GCM</span>
+                <span class="mini-chip" id="chip-android">Android 7.0+</span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="auto-update-pill">
-          <span class="pulse-dot" aria-hidden="true"></span>
-          <span id="auto-update-note">
-            متصل تلقائياً بالتطبيق عبر version.json — لا حاجة لإدخال أي رابط يدوياً.
-          </span>
-        </div>
-      </aside>
+          <div class="auto-update-pill">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span id="auto-update-note">
+              متصل تلقائياً بالتطبيق عبر version.json — لا حاجة لإدخال أي رابط يدوياً.
+            </span>
+          </div>
+        </aside>
+      </div>
     </section>
 
-    <!-- 2. FEATURES SECTION -->
-    <section id="features" class="section-block" aria-labelledby="features-heading">
+    <!-- 2. FEATURES BENTO GRID SECTION -->
+    <section id="features" class="section-block reveal-on-scroll" aria-labelledby="features-heading">
       <div class="section-head">
         <span class="section-kicker" id="features-kicker">مميزات حقيقية مبنية داخل التطبيق</span>
         <h2 id="features-heading">لماذا يختار المستخدمون Share Flow؟</h2>
         <p id="features-lead">كل ميزة هنا موجودة فعلياً داخل تطبيق أندرويد ومصممة لراحتك وخصوصيتك.</p>
       </div>
 
-      <div class="features-grid">
-        <article class="glass-card feature-card">
-          <div class="feature-icon icon-primary" aria-hidden="true">⇄</div>
+      <div class="features-grid bento-features">
+        <article class="glass-card feature-card feature-bento-wide spotlight-surface">
+          <div class="feature-top-row">
+            <div class="feature-icon icon-primary" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </div>
+            <span class="bento-chip" id="bento-tag-speed">Wi-Fi Direct • Hotspot</span>
+          </div>
           <h3 id="feat-title-1">إرسال واستقبال محلي فائق السرعة</h3>
           <p id="feat-desc-1">شارك ملفاتك مباشرة عبر Wi-Fi المحلي أو Wi-Fi Direct أو نقطة الاتصال دون استهلاك رصيد الإنترنت.</p>
+          <div class="bento-signal-art" aria-hidden="true">
+            <span class="signal-bar s1"></span>
+            <span class="signal-bar s2"></span>
+            <span class="signal-bar s3"></span>
+            <span class="signal-bar s4"></span>
+            <span class="signal-bar s5"></span>
+            <span class="signal-line"></span>
+            <span class="signal-dot"></span>
+          </div>
         </article>
 
-        <article class="glass-card feature-card">
-          <div class="feature-icon icon-secondary" aria-hidden="true">✦</div>
+        <article class="glass-card feature-card spotlight-surface">
+          <div class="feature-icon icon-secondary" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l2.6 5.3L20 9.1l-4 3.9.9 5.4-4.9-2.6-4.9 2.6.9-5.4-4-3.9 5.4-.8L12 3z" />
+            </svg>
+          </div>
           <h3 id="feat-title-2">تجربة نظيفة خالية تماماً من الإعلانات</h3>
           <p id="feat-desc-2">لا إعلانات منبثقة ولا شاشات مزعجة — افتح التطبيق وابدأ الإرسال أو الاستقبال مباشرة بتركيز كامل.</p>
         </article>
 
-        <article class="glass-card feature-card">
-          <div class="feature-icon icon-accent" aria-hidden="true">▣</div>
+        <article class="glass-card feature-card spotlight-surface">
+          <div class="feature-icon icon-accent" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <path d="M14 14h3v3h-3zM20 14v3M17 20h3M14 20h.01" />
+            </svg>
+          </div>
           <h3 id="feat-title-3">ربط فوري عبر رمز QR</h3>
           <p id="feat-desc-3">امسح رمز QR من الجهاز المستقبِل ليتم الاتصال فوراً بوضوح وأمان دون إعدادات معقدة.</p>
         </article>
 
-        <article class="glass-card feature-card">
-          <div class="feature-icon icon-primary" aria-hidden="true">▤</div>
+        <article class="glass-card feature-card spotlight-surface">
+          <div class="feature-icon icon-primary" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+              <path d="M8 13h8" />
+            </svg>
+          </div>
           <h3 id="feat-title-4">دعم شامل لجميع أنواع ملفاتك</h3>
           <p id="feat-desc-4">يدعم الصور، الفيديوهات، الصوتيات، المستندات، المجلدات، والتطبيقات المثبّتة (بما فيها Split APKs).</p>
         </article>
 
-        <article class="glass-card feature-card">
-          <div class="feature-icon icon-secondary" aria-hidden="true">◈</div>
+        <article class="glass-card feature-card feature-bento-wide spotlight-surface">
+          <div class="feature-top-row">
+            <div class="feature-icon icon-secondary" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2l8 4v6c0 5-3.4 9.5-8 10-4.6-.5-8-5-8-10V6l8-4z" />
+                <path d="M9 12l2 2 4-4" />
+              </svg>
+            </div>
+            <span class="bento-chip" id="bento-tag-security">AES-256-GCM • SHA-256</span>
+          </div>
           <h3 id="feat-title-5">أمان وتشفير وخصوصية عالية</h3>
           <p id="feat-desc-5">تشفير AES-256-GCM أثناء النقل، تحقق SHA-256 لسلامة كل ملف، وخزنة خاصة محمية بقفل الجهاز.</p>
+          <div class="security-pills-row" aria-hidden="true">
+            <span class="sec-pill">TLS / GCM</span>
+            <span class="sec-pill">Biometric Vault</span>
+            <span class="sec-pill">Zero Ad SDKs</span>
+          </div>
         </article>
 
-        <article class="glass-card feature-card">
-          <div class="feature-icon icon-accent" aria-hidden="true">↻</div>
+        <article class="glass-card feature-card spotlight-surface">
+          <div class="feature-icon icon-accent" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <path d="M21 3v6h-6" />
+            </svg>
+          </div>
           <h3 id="feat-title-6">تحديثات تلقائية آمنة من داخل التطبيق</h3>
           <p id="feat-desc-6">اضغط «التحقق من التحديثات» داخل الإعدادات ليفحص التطبيق أحدث إصدار ويتحقق من SHA-256 والشهادة تلقائياً.</p>
         </article>
@@ -254,7 +372,7 @@
     <!-- 2.5 ABOUT SECTION (AboutSection Component: App Info, Developers & License) -->
     <section
       id="about"
-      class="section-block about-section"
+      class="section-block about-section reveal-on-scroll"
       data-component="AboutSection"
       aria-labelledby="about-heading"
     >
@@ -265,9 +383,15 @@
       </div>
 
       <div class="about-grid">
-        <article class="glass-panel about-card">
+        <article class="glass-panel about-card spotlight-surface">
+          <span class="about-index" aria-hidden="true">01</span>
           <div class="about-card-head">
-            <div class="feature-icon icon-primary" aria-hidden="true">◉</div>
+            <div class="feature-icon icon-primary" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="2" width="12" height="20" rx="3" />
+                <line x1="12" y1="18" x2="12.01" y2="18" />
+              </svg>
+            </div>
             <div>
               <span class="about-card-eyebrow" id="about-app-tag">عن التطبيق</span>
               <h3 id="about-app-title">تطبيق Share Flow لأندرويد</h3>
@@ -282,9 +406,15 @@
           </ul>
         </article>
 
-        <article class="glass-panel about-card">
+        <article class="glass-panel about-card spotlight-surface">
+          <span class="about-index" aria-hidden="true">02</span>
           <div class="about-card-head">
-            <div class="feature-icon icon-secondary" aria-hidden="true">⌘</div>
+            <div class="feature-icon icon-secondary" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="16 18 22 12 16 6" />
+                <polyline points="8 6 2 12 8 18" />
+              </svg>
+            </div>
             <div>
               <span class="about-card-eyebrow" id="about-dev-tag">المطورون</span>
               <h3 id="about-dev-title">فريق تطوير Share Flow (ow7ab)</h3>
@@ -306,9 +436,16 @@
           >صفحة الإصدارات الرسمية على GitHub ↗</a>
         </article>
 
-        <article class="glass-panel about-card">
+        <article class="glass-panel about-card spotlight-surface">
+          <span class="about-index" aria-hidden="true">03</span>
           <div class="about-card-head">
-            <div class="feature-icon icon-accent" aria-hidden="true">§</div>
+            <div class="feature-icon icon-accent" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="9" y1="15" x2="15" y2="15" />
+              </svg>
+            </div>
             <div>
               <span class="about-card-eyebrow" id="about-license-tag">رخصة الاستخدام</span>
               <h3 id="about-license-title">ترخيص مجاني للاستخدام الشخصي</h3>
@@ -327,7 +464,7 @@
     </section>
 
     <!-- 3. VISUAL GALLERY & REAL APP MODULES SECTION -->
-    <section id="screenshots" class="section-block" aria-labelledby="gallery-heading">
+    <section id="screenshots" class="section-block reveal-on-scroll" aria-labelledby="gallery-heading">
       <div class="section-head">
         <span class="section-kicker" id="gallery-kicker">الهوية ولقطات المشروع</span>
         <h2 id="gallery-heading">معرض صور ومكونات Share Flow</h2>
@@ -362,30 +499,51 @@
       </div>
 
       <div class="screens-summary-grid">
-        <div class="glass-card module-pill-card">
+        <div class="glass-card module-pill-card spotlight-surface">
+          <span class="module-mini-icon icon-primary" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </span>
           <strong id="mod-1-title">الرئيسية (إرسال / استقبال)</strong>
           <span id="mod-1-desc">وصول فوري لزرَي الإرسال والاستقبال وآخر التحويلات من أعلى الشاشة.</span>
         </div>
-        <div class="glass-card module-pill-card">
+        <div class="glass-card module-pill-card spotlight-surface">
+          <span class="module-mini-icon icon-secondary" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          </span>
           <strong id="mod-2-title">مدير الملفات والوسائط والتطبيقات</strong>
           <span id="mod-2-desc">تصفح منظم للصور، الفيديوهات، الموسيقى، المستندات، والتطبيقات المثبّتة.</span>
         </div>
-        <div class="glass-card module-pill-card">
+        <div class="glass-card module-pill-card spotlight-surface">
+          <span class="module-mini-icon icon-accent" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          </span>
           <strong id="mod-3-title">الأدوات والخزنة الخاصة</strong>
           <span id="mod-3-desc">محلل التخزين، الخزنة المشفّرة، ومشغل الوسائط المدمج داخل التطبيق.</span>
         </div>
-        <div class="glass-card module-pill-card">
+        <div class="glass-card module-pill-card spotlight-surface">
+          <span class="module-mini-icon icon-primary" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </span>
           <strong id="mod-4-title">الإعدادات والتحديث السحابي</strong>
           <span id="mod-4-desc">تبديل اللغة والمظهر والتحقق التلقائي من تحديثات Share Flow بضغطة واحدة.</span>
         </div>
       </div>
     </section>
 
-    <!-- 4. INSTALL STEPS & RELEASE HISTORY SECTION -->
-    <section id="releases" class="section-block two-col-grid" aria-labelledby="install-title">
-      <article class="glass-panel panel-pad">
-        <h2 id="install-title">خطوات التثبيت والتحديث الآمن على أندرويد</h2>
-        <ol class="steps-list">
+    <!-- 4. INSTALL TIMELINE & RELEASE LEDGER SECTION -->
+    <section id="releases" class="section-block two-col-grid reveal-on-scroll" aria-labelledby="install-title">
+      <article class="glass-panel panel-pad spotlight-surface">
+        <div class="panel-heading-row">
+          <span class="panel-icon icon-primary" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          </span>
+          <h2 id="install-title">خطوات التثبيت والتحديث الآمن على أندرويد</h2>
+        </div>
+        <ol class="steps-list timeline-steps">
           <li id="inst-1">اضغط زر «تحميل Share Flow» لتنزيل ملف Share-Flow.apk مباشرة دون أي ملفات ZIP.</li>
           <li id="inst-2">افتح ملف Share-Flow.apk فور اكتمال التحميل من إشعارات المتصفح أو مجلد التنزيلات.</li>
           <li id="inst-3">عند الطلب لأول مرة، اسمح بتثبيت التطبيقات من هذا المصدر في إعدادات Android.</li>
@@ -393,15 +551,23 @@
         </ol>
       </article>
 
-      <article class="glass-panel panel-pad" aria-labelledby="history-title">
-        <h2 id="history-title">سجل الإصدارات السابقة</h2>
+      <article class="glass-panel panel-pad spotlight-surface" aria-labelledby="history-title">
+        <div class="panel-heading-row">
+          <span class="panel-icon icon-accent" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <polyline points="12 7 12 12 15 15" />
+            </svg>
+          </span>
+          <h2 id="history-title">سجل الإصدارات السابقة</h2>
+        </div>
         <p class="section-subcopy" id="history-subtitle">تتحدّث هذه القائمة تلقائياً مع كل إصدار رسمي موقّع جديد.</p>
         <div id="history-list" class="history-list"></div>
       </article>
     </section>
 
     <!-- 5. FAQ SECTION -->
-    <section id="faq" class="section-block" aria-labelledby="faq-heading">
+    <section id="faq" class="section-block reveal-on-scroll" aria-labelledby="faq-heading">
       <div class="section-head">
         <span class="section-kicker" id="faq-kicker">إجابات واضحة ومباشرة</span>
         <h2 id="faq-heading">الأسئلة الشائعة</h2>
@@ -448,11 +614,11 @@
     <!-- 6. CONTACT ME & OFFICIAL SOCIAL MEDIA SECTION -->
     <section
       id="contact"
-      class="section-block contact-section"
+      class="section-block contact-section reveal-on-scroll"
       data-component="ContactSection"
       aria-labelledby="contact-heading"
     >
-      <div class="glass-panel contact-panel">
+      <div class="glass-panel contact-panel spotlight-surface">
         <div class="contact-accent-bar" aria-hidden="true"></div>
         <div class="section-head contact-head">
           <span class="section-kicker" id="contact-kicker">قنوات التواصل الرسمية</span>
@@ -469,6 +635,7 @@
             rel="noopener noreferrer"
             aria-label="فتح حساب فيسبوك ow7ab"
           >
+            <span class="contact-arrow" aria-hidden="true">↗</span>
             <span class="contact-icon-badge contact-badge-ruby" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
                 <path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06C2 17.08 5.66 21.24 10.44 22v-7.03H7.9v-2.91h2.54V9.84c0-2.52 1.49-3.91 3.78-3.91 1.09 0 2.23.19 2.23.19V8.6h-1.26c-1.24 0-1.63.77-1.63 1.57v1.89h2.78l-.44 2.91h-2.34V22C18.34 21.24 22 17.08 22 12.06Z" />
@@ -486,6 +653,7 @@
             rel="noopener noreferrer"
             aria-label="فتح الملف الشخصي على لينكدإن ow7ab"
           >
+            <span class="contact-arrow" aria-hidden="true">↗</span>
             <span class="contact-icon-badge contact-badge-coral" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
                 <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-10.66 15.34v-8.17H5.62v8.17h2.72M6.98 9.05a1.58 1.58 0 0 0 1.58-1.58A1.58 1.58 0 0 0 6.98 5.89 1.58 1.58 0 0 0 5.4 7.47a1.58 1.58 0 0 0 1.58 1.58m11.36 9.29v-4.48c0-2.4-1.28-3.92-3.45-3.92-1.41 0-2.2.78-2.58 1.41v-1.18H9.67c.03.77 0 8.17 0 8.17h2.64v-4.56c0-.25.02-.49.09-.67.2-.49.66-.99 1.43-.99 1.01 0 1.41.77 1.41 1.89v4.33h3.1Z" />
@@ -503,6 +671,7 @@
             rel="noopener noreferrer"
             aria-label="بدء محادثة واتساب مع +249963003301"
           >
+            <span class="contact-arrow" aria-hidden="true">↗</span>
             <span class="contact-icon-badge contact-badge-peach" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
                 <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.85 9.85 0 0 0 12.04 2m.01 1.67c2.2 0 4.26.86 5.82 2.42a8.2 8.2 0 0 1 2.41 5.83c0 4.54-3.7 8.23-8.24 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.18 8.18 0 0 1-1.25-4.38c0-4.54 3.69-8.24 8.24-8.24M8.53 7.33c-.16 0-.43.06-.66.31-.22.25-.87.86-.87 2.07 0 1.22.89 2.39 1 2.56.14.17 1.76 2.67 4.25 3.73.59.27 1.05.42 1.41.53.59.19 1.13.16 1.56.1.48-.07 1.46-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.07-.1-.23-.16-.48-.27-.25-.14-1.47-.74-1.69-.82-.23-.08-.37-.12-.56.12-.16.25-.64.81-.78.97-.15.17-.29.19-.53.07-.26-.13-1.06-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.12-.24-.01-.39.11-.5.11-.11.27-.29.37-.44.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.11-.56-1.35-.77-1.84-.2-.48-.4-.42-.56-.43-.14 0-.3-.01-.47-.01Z" />
@@ -518,6 +687,7 @@
             href="mailto:oaw7ab@gmail.com"
             aria-label="إرسال بريد إلكتروني إلى oaw7ab@gmail.com"
           >
+            <span class="contact-arrow" aria-hidden="true">↗</span>
             <span class="contact-icon-badge contact-badge-cream" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" focusable="false">
                 <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2Zm-.4 4.25-7.07 4.42c-.32.2-.74.2-1.06 0L4.4 8.25c-.25-.16-.4-.43-.4-.72 0-.67.73-1.07 1.3-.72L12 11l6.7-4.19c.57-.35 1.3.05 1.3.72 0 .29-.15.56-.4.72Z" />
@@ -548,6 +718,18 @@
       </div>
     </footer>
   </main>
+
+  <!-- Floating Back-to-Top Glass Pill -->
+  <button
+    type="button"
+    id="back-to-top-btn"
+    class="back-to-top hidden"
+    aria-label="العودة إلى أعلى الصفحة"
+  >
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  </button>
 
   <!-- Interactive Lightbox Modal for Gallery -->
   <div

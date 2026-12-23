@@ -153,7 +153,16 @@
       contactWhatsappAria: "بدء محادثة واتساب مع +249963003301",
       contactEmailAria: "إرسال بريد إلكتروني إلى oaw7ab@gmail.com",
       footer: "Share Flow — ملفاتك على أجهزتك وتحت تحكمك الكامل.",
-      footerMeta: "HTTPS • ملف APK رسمي موقّع • بدون إعلانات"
+      footerMeta: "HTTPS • ملف APK رسمي موقّع • بدون إعلانات",
+      statAdsLabel: "إعلانات وتتبع",
+      statCryptoLabel: "تشفير محلي",
+      statVerifyLabel: "تحقق ملفات",
+      statSdkLabel: "دعم أندرويد",
+      bentoTagSpeed: "Wi-Fi • Hotspot",
+      bentoTagSecurity: "Zero-Trust Local",
+      menuOpenAria: "فتح قائمة التنقل",
+      menuCloseAria: "إغلاق قائمة التنقل",
+      backToTopAria: "العودة إلى أعلى الصفحة"
     },
     en: {
       dir: "ltr",
@@ -295,7 +304,16 @@
       contactWhatsappAria: "Start WhatsApp chat with +249963003301",
       contactEmailAria: "Compose email to oaw7ab@gmail.com",
       footer: "Share Flow — Your Files. Your Devices. Your Control.",
-      footerMeta: "HTTPS • Direct Signed APK • Zero Ads"
+      footerMeta: "HTTPS • Direct Signed APK • Zero Ads",
+      statAdsLabel: "Ads & Tracking",
+      statCryptoLabel: "Local Encryption",
+      statVerifyLabel: "File Integrity",
+      statSdkLabel: "Android Support",
+      bentoTagSpeed: "Wi-Fi • Hotspot",
+      bentoTagSecurity: "Zero-Trust Local",
+      menuOpenAria: "Open navigation menu",
+      menuCloseAria: "Close navigation menu",
+      backToTopAria: "Back to top"
     }
   };
 
@@ -855,11 +873,24 @@
     setText("nav-releases", t.navReleases);
     setText("nav-faq", t.navFaq);
     setText("nav-contact", t.navContact);
+    setText("mobile-nav-features", t.navFeatures);
+    setText("mobile-nav-about", t.navAbout);
+    setText("mobile-nav-gallery", t.navGallery);
+    setText("mobile-nav-releases", t.navReleases);
+    setText("mobile-nav-faq", t.navFaq);
+    setText("mobile-nav-contact", t.navContact);
+    const mobileToggle = document.getElementById("mobile-menu-toggle");
+    if (mobileToggle) {
+      const isExpanded = mobileToggle.getAttribute("aria-expanded") === "true";
+      mobileToggle.setAttribute("aria-label", isExpanded ? t.menuCloseAria : t.menuOpenAria);
+    }
+    const backToTop = document.getElementById("back-to-top-btn");
+    if (backToTop) backToTop.setAttribute("aria-label", t.backToTopAria);
     const progressBar = document.getElementById("scroll-progress-bar");
     if (progressBar) progressBar.setAttribute("aria-label", t.scrollProgressLabel);
     updateThemeToggleUi();
     setText("hero-eyebrow", t.heroEyebrow);
-    setText("official-badge", t.officialBadge);
+    setText("official-badge-text", t.officialBadge);
     setText("hero-title", t.heroTitle);
     setText("hero-desc", t.heroDesc);
     setText("discover-features-btn", t.discoverBtn);
@@ -868,6 +899,12 @@
     setText("chip-offline", t.chipOffline);
     setText("chip-encrypted", t.chipEncrypted);
     setText("chip-android", t.chipAndroid);
+    setText("stat-ads-label", t.statAdsLabel);
+    setText("stat-crypto-label", t.statCryptoLabel);
+    setText("stat-verify-label", t.statVerifyLabel);
+    setText("stat-sdk-label", t.statSdkLabel);
+    setText("bento-tag-speed", t.bentoTagSpeed);
+    setText("bento-tag-security", t.bentoTagSecurity);
     setText("auto-update-note", t.autoUpdateNote);
     setText("retry-btn", t.retryBtn);
     setText("copy-sha-btn", t.copyShaBtn);
@@ -1778,7 +1815,182 @@
     });
 
     setupScrollProgressBar();
+    setupMobileMenu();
+    setupScrollEnhancements();
+    setupScrollSpy();
+    setupScrollReveal();
+    setupCardSpotlights();
     fetchLatestRelease();
+  }
+
+  function prefersReducedMotion() {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function setupMobileMenu() {
+    const toggle = document.getElementById("mobile-menu-toggle");
+    const drawer = document.getElementById("mobile-nav-drawer");
+    if (!toggle || !drawer) return;
+
+    const setOpen = (open) => {
+      drawer.classList.toggle("hidden", !open);
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      const t = I18N[currentLang];
+      if (t) {
+        toggle.setAttribute("aria-label", open ? t.menuCloseAria : t.menuOpenAria);
+      }
+    };
+
+    toggle.addEventListener("click", () => {
+      const isOpen = toggle.getAttribute("aria-expanded") === "true";
+      setOpen(!isOpen);
+    });
+
+    drawer.querySelectorAll("a").forEach((link) => {
+      link.addEventListener("click", () => setOpen(false));
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+        setOpen(false);
+        toggle.focus();
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      if (window.innerWidth >= 960 && toggle.getAttribute("aria-expanded") === "true") {
+        setOpen(false);
+      }
+    }, { passive: true });
+  }
+
+  function setupScrollEnhancements() {
+    const header = document.getElementById("site-header");
+    const backToTop = document.getElementById("back-to-top-btn");
+    if (!header && !backToTop) return;
+
+    let ticking = false;
+    const sync = () => {
+      const y = window.scrollY || window.pageYOffset || 0;
+      if (header) header.classList.toggle("is-scrolled", y > 24);
+      if (backToTop) backToTop.classList.toggle("is-visible", y > 420);
+      ticking = false;
+    };
+
+    window.addEventListener("scroll", () => {
+      if (ticking) return;
+      ticking = true;
+      if (typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(sync);
+      } else {
+        sync();
+      }
+    }, { passive: true });
+
+    if (backToTop) {
+      backToTop.addEventListener("click", () => {
+        window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      });
+    }
+
+    sync();
+  }
+
+  function setupScrollSpy() {
+    if (typeof IntersectionObserver !== "function") return;
+    const sectionIds = ["features", "about", "screenshots", "releases", "faq", "contact"];
+    const sections = sectionIds
+      .map((id) => document.getElementById(id))
+      .filter((el) => Boolean(el));
+    if (!sections.length) return;
+
+    const navLinks = Array.from(document.querySelectorAll("[data-section]"));
+    if (!navLinks.length) return;
+
+    const setActive = (id) => {
+      navLinks.forEach((link) => {
+        const active = link.getAttribute("data-section") === id;
+        link.classList.toggle("is-active", active);
+        if (active) {
+          link.setAttribute("aria-current", "true");
+        } else {
+          link.removeAttribute("aria-current");
+        }
+      });
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible.length && visible[0].target && visible[0].target.id) {
+          setActive(visible[0].target.id);
+        }
+      },
+      { rootMargin: "-25% 0px -55% 0px", threshold: [0.1, 0.35, 0.6] }
+    );
+
+    sections.forEach((section) => observer.observe(section));
+  }
+
+  function setupScrollReveal() {
+    const items = Array.from(document.querySelectorAll(".reveal-on-scroll"));
+    if (!items.length) return;
+
+    if (typeof IntersectionObserver !== "function" || prefersReducedMotion()) {
+      items.forEach((el) => el.classList.add("is-revealed"));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries, obs) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-revealed");
+            obs.unobserve(entry.target);
+          }
+        });
+      },
+      { rootMargin: "0px 0px -8% 0px", threshold: 0.08 }
+    );
+
+    items.forEach((el) => {
+      el.classList.add("will-reveal");
+      observer.observe(el);
+    });
+  }
+
+  function setupCardSpotlights() {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function" ||
+      prefersReducedMotion() ||
+      !window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    ) {
+      return;
+    }
+
+    const surfaces = Array.from(document.querySelectorAll(".spotlight-surface"));
+    surfaces.forEach((surface) => {
+      let rafId = 0;
+      let nextX = 50;
+      let nextY = 50;
+
+      surface.addEventListener("pointermove", (event) => {
+        const rect = surface.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        nextX = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
+        nextY = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
+        if (rafId) return;
+        rafId = window.requestAnimationFrame(() => {
+          surface.style.setProperty("--mx", `${nextX.toFixed(1)}%`);
+          surface.style.setProperty("--my", `${nextY.toFixed(1)}%`);
+          rafId = 0;
+        });
+      }, { passive: true });
+    });
   }
 
   if (typeof module !== "undefined" && module.exports) {
