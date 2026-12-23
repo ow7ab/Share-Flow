@@ -3,9 +3,11 @@ package com.example.shareflow.core.designsystem.components
 import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -49,10 +51,12 @@ import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
  * - Skips `MutableInteractionSource` / `animateFloatAsState` / `graphicsLayer` allocations
  *   entirely when `onClick == null`.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SFGlassCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     selected: Boolean = false,
     elevated: Boolean = false,
@@ -117,7 +121,7 @@ fun SFGlassCard(
         }
     }
 
-    val interactiveModifier = if (onClick != null) {
+    val interactiveModifier = if (onClick != null || onLongClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         val scaleModifier = if (enablePressScale) {
             val isPressed by interactionSource.collectIsPressedAsState()
@@ -133,6 +137,24 @@ fun SFGlassCard(
             }
         } else {
             Modifier
+        }
+        val clickModifier = if (onLongClick != null) {
+            Modifier.combinedClickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = glass.activeBorder),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = { onClick?.invoke() },
+                onLongClick = onLongClick
+            )
+        } else {
+            Modifier.clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = glass.activeBorder),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick!!
+            )
         }
         scaleModifier
             .then(
@@ -150,13 +172,7 @@ fun SFGlassCard(
             )
             .clip(shape)
             .border(border = borderStroke, shape = shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = glass.activeBorder),
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick
-            )
+            .then(clickModifier)
     } else {
         Modifier
             .then(

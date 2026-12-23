@@ -85,6 +85,7 @@ fun ToolsScreen(
     modifier: Modifier = Modifier
 ) {
     val spacing = ShareFlowDesign.spacing
+    val container = LocalAppContainer.current
     val context = LocalContext.current
     val locale = ShareFlowDesign.locale
     val scope = rememberCoroutineScope()
@@ -252,6 +253,7 @@ fun ToolsScreen(
             file = entry,
             onSendWithShareFlow = {
                 selectedPdfUriString = null
+                container.localSessionController.addSelectedFiles(listOf(entry))
                 onNavigateToRoute(ShareFlowRoutes.SEND)
             },
             onShareExternal = {

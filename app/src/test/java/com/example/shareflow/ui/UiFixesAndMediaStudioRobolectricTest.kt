@@ -503,7 +503,10 @@ class UiFixesAndMediaStudioRobolectricTest {
 
         composeTestRule.onNodeWithTag("home_send_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_receive_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("home_section_recent_transfers").assertIsDisplayed()
+        assertTrue(
+            "Recent transfers section must be hidden from Home screen",
+            composeTestRule.onAllNodesWithTag("home_section_recent_transfers").fetchSemanticsNodes().isEmpty()
+        )
 
         // Scroll through entire dashboard to ensure storage & quick tools exist while recent files never appear
         composeTestRule.onNodeWithTag("home_dashboard_list")
@@ -688,8 +691,8 @@ class UiFixesAndMediaStudioRobolectricTest {
             "VERSION_NAME must follow semantic versioning X.Y.Z",
             Regex("^[0-9]+\\.[0-9]+\\.[0-9]+$").matches(BuildConfig.VERSION_NAME)
         )
-        assertEquals("0.0.5", BuildConfig.VERSION_NAME)
-        assertTrue("VERSION_CODE must be monotonic >= 5", BuildConfig.VERSION_CODE >= 5)
+        assertEquals("0.0.6", BuildConfig.VERSION_NAME)
+        assertTrue("VERSION_CODE must be monotonic >= 6", BuildConfig.VERSION_CODE >= 6)
     }
 
     @Test

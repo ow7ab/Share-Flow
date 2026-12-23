@@ -113,7 +113,7 @@ class GalleryUpgradeAndFilesDedupTest {
         assertEquals(48, hydrated.heightPx)
 
         // Memory pressure trim should execute cleanly without throwing
-        repo.clearMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        repo.clearMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
         repo.clearMemoryCaches(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
     }
 

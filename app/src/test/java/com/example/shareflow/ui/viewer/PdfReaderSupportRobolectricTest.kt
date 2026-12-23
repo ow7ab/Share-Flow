@@ -129,4 +129,41 @@ class PdfReaderSupportRobolectricTest {
         composeRule.onNodeWithTag("pdf_intent_share_button").assertDoesNotExist()
         composeRule.onNodeWithTag("pdf_intent_open_external_button").assertDoesNotExist()
     }
+
+    @Test
+    fun `PdfReaderPreferences persists last page per URI hash and resets on page zero`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val uriA = "content://media/external/file/101"
+        val uriB = "content://media/external/file/202"
+
+        com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.saveLastPage(context, uriA, 7)
+        com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.saveLastPage(context, uriB, 3)
+
+        assertEquals(7, com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.getLastPage(context, uriA))
+        assertEquals(3, com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.getLastPage(context, uriB))
+
+        com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.saveLastPage(context, uriA, 0)
+        assertEquals(0, com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.getLastPage(context, uriA))
+        assertEquals(3, com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.getLastPage(context, uriB))
+    }
+
+    @Test
+    fun `PdfReaderPreferences toggles and persists bookmarks isolated per URI hash`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val uriA = "content://media/external/file/bookmarks_a"
+        val uriB = "content://media/external/file/bookmarks_b"
+
+        val afterAdd1 = com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.toggleBookmark(context, uriA, 5)
+        val afterAdd2 = com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.toggleBookmark(context, uriA, 1)
+        com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.toggleBookmark(context, uriB, 9)
+
+        assertEquals(setOf(5), afterAdd1)
+        assertEquals(setOf(1, 5), afterAdd2)
+        assertEquals(setOf(1, 5), com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.getBookmarks(context, uriA))
+        assertEquals(setOf(9), com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.getBookmarks(context, uriB))
+
+        val afterRemove = com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.toggleBookmark(context, uriA, 5)
+        assertEquals(setOf(1), afterRemove)
+        assertEquals(setOf(9), com.example.shareflow.ui.viewer.documents.PdfReaderPreferences.getBookmarks(context, uriB))
+    }
 }

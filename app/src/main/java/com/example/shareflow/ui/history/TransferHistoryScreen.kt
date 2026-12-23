@@ -1,5 +1,11 @@
 package com.example.shareflow.ui.history
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,16 +16,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,9 +57,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,22 +73,28 @@ import com.example.shareflow.core.designsystem.components.ConfirmationDialog
 import com.example.shareflow.core.designsystem.components.EmptyState
 import com.example.shareflow.core.designsystem.components.ErrorState
 import com.example.shareflow.core.designsystem.components.LoadingState
+import com.example.shareflow.core.designsystem.components.SFHistoryRecordCard
 import com.example.shareflow.core.designsystem.components.SectionHeader
 import com.example.shareflow.core.designsystem.components.ShareFlowTopBar
-import com.example.shareflow.core.designsystem.components.TransferCard
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMonoStyle
 import com.example.shareflow.core.di.LocalAppContainer
 import com.example.shareflow.core.di.shareFlowViewModelFactory
-import com.example.shareflow.domain.model.AppSettings
+import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.domain.model.FileCategory
 import com.example.shareflow.domain.model.TransferDirection
 import com.example.shareflow.domain.model.TransferRecord
 import com.example.shareflow.domain.model.TransferStatus
+import com.example.shareflow.domain.model.VaultLockState
 import com.example.shareflow.ui.files.FileSharesheetHelper
 import com.example.shareflow.ui.viewer.CustomFileViewerDialog
 import com.example.shareflow.ui.viewer.toViewerFileEntry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
 
 @Composable
 fun TransferHistoryScreen(
@@ -146,33 +171,28 @@ fun TransferHistoryScreen(
         }
     }
 
-    TransferHistoryContent(
-        uiState = uiState,
-        onClearHistory = viewModel::clearHistory,
-        onDeleteRecord = viewModel::deleteRecord,
-        onFilterSelected = viewModel::selectFilter,
-        onSearchQueryChange = viewModel::onSearchQueryChange,
-        onLoadMore = viewModel::loadNextPage,
-        onDismissError = viewModel::dismissError,
-        onPreviewRecord = { record ->
-            if (!record.localUri.isNullOrBlank()) {
-                previewRecord = record
-            }
-        },
-        onInstallAppRecord = { record ->
-            if (!record.isCompleteInstallablePackage) return@TransferHistoryContent
+    val shareUnavailableMsg = stringResource(R.string.history_share_unavailable)
+    val exportCsvFailedMsg = stringResource(R.string.history_export_csv_failed)
+    val retryUnavailableMsg = stringResource(R.string.history_retry_unavailable)
+    val vaultLockedHint = stringResource(R.string.history_vault_locked_hint)
+    val vaultSuccessFormat = stringResource(R.string.history_vault_batch_success_format)
+    val vaultPartialFormat = stringResource(R.string.history_vault_batch_partial_format)
+    var isMovingSelectionToVault by remember { mutableStateOf(false) }
+
+    val installAppRecord: (TransferRecord) -> Unit = { record ->
+        if (record.isCompleteInstallablePackage) {
             val baseUri = record.components.firstOrNull { it.isBaseApk }?.localUri ?: record.localUri
             val parsed = baseUri?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
             val baseFile = when {
-                parsed?.scheme.equals("file", ignoreCase = true) -> parsed?.path?.let { java.io.File(it) }
-                !baseUri.isNullOrBlank() && !baseUri.startsWith("content://") -> java.io.File(baseUri)
+                parsed?.scheme.equals("file", ignoreCase = true) -> parsed?.path?.let { File(it) }
+                !baseUri.isNullOrBlank() && !baseUri.startsWith("content://") -> File(baseUri)
                 else -> null
             }
             if (baseFile != null && baseFile.exists()) {
                 val componentPaths = record.components.mapNotNull { comp ->
                     val uri = comp.localUri ?: return@mapNotNull null
                     val p = runCatching { android.net.Uri.parse(uri) }.getOrNull()
-                    val f = if (p?.scheme.equals("file", ignoreCase = true)) p?.path?.let { java.io.File(it) } else java.io.File(uri)
+                    val f = if (p?.scheme.equals("file", ignoreCase = true)) p?.path?.let { File(it) } else File(uri)
                     f?.takeIf { it.exists() && it.isFile }?.absolutePath
                 }
                 scope.launch {
@@ -204,11 +224,125 @@ fun TransferHistoryScreen(
                     }
                 }
             }
+        }
+    }
+
+    TransferHistoryContent(
+        uiState = uiState,
+        onClearHistory = viewModel::clearHistory,
+        onDeleteRecord = viewModel::deleteRecord,
+        onFilterSelected = viewModel::selectFilter,
+        onFileTypeFilterSelected = viewModel::selectFileTypeFilter,
+        onSearchQueryChange = viewModel::onSearchQueryChange,
+        onLoadMore = viewModel::loadNextPage,
+        onDismissError = viewModel::dismissError,
+        onPreviewRecord = { record ->
+            if (!record.localUri.isNullOrBlank()) {
+                previewRecord = record
+            }
         },
+        onEnterSelection = viewModel::enterSelectionWith,
+        onToggleSelection = viewModel::toggleSelection,
+        onSelectAll = viewModel::selectAllVisible,
+        onClearSelection = viewModel::clearSelection,
+        onDeleteSelected = viewModel::deleteSelectedRecords,
+        onSendSelected = { selectedRecords ->
+            val entries = selectedRecords.mapNotNull { it.toViewerFileEntry() }
+            if (entries.isNotEmpty()) {
+                container.localSessionController.addSelectedFiles(entries)
+                viewModel.clearSelection()
+                onNavigateToSend()
+            }
+        },
+        onRetryFailedSelected = { failedRecords ->
+            val entries = failedRecords.mapNotNull { it.toViewerFileEntry() }
+            if (entries.isNotEmpty()) {
+                container.localSessionController.addSelectedFiles(entries)
+                viewModel.clearSelection()
+                onNavigateToSend()
+            } else {
+                scope.launch { snackbarHostState.showSnackbar(retryUnavailableMsg) }
+            }
+        },
+        onExportCsv = { recordsToExport ->
+            val ok = TransferHistoryCsvExporter.exportAndShare(
+                context = context,
+                records = recordsToExport,
+                chooserTitle = shareChooserTitle
+            )
+            if (!ok) {
+                scope.launch { snackbarHostState.showSnackbar(exportCsvFailedMsg) }
+            }
+        },
+        onShareSelected = { selectedRecords ->
+            val entries = selectedRecords.mapNotNull { it.toViewerFileEntry() }
+            if (entries.isEmpty() || !FileSharesheetHelper.shareFiles(context, entries, shareChooserTitle)) {
+                scope.launch { snackbarHostState.showSnackbar(shareUnavailableMsg) }
+            }
+        },
+        onMoveSelectedToVault = { selectedRecords ->
+            if (isMovingSelectionToVault) return@TransferHistoryContent
+            val entries = selectedRecords.mapNotNull { it.toViewerFileEntry() }
+            if (entries.isEmpty()) return@TransferHistoryContent
+            scope.launch {
+                val status = container.vaultManager.refreshStatus()
+                if (status.lockState != VaultLockState.UNLOCKED) {
+                    snackbarHostState.showSnackbar(vaultLockedHint)
+                    onOpenVault()
+                    return@launch
+                }
+                isMovingSelectionToVault = true
+                var successCount = 0
+                try {
+                    withContext(Dispatchers.IO) {
+                        entries.forEach { entry ->
+                            val result = runCatching {
+                                container.vaultManager.importFile(
+                                    displayName = entry.displayName,
+                                    mimeType = entry.mimeType.ifBlank { "application/octet-stream" }
+                                ) {
+                                    openHistoryFileStream(context, entry.uriString)
+                                }
+                            }.getOrNull()
+                            if (result is AppResult.Success) {
+                                successCount++
+                            }
+                        }
+                    }
+                } finally {
+                    isMovingSelectionToVault = false
+                }
+                viewModel.clearSelection()
+                val msg = if (successCount == entries.size) {
+                    String.format(java.util.Locale.getDefault(), vaultSuccessFormat, successCount)
+                } else {
+                    String.format(java.util.Locale.getDefault(), vaultPartialFormat, successCount, entries.size)
+                }
+                snackbarHostState.showSnackbar(msg)
+            }
+        },
+        onInstallAppRecord = installAppRecord,
         snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
         modifier = modifier
     )
+}
+
+private fun openHistoryFileStream(context: android.content.Context, uriString: String): java.io.InputStream {
+    val uri = android.net.Uri.parse(uriString)
+    return when {
+        uri.scheme.equals("file", ignoreCase = true) -> {
+            val path = uri.path ?: throw IOException("Invalid file URI path.")
+            FileInputStream(File(path))
+        }
+        uri.scheme.equals("content", ignoreCase = true) -> {
+            context.contentResolver.openInputStream(uri)
+                ?: throw IOException("Unable to open content URI: $uriString")
+        }
+        else -> {
+            FileInputStream(File(uriString))
+        }
+    }
 }
 
 @Composable
@@ -217,18 +351,58 @@ fun TransferHistoryContent(
     onClearHistory: () -> Unit,
     onDeleteRecord: (String) -> Unit,
     onFilterSelected: (HistoryFilter) -> Unit = {},
+    onFileTypeFilterSelected: (HistoryFileTypeFilter) -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     onLoadMore: () -> Unit = {},
     onDismissError: () -> Unit = {},
     onPreviewRecord: ((TransferRecord) -> Unit)? = null,
     onInstallAppRecord: ((TransferRecord) -> Unit)? = null,
+    onEnterSelection: (String) -> Unit = {},
+    onToggleSelection: (String) -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onDeleteSelected: () -> Unit = {},
+    onSendSelected: ((List<TransferRecord>) -> Unit)? = null,
+    onRetryFailedSelected: ((List<TransferRecord>) -> Unit)? = null,
+    onExportCsv: ((List<TransferRecord>) -> Unit)? = null,
+    onShareSelected: ((List<TransferRecord>) -> Unit)? = null,
+    onMoveSelectedToVault: ((List<TransferRecord>) -> Unit)? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val spacing = ShareFlowDesign.spacing
     val locale = ShareFlowDesign.locale
+    val haptic = LocalHapticFeedback.current
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
+    var showDeleteSelectedDialog by rememberSaveable { mutableStateOf(false) }
+
+    val selectedRecords = remember(uiState.records, uiState.selectedIds) {
+        if (uiState.selectedIds.isEmpty()) emptyList()
+        else uiState.records.filter { it.id in uiState.selectedIds }
+    }
+    val sendableSelected = remember(selectedRecords) {
+        selectedRecords.filter {
+            it.status == TransferStatus.COMPLETED_VERIFIED && !it.localUri.isNullOrBlank()
+        }
+    }
+    val retryableFailedSelected = remember(selectedRecords) {
+        selectedRecords.filter {
+            (it.status == TransferStatus.FAILED || it.status == TransferStatus.CANCELLED) &&
+                !it.localUri.isNullOrBlank()
+        }
+    }
+    val installableSelected = remember(selectedRecords) {
+        selectedRecords.singleOrNull()?.takeIf {
+            it.direction == TransferDirection.RECEIVED && it.isCompleteInstallablePackage
+        }
+    }
+    val allVisibleSelected = uiState.records.isNotEmpty() &&
+        uiState.records.all { it.id in uiState.selectedIds }
+
+    BackHandler(enabled = uiState.isSelectionMode) {
+        onClearSelection()
+    }
 
     if (showClearDialog) {
         ConfirmationDialog(
@@ -242,6 +416,21 @@ fun TransferHistoryContent(
             onDismiss = { showClearDialog = false },
             isDestructive = true,
             confirmTestTag = "history_confirm_clear_button"
+        )
+    }
+
+    if (showDeleteSelectedDialog) {
+        ConfirmationDialog(
+            title = stringResource(R.string.history_delete_selected_title),
+            body = stringResource(R.string.history_delete_selected_body, uiState.selectedIds.size),
+            confirmLabel = stringResource(R.string.history_delete_selected_action),
+            onConfirm = {
+                showDeleteSelectedDialog = false
+                onDeleteSelected()
+            },
+            onDismiss = { showDeleteSelectedDialog = false },
+            isDestructive = true,
+            confirmTestTag = "history_confirm_delete_selected_button"
         )
     }
 
@@ -259,9 +448,29 @@ fun TransferHistoryContent(
             if (onNavigateBack != null) {
                 ShareFlowTopBar(
                     title = stringResource(R.string.history_title),
-                    onNavigateBack = onNavigateBack,
+                    onNavigateBack = {
+                        if (uiState.isSelectionMode) onClearSelection() else onNavigateBack()
+                    },
                     actions = {
-                        if (hasAnyRecords) {
+                        if (hasAnyRecords && !uiState.isSelectionMode) {
+                            if (onExportCsv != null && uiState.records.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { onExportCsv(uiState.records) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("history_export_csv_button")
+                                ) {
+                                    Text(text = stringResource(R.string.history_export_csv_action))
+                                }
+                            }
+                            TextButton(
+                                onClick = onSelectAll,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("history_select_mode_button")
+                            ) {
+                                Text(text = stringResource(R.string.history_select_action))
+                            }
                             TextButton(
                                 onClick = { showClearDialog = true },
                                 modifier = Modifier
@@ -319,7 +528,7 @@ fun TransferHistoryContent(
                         ),
                         verticalArrangement = Arrangement.spacedBy(spacing.sm)
                     ) {
-                        if (onNavigateBack == null) {
+                        if (onNavigateBack == null && !uiState.isSelectionMode) {
                             item(key = "history_header", contentType = "header") {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -331,13 +540,184 @@ fun TransferHistoryContent(
                                         modifier = Modifier.weight(1f)
                                     )
                                     if (hasAnyRecords) {
-                                        TextButton(
-                                            onClick = { showClearDialog = true },
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            TextButton(
+                                                onClick = onSelectAll,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("history_select_mode_button")
+                                            ) {
+                                                Text(text = stringResource(R.string.history_select_action))
+                                            }
+                                            TextButton(
+                                                onClick = { showClearDialog = true },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("history_clear_button")
+                                            ) {
+                                                Text(text = stringResource(R.string.history_clear_action))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (uiState.isSelectionMode) {
+                            item(key = "history_selection_bar", contentType = "selection_bar") {
+                                Surface(
+                                    shape = ShareFlowDesign.shapes.card,
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("history_selection_bar")
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
                                             modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("history_clear_button")
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            Text(text = stringResource(R.string.history_clear_action))
+                                            IconButton(
+                                                onClick = onClearSelection,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("history_exit_selection_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Close,
+                                                    contentDescription = stringResource(R.string.history_exit_selection_cd),
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.history_selected_count_format,
+                                                    uiState.selectedIds.size
+                                                ),
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("history_selected_count_text")
+                                            )
+                                            TextButton(
+                                                onClick = onSelectAll,
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("history_select_all_button")
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        if (allVisibleSelected) {
+                                                            R.string.history_deselect_all_action
+                                                        } else {
+                                                            R.string.history_select_all_action
+                                                        }
+                                                    ),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState())
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            if (onSendSelected != null && sendableSelected.isNotEmpty()) {
+                                                IconButton(
+                                                    onClick = { onSendSelected(sendableSelected) },
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("history_send_selected_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                                        contentDescription = stringResource(R.string.history_send_selected_action),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                            if (onShareSelected != null && sendableSelected.isNotEmpty()) {
+                                                IconButton(
+                                                    onClick = { onShareSelected(sendableSelected) },
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("history_share_selected_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Share,
+                                                        contentDescription = stringResource(R.string.history_share_selected_action),
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                }
+                                            }
+                                            if (onRetryFailedSelected != null && retryableFailedSelected.isNotEmpty()) {
+                                                IconButton(
+                                                    onClick = { onRetryFailedSelected(retryableFailedSelected) },
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("history_retry_selected_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Refresh,
+                                                        contentDescription = stringResource(R.string.history_retry_failed_action),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                            if (onMoveSelectedToVault != null && sendableSelected.isNotEmpty()) {
+                                                IconButton(
+                                                    onClick = { onMoveSelectedToVault(sendableSelected) },
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("history_vault_selected_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Lock,
+                                                        contentDescription = stringResource(R.string.history_vault_selected_action),
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                }
+                                            }
+                                            if (installableSelected != null && onInstallAppRecord != null) {
+                                                IconButton(
+                                                    onClick = { onInstallAppRecord(installableSelected) },
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("history_install_selected_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.InstallMobile,
+                                                        contentDescription = stringResource(R.string.history_install_selected_action),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = { showDeleteSelectedDialog = true },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("history_delete_selected_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Delete,
+                                                    contentDescription = stringResource(R.string.history_delete_selected_action),
+                                                    tint = MaterialTheme.colorScheme.error
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -397,6 +777,45 @@ fun TransferHistoryContent(
                                 }
                             }
 
+                            item(key = "history_type_filters", contentType = "type_filters") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .testTag("history_type_filters"),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                                ) {
+                                    HistoryFileTypeFilter.entries.forEach { typeFilter ->
+                                        val labelRes = when (typeFilter) {
+                                            HistoryFileTypeFilter.ALL -> R.string.history_type_all
+                                            HistoryFileTypeFilter.IMAGES -> R.string.history_type_images
+                                            HistoryFileTypeFilter.VIDEOS -> R.string.history_type_videos
+                                            HistoryFileTypeFilter.DOCUMENTS -> R.string.history_type_documents
+                                            HistoryFileTypeFilter.APPS -> R.string.history_type_apps
+                                            HistoryFileTypeFilter.ARCHIVES -> R.string.history_type_archives
+                                        }
+                                        val typeSelected = uiState.selectedFileTypeFilter == typeFilter
+                                        FilterChip(
+                                            selected = typeSelected,
+                                            onClick = { onFileTypeFilterSelected(typeFilter) },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(labelRes),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            shape = ShareFlowDesign.shapes.chip,
+                                            colors = com.example.shareflow.core.designsystem.components.ShareFlowChipDefaults.filterChipColors(),
+                                            border = com.example.shareflow.core.designsystem.components.ShareFlowChipDefaults.filterChipBorder(selected = typeSelected),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("history_type_filter_${typeFilter.name.lowercase()}")
+                                        )
+                                    }
+                                }
+                            }
+
                             item(key = "history_summary", contentType = "summary") {
                                 Text(
                                     text = stringResource(
@@ -437,67 +856,31 @@ fun TransferHistoryContent(
                                 key = { it.id },
                                 contentType = { "history_record" }
                             ) { record ->
-                                val sessionCount = uiState.sessionFileCounts[record.sessionId] ?: 1
-                                val routeText = if (record.direction == TransferDirection.SENT) {
-                                    stringResource(
-                                        R.string.history_route_sent_format,
-                                        uiState.localDeviceName,
-                                        record.peerDeviceName
-                                    )
-                                } else {
-                                    stringResource(
-                                        R.string.history_route_received_format,
-                                        record.peerDeviceName,
-                                        uiState.localDeviceName
-                                    )
-                                }
+                                val isSelected = record.id in uiState.selectedIds
                                 val canPreview = onPreviewRecord != null &&
                                     record.status == TransferStatus.COMPLETED_VERIFIED &&
                                     !record.localUri.isNullOrBlank()
-                                val canInstallApp = onInstallAppRecord != null &&
-                                    record.direction == TransferDirection.RECEIVED &&
-                                    record.isApplicationPackage &&
-                                    record.isCompleteInstallablePackage
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TransferCard(
-                                        record = record,
-                                        onClick = if (canPreview) ({ onPreviewRecord(record) }) else null,
-                                        onDelete = { onDeleteRecord(record.id) },
-                                        onInstallApp = if (canInstallApp) ({ onInstallAppRecord(record) }) else null,
-                                        modifier = Modifier.testTag("history_record_${record.id}")
-                                    )
-                                    Surface(
-                                        shape = ShareFlowDesign.shapes.card,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = spacing.sm, vertical = 4.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = routeText,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Text(
-                                                text = stringResource(
-                                                    R.string.history_session_meta_format,
-                                                    record.sessionId.take(8).uppercase(),
-                                                    sessionCount
-                                                ),
-                                                style = ShareFlowMonoStyle,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
+                                SFHistoryRecordCard(
+                                    record = record,
+                                    selectionMode = uiState.isSelectionMode,
+                                    selected = isSelected,
+                                    onClick = {
+                                        if (uiState.isSelectionMode) {
+                                            onToggleSelection(record.id)
+                                        } else if (canPreview) {
+                                            onPreviewRecord(record)
                                         }
-                                    }
-                                }
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (uiState.isSelectionMode) {
+                                            onToggleSelection(record.id)
+                                        } else {
+                                            onEnterSelection(record.id)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("history_record_${record.id}")
+                                )
                             }
                             if (uiState.hasMore) {
                                 item(key = "history_load_more", contentType = "load_more") {

@@ -2,9 +2,13 @@ package com.example.shareflow.ui
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.shareflow.core.common.AppError
@@ -23,6 +27,7 @@ import com.example.shareflow.domain.model.TransferFileType
 import com.example.shareflow.domain.model.TransferRecord
 import com.example.shareflow.domain.model.TransferStatus
 import com.example.shareflow.domain.repository.TransferHistoryRepository
+import com.example.shareflow.ui.history.HistoryFileTypeFilter
 import com.example.shareflow.ui.history.HistoryFilter
 import com.example.shareflow.ui.history.HistoryViewModel
 import com.example.shareflow.ui.history.TransferHistoryContent
@@ -254,6 +259,109 @@ class MigrationUtilitiesAndSettingsTest {
     }
 
     @Test
+    fun `transfer history record card shows file icon badge, name, size, peer device at bottom, and selection bar works`() {
+        val sent = sampleRecord("r1", "sess1", "report.pdf", TransferDirection.SENT, TransferStatus.COMPLETED_VERIFIED, "Galaxy S25")
+        val received = sampleRecord("r2", "sess1", "photo.jpg", TransferDirection.RECEIVED, TransferStatus.COMPLETED_VERIFIED, "Pixel 9")
+        var selectAllClicked = false
+        var deleteSelectedConfirmed = false
+
+        composeRule.setContent {
+            ShareFlowTheme {
+                TransferHistoryContent(
+                    uiState = TransferHistoryUiState(
+                        isLoading = false,
+                        allRecords = listOf(sent, received),
+                        records = listOf(sent, received),
+                        sessionFileCounts = mapOf("sess1" to 2),
+                        totalFilteredBytes = sent.fileSizeBytes + received.fileSizeBytes,
+                        distinctSessionCount = 1,
+                        localDeviceName = "My Phone",
+                        selectedIds = setOf("r1")
+                    ),
+                    onClearHistory = {},
+                    onDeleteRecord = {},
+                    onSelectAll = { selectAllClicked = true },
+                    onDeleteSelected = { deleteSelectedConfirmed = true },
+                    onNavigateBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("history_record_r1"))
+        composeRule.onNodeWithTag("history_direction_badge_r1", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("history_record_name_r1", useUnmergedTree = true).assertTextEquals("report.pdf")
+        composeRule.onNodeWithTag("history_record_peer_r1", useUnmergedTree = true).assertTextEquals("To: Galaxy S25")
+        composeRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("history_record_r2"))
+        composeRule.onNodeWithTag("history_record_peer_r2", useUnmergedTree = true).assertTextEquals("From: Pixel 9")
+
+        composeRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("history_selection_bar"))
+        composeRule.onNodeWithTag("history_selection_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("history_select_all_button").performClick()
+        assertTrue(selectAllClicked)
+
+        composeRule.onNodeWithTag("history_delete_selected_button").performClick()
+        composeRule.onNodeWithTag("history_confirm_delete_selected_button").performClick()
+        assertTrue(deleteSelectedConfirmed)
+    }
+
+    @Test
+    fun `transfer history category filters and batch share vault install callbacks work`() {
+        val apkRecord = sampleRecord(
+            id = "apk1",
+            sessionId = "sess_apk",
+            fileName = "shareflow-update.apk",
+            direction = TransferDirection.RECEIVED,
+            status = TransferStatus.COMPLETED_VERIFIED,
+            peerName = "Galaxy Tab",
+            localUri = "file:///tmp/shareflow-update.apk"
+        ).copy(
+            mimeType = "application/vnd.android.package-archive",
+            fileType = TransferFileType.APK
+        )
+        var selectedType: HistoryFileTypeFilter? = null
+        var sharedCount = 0
+        var vaultedCount = 0
+        var installedId: String? = null
+
+        composeRule.setContent {
+            ShareFlowTheme {
+                TransferHistoryContent(
+                    uiState = TransferHistoryUiState(
+                        isLoading = false,
+                        allRecords = listOf(apkRecord),
+                        records = listOf(apkRecord),
+                        sessionFileCounts = mapOf("sess_apk" to 1),
+                        totalFilteredBytes = apkRecord.fileSizeBytes,
+                        distinctSessionCount = 1,
+                        localDeviceName = "My Phone",
+                        selectedIds = setOf("apk1")
+                    ),
+                    onClearHistory = {},
+                    onDeleteRecord = {},
+                    onFileTypeFilterSelected = { selectedType = it },
+                    onShareSelected = { sharedCount = it.size },
+                    onMoveSelectedToVault = { vaultedCount = it.size },
+                    onInstallAppRecord = { installedId = it.id },
+                    onNavigateBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("history_type_filters"))
+        composeRule.onNodeWithTag("history_type_filter_images").performScrollTo().performClick()
+        assertEquals(HistoryFileTypeFilter.IMAGES, selectedType)
+
+        composeRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("history_selection_bar"))
+        composeRule.onNodeWithTag("history_share_selected_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("history_vault_selected_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("history_install_selected_button").performScrollTo().performClick()
+
+        assertEquals(1, sharedCount)
+        assertEquals(1, vaultedCount)
+        assertEquals("apk1", installedId)
+    }
+
+    @Test
     fun `duplicate finder screen displays safety notice and scan button`() {
         composeRule.setContent {
             ShareFlowTheme {
@@ -271,6 +379,96 @@ class MigrationUtilitiesAndSettingsTest {
 
         composeRule.onNodeWithTag("duplicate_finder_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("duplicates_scan_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun `history csv exporter neutralizes formula injection and escapes quotes`() {
+        val evil = sampleRecord(
+            id = "e1",
+            sessionId = "s_evil",
+            fileName = "=CMD|'/C calc'!A0, \"quoted\".pdf",
+            direction = TransferDirection.RECEIVED,
+            status = TransferStatus.FAILED,
+            peerName = "+Malicious@Device"
+        )
+        val csv = com.example.shareflow.ui.history.TransferHistoryCsvExporter.buildCsvContent(listOf(evil))
+        assertTrue(csv.contains("\"'=CMD|'/C calc'!A0, \"\"quoted\"\".pdf\""))
+        assertTrue(csv.contains("\"'+Malicious@Device\""))
+    }
+
+    @Test
+    fun `transfer history export csv invokes callback outside selection mode`() {
+        val sample = sampleRecord(
+            id = "e2",
+            sessionId = "s_exp",
+            fileName = "notes.txt",
+            direction = TransferDirection.SENT,
+            status = TransferStatus.COMPLETED_VERIFIED,
+            peerName = "Pixel 9"
+        )
+        var exportClicked = false
+
+        composeRule.setContent {
+            ShareFlowTheme {
+                TransferHistoryContent(
+                    uiState = TransferHistoryUiState(
+                        isLoading = false,
+                        allRecords = listOf(sample),
+                        records = listOf(sample),
+                        sessionFileCounts = mapOf("s_exp" to 1),
+                        totalFilteredBytes = sample.fileSizeBytes,
+                        distinctSessionCount = 1,
+                        localDeviceName = "My Phone"
+                    ),
+                    onClearHistory = {},
+                    onDeleteRecord = {},
+                    onExportCsv = { exportClicked = true },
+                    onNavigateBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("history_export_csv_button").assertIsDisplayed().performClick()
+        assertTrue(exportClicked)
+    }
+
+    @Test
+    fun `transfer history retry failed action invokes callback in selection mode`() {
+        val failedRecord = sampleRecord(
+            id = "f1",
+            sessionId = "s_fail",
+            fileName = "backup.zip",
+            direction = TransferDirection.SENT,
+            status = TransferStatus.FAILED,
+            peerName = "Pixel 9",
+            localUri = "content://media/external/file/999"
+        )
+        var retriedCount = 0
+
+        composeRule.setContent {
+            ShareFlowTheme {
+                TransferHistoryContent(
+                    uiState = TransferHistoryUiState(
+                        isLoading = false,
+                        allRecords = listOf(failedRecord),
+                        records = listOf(failedRecord),
+                        sessionFileCounts = mapOf("s_fail" to 1),
+                        totalFilteredBytes = failedRecord.fileSizeBytes,
+                        distinctSessionCount = 1,
+                        localDeviceName = "My Phone",
+                        selectedIds = setOf("f1")
+                    ),
+                    onClearHistory = {},
+                    onDeleteRecord = {},
+                    onRetryFailedSelected = { retriedCount = it.size },
+                    onNavigateBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("history_selection_bar"))
+        composeRule.onNodeWithTag("history_retry_selected_button").performScrollTo().performClick()
+        assertEquals(1, retriedCount)
     }
 
     private fun sampleRecord(

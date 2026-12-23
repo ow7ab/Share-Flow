@@ -16,14 +16,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -37,10 +40,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,7 +71,9 @@ import com.example.shareflow.core.di.LocalAppContainer
 import com.example.shareflow.core.di.shareFlowViewModelFactory
 import com.example.shareflow.domain.model.DuplicateFileGroup
 import com.example.shareflow.domain.model.DuplicateScanReport
+import com.example.shareflow.domain.model.LocalFileEntry
 import com.example.shareflow.domain.repository.FileManagerRepository
+import com.example.shareflow.ui.files.FileSharesheetHelper
 import com.example.shareflow.utilities.DuplicateFileFinderEngine
 import com.example.shareflow.utilities.UtilitiesRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -214,6 +221,12 @@ fun DuplicateFinderScreen(
         }
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val locale = ShareFlowDesign.locale
+    val snackbarHostState = remember { SnackbarHostState() }
+    val locationUnavailableFmt = stringResource(R.string.large_files_open_location_unavailable_format)
+    val locationUnknownMsg = stringResource(R.string.large_files_open_location_unknown)
 
     DuplicateFinderContent(
         uiState = uiState,
@@ -223,6 +236,19 @@ fun DuplicateFinderScreen(
         onDeleteConfirmed = viewModel::deleteSelectedConfirmed,
         onConsumeFeedback = viewModel::consumeFeedback,
         onDismissError = viewModel::dismissError,
+        onPreviewFile = { entry -> FileSharesheetHelper.openExternally(context, entry) },
+        onOpenFileLocation = { entry ->
+            val result = FileSharesheetHelper.openFileLocation(context, entry)
+            if (!result.opened) {
+                val message = if (!result.displayPath.isNullOrBlank()) {
+                    String.format(locale, locationUnavailableFmt, result.displayPath)
+                } else {
+                    locationUnknownMsg
+                }
+                scope.launch { snackbarHostState.showSnackbar(message) }
+            }
+        },
+        snackbarHostState = snackbarHostState,
         modifier = modifier
     )
 }
@@ -236,12 +262,14 @@ fun DuplicateFinderContent(
     onDeleteConfirmed: () -> Unit,
     onConsumeFeedback: () -> Unit,
     onDismissError: () -> Unit,
+    onPreviewFile: ((LocalFileEntry) -> Unit)? = null,
+    onOpenFileLocation: ((LocalFileEntry) -> Unit)? = null,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     modifier: Modifier = Modifier
 ) {
     val spacing = ShareFlowDesign.spacing
     val semantic = ShareFlowDesign.semanticColors
     val locale = ShareFlowDesign.locale
-    val snackbarHostState = remember { SnackbarHostState() }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
 
     val deletedFeedback = uiState.deletedCountFeedback?.let {
@@ -492,7 +520,9 @@ fun DuplicateFinderContent(
                             DuplicateGroupCard(
                                 group = group,
                                 selectedUris = uiState.selectedUris,
-                                onToggleSelection = onToggleSelection
+                                onToggleSelection = onToggleSelection,
+                                onPreviewFile = onPreviewFile,
+                                onOpenFileLocation = onOpenFileLocation
                             )
                         }
                     }
@@ -510,7 +540,9 @@ fun DuplicateFinderContent(
 private fun DuplicateGroupCard(
     group: DuplicateFileGroup,
     selectedUris: Set<String>,
-    onToggleSelection: (String) -> Unit
+    onToggleSelection: (String) -> Unit,
+    onPreviewFile: ((LocalFileEntry) -> Unit)? = null,
+    onOpenFileLocation: ((LocalFileEntry) -> Unit)? = null
 ) {
     val spacing = ShareFlowDesign.spacing
     val locale = ShareFlowDesign.locale
@@ -575,6 +607,34 @@ private fun DuplicateGroupCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    if (onPreviewFile != null) {
+                        IconButton(
+                            onClick = { onPreviewFile(file) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("duplicate_preview_${file.displayName}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = stringResource(R.string.duplicates_preview_action),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (onOpenFileLocation != null) {
+                        IconButton(
+                            onClick = { onOpenFileLocation(file) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("duplicate_open_location_${file.displayName}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FolderOpen,
+                                contentDescription = stringResource(R.string.large_files_open_location_action),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

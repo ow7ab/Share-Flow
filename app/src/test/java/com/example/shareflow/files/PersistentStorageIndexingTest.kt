@@ -597,9 +597,9 @@ class PersistentStorageIndexingTest {
         val incStart = System.nanoTime()
         val secondRun = restarted.sync()
         val incrementalMs = (System.nanoTime() - incStart) / 1_000_000.0
-        assertTrue(secondRun is AppResult.Success)
-        assertEquals(0, (secondRun as AppResult.Success).data.updatedFilesThisPass)
-        assertEquals(0, (secondRun as AppResult.Success).data.removedFilesThisPass)
+        check(secondRun is AppResult.Success) { "Expected AppResult.Success but got $secondRun" }
+        assertEquals(0, secondRun.data.updatedFilesThisPass)
+        assertEquals(0, secondRun.data.removedFilesThisPass)
 
         println("BENCHMARK_INDEXING files=$totalFiles initialMs=%.2f restartHydrateMs=%.2f unchangedIncrementalMs=%.2f".format(initialMs, restartHydrateMs, incrementalMs))
 

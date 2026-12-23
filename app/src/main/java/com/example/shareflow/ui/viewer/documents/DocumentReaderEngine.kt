@@ -138,6 +138,24 @@ class SafePdfDocumentSession internal constructor(
         }
     }
 
+    /**
+     * Warms the bounded LRU cache for an adjacent page without throwing or blocking active UI renders.
+     */
+    suspend fun prefetchPage(pageIndex: Int, targetWidthPx: Int) = withContext(Dispatchers.IO) {
+        if (closed || pageIndex !in 0 until pageCount) return@withContext
+        val bucketWidth = targetWidthPx.coerceIn(320, 2048)
+        val cacheKey = pageIndex * 10000 + bucketWidth
+        if (pageCache.get(cacheKey)?.isRecycled == false) return@withContext
+        runCatching {
+            currentCoroutineContext().ensureActive()
+            synchronized(rendererLock) {
+                if (!closed && pageCache.get(cacheKey)?.isRecycled != false) {
+                    renderPageLocked(pageIndex, bucketWidth, cacheKey)
+                }
+            }
+        }
+    }
+
     private fun renderPageLocked(pageIndex: Int, bucketWidth: Int, cacheKey: Int): Bitmap? {
         return try {
             renderer.openPage(pageIndex).use { page ->

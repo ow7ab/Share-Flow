@@ -840,6 +840,17 @@
     <string name="history_route_received_format">%1$s → %2$s</string>
     <string name="history_session_meta_format">Session %1$s • %2$d file(s)</string>
     <string name="history_clear_files_safe_note">Clearing transfer history only removes log records from ShareFlow. Your actual sent and received files on this device will NOT be deleted.</string>
+    <string name="history_device_to_format">To: %1$s</string>
+    <string name="history_device_from_format">From: %1$s</string>
+    <string name="history_select_action">Select</string>
+    <string name="history_selected_count_format">%1$d selected</string>
+    <string name="history_select_all_action">Select All</string>
+    <string name="history_deselect_all_action">Deselect All</string>
+    <string name="history_delete_selected_action">Delete</string>
+    <string name="history_delete_selected_title">Delete selected records?</string>
+    <string name="history_delete_selected_body">Remove %1$d selected item(s) from transfer history? Your actual files on this device will NOT be deleted.</string>
+    <string name="history_send_selected_action">Send</string>
+    <string name="history_exit_selection_cd">Exit selection mode</string>
 
     <!-- Extended Settings -->
     <string name="settings_device_id_label">Device Identifier</string>
@@ -1419,8 +1430,11 @@
     <string name="updates_resume_download_action">Resume Download</string>
     <string name="updates_paused_progress_format">Download paused — %1$d%% (%2$s / %3$s)</string>
     <string name="updates_downloading_total_format">Downloading… %1$d%% (%2$s / %3$s)</string>
-    <string name="updates_history_section_title">Previous Releases</string>
-    <string name="updates_history_empty">Tap Check for Updates to load previous releases.</string>
+    <string name="updates_history_section_title">Current Update Changelog</string>
+    <string name="updates_history_empty">No changelog details are available for the current update yet.</string>
+    <string name="updates_changelog_section_title">Current Update Changelog</string>
+    <string name="updates_changelog_empty">No changelog details are available for the current update yet.</string>
+    <string name="updates_changelog_version_format">Version %1$s</string>
     <string name="updates_history_prerelease_badge">Pre-release</string>
     <string name="updates_history_stable_badge">Stable</string>
     <string name="updates_history_no_notes">General stability and performance improvements.</string>
@@ -1567,6 +1581,92 @@
     <string name="pdf_reader_title">PDF Reader</string>
     <string name="tools_card_short_pdf_reader">Open &amp; read PDF files</string>
     <string name="tools_card_short_music_player">Play local audio tracks</string>
+
+    <!-- PDF Reader Enhancements -->
+    <string name="pdf_night_mode_cd">Toggle night reading mode</string>
+    <string name="pdf_rotate_cd">Rotate pages 90 degrees</string>
+    <string name="pdf_print_cd">Print PDF document</string>
+    <string name="pdf_print_unavailable">Printing is unavailable for this PDF file.</string>
+    <string name="pdf_resumed_page_format">Resumed from page %1$d</string>
+
+    <!-- Transfer History Category Filters & Batch Actions -->
+    <string name="history_type_all">All Types</string>
+    <string name="history_type_images">Images</string>
+    <string name="history_type_videos">Videos</string>
+    <string name="history_type_documents">Documents</string>
+    <string name="history_type_apps">Apps</string>
+    <string name="history_type_archives">Archives</string>
+    <string name="history_share_selected_action">Share</string>
+    <string name="history_vault_selected_action">Move to Vault</string>
+    <string name="history_install_selected_action">Install APK</string>
+    <string name="history_vault_batch_success_format">Moved %1$d file(s) to Private Vault.</string>
+    <string name="history_vault_batch_partial_format">Moved %1$d of %2$d file(s) to Private Vault.</string>
+    <string name="history_vault_locked_hint">Unlock Private Vault first to move selected files.</string>
+    <string name="history_share_unavailable">Selected files are not available locally to share.</string>
+
+    <!-- Vault Delete Original Option -->
+    <string name="viewer_vault_delete_original_title">Delete original file?</string>
+    <string name="viewer_vault_delete_original_body">A protected encrypted copy of "%1$s" is now safely stored in Private Vault. Would you like to delete the original copy from your device?</string>
+    <string name="viewer_vault_delete_original_confirm">Delete Original</string>
+    <string name="viewer_vault_keep_original">Keep Original</string>
+    <string name="viewer_vault_original_deleted">Original file deleted after encrypted backup.</string>
+    <string name="viewer_vault_original_delete_failed">Could not delete the original file automatically due to Android storage permissions.</string>
+
+    <!-- Local Current Changelog Fallback (v0.0.5) -->
+    <string name="updates_local_changelog_v005">Improved Transfer History cards to show file icon with send/receive arrow badge, name, size, and peer device only\nAdded multi-selection with Select All, batch share, move to Vault, APK install, and category filters\nUpgraded PDF Reader with last-page resume, night reading mode, page rotation, fast scrollbar, and printing\nFixed PDF Reader Send button visibility above the system navigation bar\nAdded screenshot protection (FLAG_SECURE) inside Private Vault and optional original file cleanup after encrypted import\nReplaced previous releases list with current update changelog with offline fallback</string>
+
+    <!-- Large Files Multi-Selection & Open Original Location -->
+    <string name="large_files_select_action">Select</string>
+    <string name="large_files_select_all_action">Select All</string>
+    <string name="large_files_deselect_all_action">Deselect All</string>
+    <string name="large_files_exit_selection_cd">Exit selection</string>
+    <string name="large_files_selected_count_size_format">%1$d selected • %2$s</string>
+    <string name="large_files_delete_selected_title">Delete selected files?</string>
+    <string name="large_files_delete_selected_body">Permanently delete %1$d selected file(s) (%2$s)? This action cannot be undone.</string>
+    <string name="large_files_delete_selected_action">Delete</string>
+    <string name="large_files_share_selected_action">Share</string>
+    <string name="large_files_open_location_action">Open original file location</string>
+    <string name="large_files_open_location_short">Open Location</string>
+    <string name="large_files_open_location_unavailable_format">Could not open folder automatically. Path: %1$s</string>
+    <string name="large_files_open_location_unknown">Could not open the original file location on this device.</string>
+    <string name="large_files_share_unavailable">Selected files are not available to share.</string>
+    <string name="large_files_location_label">Location: %1$s</string>
+    <string name="large_files_cat_all">All</string>
+    <string name="large_files_cat_images">Images</string>
+    <string name="large_files_cat_videos">Videos</string>
+    <string name="large_files_cat_documents">Docs</string>
+    <string name="large_files_cat_audio">Audio</string>
+    <string name="large_files_cat_apks">Apps</string>
+    <string name="large_files_cat_archives">Archives</string>
+    <string name="large_files_sort_size">Largest</string>
+    <string name="large_files_sort_date">Newest</string>
+    <string name="large_files_sort_name">Name</string>
+
+    <!-- Duplicate Finder Preview -->
+    <string name="duplicates_preview_action">Preview file</string>
+
+    <!-- PDF Bookmarks, Page Share & Thumbnails -->
+    <string name="pdf_bookmark_add_cd">Bookmark this page</string>
+    <string name="pdf_bookmark_remove_cd">Remove page bookmark</string>
+    <string name="pdf_bookmarks_list_cd">View bookmarked pages</string>
+    <string name="pdf_bookmarks_dialog_title">Bookmarked Pages</string>
+    <string name="pdf_bookmarks_empty">No bookmarks yet. Tap the bookmark button to save a page.</string>
+    <string name="pdf_bookmark_page_item_format">Page %1$d</string>
+    <string name="pdf_share_page_cd">Share current page as image</string>
+    <string name="pdf_share_page_failed">Could not export this page as an image.</string>
+    <string name="pdf_thumbnails_cd">Toggle page thumbnails</string>
+
+    <!-- Transfer History CSV Export & Retry -->
+    <string name="history_export_csv_action">Export CSV</string>
+    <string name="history_export_csv_failed">Could not export transfer history as CSV.</string>
+    <string name="history_retry_failed_action">Retry</string>
+    <string name="history_retry_unavailable">Original file is unavailable for retry.</string>
+
+    <!-- Vault Encrypted Storage Usage -->
+    <string name="vault_encrypted_storage_label_format">Encrypted storage used: %1$s</string>
+
+    <!-- Local Current Changelog Fallback (v0.0.6) -->
+    <string name="updates_local_changelog_v006">Hidden Recent Transfers from the Home screen and stopped background Home database reads for it\nAdded multi-selection, category filters, sorting, and short folder paths to Large Files Finder\nAdded Open Original File Location to Large Files Finder, File Details, and Duplicate Finder (with preview)\nUpgraded PDF Reader with saved page bookmarks, share current page as image, and optional page thumbnails strip\nAdded Retry for failed transfers and safe CSV export to Transfer History\nAdded encrypted storage usage indicator to Private Vault\nCleaned up test warnings and bumped version to 0.0.6</string>
 </resources>
 
 

@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import coil.compose.AsyncImage
 import com.example.shareflow.core.common.rememberThumbnailImageRequest
 import com.example.shareflow.domain.model.TransferFileType
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -724,6 +725,250 @@ fun SFTransferCard(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Clean Transfer History record card displaying strictly:
+ * - File thumbnail / app icon / category icon with a directional arrow badge (sent/received)
+ * - File name
+ * - File size ONLY
+ * - Peer device name at the bottom (`To: <device>` / `From: <device>`)
+ *
+ * Supports multi-selection via long-press and checkbox indicator in selection mode.
+ */
+@Composable
+fun SFHistoryRecordCard(
+    record: TransferRecord,
+    modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
+) {
+    val spacing = ShareFlowDesign.spacing
+    val semantic = ShareFlowDesign.semanticColors
+    val locale = ShareFlowDesign.locale
+    val isSent = record.direction == TransferDirection.SENT
+    val isApp = record.isApplicationPackage
+    val isImage = record.fileType == TransferFileType.IMAGE ||
+        record.mimeType.startsWith("image/", ignoreCase = true)
+    val isVideo = record.fileType == TransferFileType.VIDEO ||
+        record.mimeType.startsWith("video/", ignoreCase = true)
+    val displayName = if (isApp) {
+        record.appName?.takeIf { it.isNotBlank() }
+            ?: TransferDisplayPresentation.cleanAppDisplayName(record.fileName)
+    } else {
+        record.fileName
+    }
+    val thumbShape = RoundedCornerShape(12.dp)
+    val directionCd = stringResource(
+        if (isSent) R.string.history_direction_sent else R.string.history_direction_received
+    )
+    val deviceText = stringResource(
+        if (isSent) R.string.history_device_to_format else R.string.history_device_from_format,
+        record.peerDeviceName
+    )
+    val selectedStateText = stringResource(
+        if (selected) R.string.ds_state_selected else R.string.ds_state_not_selected
+    )
+    val badgeBg = if (isSent) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        semantic.verifiedBadge
+    }
+    val badgeFg = if (isSent) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        Color.White
+    }
+
+    SFGlassCard(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        selected = selected,
+        elevated = selected,
+        contentPadding = PaddingValues(horizontal = spacing.cardPadding, vertical = 12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                if (selectionMode) {
+                    stateDescription = selectedStateText
+                }
+            }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+            ) {
+                if (selectionMode) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = if (onClick != null) ({ _ -> onClick() }) else null,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("history_checkbox_${record.id}")
+                    )
+                }
+
+                // File icon / thumbnail with single directional arrow badge overlaid at BottomEnd
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(52.dp)
+                        .testTag("history_file_icon_${record.id}")
+                ) {
+                    when {
+                        isApp && !isSent -> {
+                            ReceivedHistoryAppIcon(
+                                apkPathOrUri = record.localUri,
+                                appDisplayName = displayName,
+                                recordKey = record.id,
+                                iconSize = 40.dp,
+                                packageName = record.packageName,
+                                iconCachePath = record.iconCachePath,
+                                modifier = Modifier.testTag("history_received_app_icon_${record.id}")
+                            )
+                        }
+                        isApp && isSent -> {
+                            SentHistoryAppIcon(
+                                packageName = record.packageName,
+                                apkPathOrUri = record.localUri,
+                                iconCachePath = record.iconCachePath,
+                                appDisplayName = displayName,
+                                modifier = Modifier.testTag("history_sent_app_icon_${record.id}")
+                            )
+                        }
+                        (isImage || isVideo) && !record.localUri.isNullOrBlank() -> {
+                            val uri = record.localUri.orEmpty()
+                            val thumbRequest = rememberThumbnailImageRequest(
+                                uriString = uri,
+                                targetSizePx = 144,
+                                isVideo = isVideo,
+                                lastModifiedEpochMillis = record.completedAtEpochMillis ?: record.startedAtEpochMillis
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(thumbShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AsyncImage(
+                                    model = thumbRequest,
+                                    contentDescription = displayName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                        else -> {
+                            val fallbackIcon = when {
+                                isImage -> Icons.Outlined.Image
+                                isVideo -> Icons.Outlined.VideoFile
+                                record.fileType == TransferFileType.AUDIO ||
+                                    record.mimeType.startsWith("audio/", ignoreCase = true) -> Icons.Outlined.AudioFile
+                                record.fileType == TransferFileType.DOCUMENT ||
+                                    record.mimeType.contains("pdf", ignoreCase = true) ||
+                                    record.mimeType.startsWith("text/", ignoreCase = true) -> Icons.Outlined.Description
+                                record.fileType == TransferFileType.ARCHIVE ||
+                                    record.fileName.endsWith(".zip", ignoreCase = true) -> Icons.Outlined.Archive
+                                else -> Icons.AutoMirrored.Outlined.InsertDriveFile
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(thumbShape)
+                                    .background(
+                                        if (isSent) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+                                        } else {
+                                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
+                                        }
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = fallbackIcon,
+                                    contentDescription = displayName,
+                                    tint = if (isSent) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    },
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // SentHistoryAppIcon already includes its own BottomEnd arrow badge
+                    if (!(isApp && isSent)) {
+                        Surface(
+                            shape = CircleShape,
+                            color = badgeBg,
+                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surfaceContainerLow),
+                            modifier = Modifier
+                                .size(20.dp)
+                                .align(Alignment.BottomEnd)
+                                .testTag("history_direction_badge_${record.id}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isSent) Icons.Filled.ArrowUpward else Icons.Outlined.ArrowDownward,
+                                    contentDescription = directionCd,
+                                    tint = badgeFg,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Start,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("history_record_name_${record.id}")
+                    )
+                    Text(
+                        text = ShareFlowFormatters.formatBytes(record.fileSizeBytes, locale),
+                        style = ShareFlowMonoStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("history_record_size_${record.id}")
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            )
+
+            Text(
+                text = deviceText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("history_record_peer_${record.id}")
+            )
         }
     }
 }

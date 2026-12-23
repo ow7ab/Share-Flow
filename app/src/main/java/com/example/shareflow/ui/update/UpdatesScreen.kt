@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
@@ -546,8 +545,8 @@ fun UpdatesScreenContent(
                     )
                 }
 
-                // 3. Previous Releases History Header
-                item(key = "updates_history_header") {
+                // 3. Current Update Changelog
+                item(key = "updates_changelog_header") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -556,44 +555,81 @@ fun UpdatesScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.History,
+                            imageVector = Icons.Filled.CheckCircle,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = stringResource(R.string.updates_history_section_title),
+                            text = stringResource(R.string.updates_changelog_section_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
 
-                if (releaseHistory.isEmpty()) {
-                    item(key = "updates_history_empty") {
-                        SFGlassCard(
-                            contentPadding = PaddingValues(spacing.cardPadding),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("updates_history_empty_card")
-                        ) {
-                            Text(
-                                text = stringResource(R.string.updates_history_empty),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                item(key = "updates_current_changelog") {
+                    val context = LocalContext.current
+                    val prefs = remember(context) {
+                        context.getSharedPreferences("shareflow_changelog_cache", android.content.Context.MODE_PRIVATE)
+                    }
+                    val activeManifest = when (updateState) {
+                        is CloudUpdateState.UpdateAvailable -> updateState.manifest
+                        is CloudUpdateState.Downloading -> updateState.manifest
+                        is CloudUpdateState.Paused -> updateState.manifest
+                        is CloudUpdateState.ReadyToInstall -> updateState.manifest
+                        is CloudUpdateState.Error -> updateState.manifest
+                        else -> null
+                    }
+                    val currentReleaseItem = remember(releaseHistory) {
+                        val normalizedInstalled = GitHubReleasesParser.normalizeVersionName(BuildConfig.VERSION_NAME)
+                        releaseHistory.firstOrNull { item ->
+                            GitHubReleasesParser.normalizeVersionName(item.versionName) == normalizedInstalled ||
+                                GitHubReleasesParser.normalizeVersionName(item.tagName) == normalizedInstalled
                         }
                     }
-                } else {
-                    items(
-                        items = releaseHistory,
-                        key = { "release_${it.tagName}" }
-                    ) { item ->
-                        ReleaseHistoryCard(
-                            item = item,
-                            onOpenRelease = { onOpenExternalReleaseUrl(item.htmlUrl) }
-                        )
+                    val changelogVersion = activeManifest?.versionName?.takeIf { it.isNotBlank() }
+                        ?: currentReleaseItem?.versionName?.takeIf { it.isNotBlank() }
+                        ?: BuildConfig.VERSION_NAME
+                    val bundledFallbackNotes = stringResource(R.string.updates_local_changelog_v006)
+                    val remoteNotes = if (activeManifest != null) {
+                        if (isArabicLocale) {
+                            activeManifest.releaseNotesAr.ifBlank { activeManifest.releaseNotesEn }
+                        } else {
+                            activeManifest.releaseNotesEn.ifBlank { activeManifest.releaseNotesAr }
+                        }
+                    } else {
+                        currentReleaseItem?.releaseNotes.orEmpty()
                     }
+                    val cacheKey = remember(changelogVersion, isArabicLocale) {
+                        val lang = if (isArabicLocale) "ar" else "en"
+                        "changelog_${GitHubReleasesParser.normalizeVersionName(changelogVersion)}_$lang"
+                    }
+                    LaunchedEffect(cacheKey, remoteNotes) {
+                        if (remoteNotes.isNotBlank()) {
+                            runCatching { prefs.edit().putString(cacheKey, remoteNotes).apply() }
+                        }
+                    }
+                    val effectiveNotes = remember(remoteNotes, cacheKey, bundledFallbackNotes, changelogVersion) {
+                        val cached = runCatching { prefs.getString(cacheKey, null).orEmpty() }.getOrDefault("")
+                        when {
+                            remoteNotes.isNotBlank() -> remoteNotes
+                            cached.isNotBlank() -> cached
+                            GitHubReleasesParser.normalizeVersionName(changelogVersion) ==
+                                GitHubReleasesParser.normalizeVersionName(BuildConfig.VERSION_NAME) -> bundledFallbackNotes
+                            else -> ""
+                        }
+                    }
+                    val changelogLines = remember(effectiveNotes) {
+                        parseChangelogLines(effectiveNotes)
+                    }
+
+                    CurrentUpdateChangelogCard(
+                        versionName = changelogVersion,
+                        publishedAt = activeManifest?.publishedAt?.takeIf { it.isNotBlank() }
+                            ?: currentReleaseItem?.publishedAt.orEmpty(),
+                        changelogLines = changelogLines
+                    )
                 }
 
                 item(key = "updates_bottom_inset") {
@@ -1100,25 +1136,42 @@ private fun ActiveUpdateStateCard(
     }
 }
 
+private fun parseChangelogLines(rawNotes: String): List<String> {
+    if (rawNotes.isBlank()) return emptyList()
+    return rawNotes
+        .split(Regex("\\r?\\n"))
+        .map { line ->
+            line.trim()
+                .removePrefix("- ")
+                .removePrefix("• ")
+                .removePrefix("* ")
+                .trim()
+        }
+        .filter { line ->
+            line.isNotBlank() &&
+                !line.equals("[skip release]", ignoreCase = true) &&
+                !line.startsWith("#")
+        }
+}
+
 @Composable
-private fun ReleaseHistoryCard(
-    item: ReleaseHistoryItem,
-    onOpenRelease: () -> Unit
+private fun CurrentUpdateChangelogCard(
+    versionName: String,
+    publishedAt: String,
+    changelogLines: List<String>
 ) {
     val spacing = ShareFlowDesign.spacing
     val semantic = ShareFlowDesign.semanticColors
-    val locale = ShareFlowDesign.locale
 
     SFGlassCard(
         contentPadding = PaddingValues(spacing.cardPadding),
-        onClick = onOpenRelease,
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("updates_history_item_${item.tagName}")
+            .testTag(if (changelogLines.isEmpty()) "updates_changelog_empty_card" else "updates_changelog_card")
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(spacing.xs)
+            verticalArrangement = Arrangement.spacedBy(spacing.sm)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1126,61 +1179,57 @@ private fun ReleaseHistoryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = item.title.ifBlank { item.tagName },
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                StatusPill(
-                    label = stringResource(
-                        if (item.isPrerelease) R.string.updates_history_prerelease_badge
-                        else R.string.updates_history_stable_badge
+                    text = stringResource(
+                        R.string.updates_changelog_version_format,
+                        GitHubReleasesParser.formatVersionToken(versionName)
                     ),
-                    containerColor = if (item.isPrerelease) {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    } else {
-                        semantic.verifiedContainer
-                    },
-                    contentColor = if (item.isPrerelease) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        semantic.verifiedBadge
-                    }
-                )
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = item.tagName,
-                    style = ShareFlowMonoStyle,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary
                 )
-                if (item.publishedAt.isNotBlank()) {
-                    Text(
-                        text = item.publishedAt.take(10),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (item.fileSizeBytes > 0L) {
-                    Text(
-                        text = ShareFlowFormatters.formatBytes(item.fileSizeBytes, locale),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (publishedAt.isNotBlank()) {
+                    StatusPill(
+                        label = publishedAt.take(10),
+                        containerColor = semantic.verifiedContainer,
+                        contentColor = semantic.verifiedBadge
                     )
                 }
             }
-            Text(
-                text = item.releaseNotes.ifBlank { stringResource(R.string.updates_history_no_notes) },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            if (changelogLines.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.updates_changelog_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    changelogLines.forEach { change ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 7.dp)
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                            Text(
+                                text = change,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

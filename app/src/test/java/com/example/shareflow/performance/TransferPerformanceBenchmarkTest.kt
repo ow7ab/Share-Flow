@@ -368,9 +368,11 @@ class TransferPerformanceBenchmarkTest {
         assertEquals(40, AppIconBitmapCache.currentIconCacheSize())
 
         // Low-memory trim verification
+        @Suppress("DEPRECATION")
         AppIconBitmapCache.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
         assertTrue(AppIconBitmapCache.currentIconCacheSize() <= 24)
 
+        @Suppress("DEPRECATION")
         AppIconBitmapCache.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
         assertEquals(0, AppIconBitmapCache.currentIconCacheSize())
 

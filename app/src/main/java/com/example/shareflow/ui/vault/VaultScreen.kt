@@ -1,5 +1,6 @@
 package com.example.shareflow.ui.vault
 
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,6 +124,14 @@ fun VaultScreen(
         )
     val activity = (LocalShareFlowHostActivity.current as? FragmentActivity)
         ?: context.findFragmentActivity()
+    // Block screenshots and recents-thumbnail previews strictly while Private Vault is visible
+    DisposableEffect(activity) {
+        val window = activity?.window
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     val status by viewModel.vaultStatus.collectAsStateWithLifecycle()
     val items by viewModel.decryptedItems.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -739,6 +749,18 @@ private fun VaultUnlockedDashboard(
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val totalEncryptedBytes = remember(items) {
+                            items.sumOf { it.encryptedSizeBytes.coerceAtLeast(0L) }
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.vault_encrypted_storage_label_format,
+                                ShareFlowFormatters.formatBytes(totalEncryptedBytes, locale)
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("vault_encrypted_storage_usage")
                         )
                     }
                 }

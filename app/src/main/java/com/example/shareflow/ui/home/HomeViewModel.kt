@@ -100,11 +100,6 @@ class HomeViewModel(
         }
     }
 
-    private val recentTransfersFlow = flow {
-        val repo = withContext(ioDispatcher) { transferHistoryRepositoryProvider() }
-        emitAll(repo.observeRecentRecords(RECENT_TRANSFER_LIMIT))
-    }.onStart { emit(emptyList()) }
-
     private val totalTransfersCountFlow = flow {
         val repo = withContext(ioDispatcher) { transferHistoryRepositoryProvider() }
         emitAll(repo.observeTotalCount())
@@ -117,15 +112,14 @@ class HomeViewModel(
 
     private val persistentFlow = combine(
         settingsRepository.settings.onStart { emit(initialSettings) },
-        recentTransfersFlow,
         totalTransfersCountFlow,
         trustedCountFlow,
         storageAnalyzerRepository.observeStorageSummary()
             .onStart<AppResult<StorageSummary>?> { emit(null) }
-    ) { settings, recentRecords, totalTransferCount, trustedDeviceCount, storageResult ->
+    ) { settings, totalTransferCount, trustedDeviceCount, storageResult ->
         HomePersistentSnapshot(
             settings = settings,
-            recentRecords = recentRecords,
+            recentRecords = emptyList(),
             totalTransferCount = totalTransferCount,
             trustedDeviceCount = trustedDeviceCount,
             storageResult = storageResult
@@ -184,9 +178,5 @@ class HomeViewModel(
 
     fun selectFileForSend(file: LocalFileEntry) {
         sessionController.addSelectedFiles(listOf(file))
-    }
-
-    companion object {
-        internal const val RECENT_TRANSFER_LIMIT = 3
     }
 }

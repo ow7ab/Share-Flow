@@ -90,8 +90,16 @@ class ShareFlowNavigationRobolectricTest {
 
         // Scroll through Home Dashboard sections
         val list = composeTestRule.onNodeWithTag("home_dashboard_list")
-        list.performScrollToNode(hasTestTag("home_section_recent_transfers"))
-        composeTestRule.onNodeWithTag("home_section_recent_transfers").assertIsDisplayed()
+        org.junit.Assert.assertTrue(
+            composeTestRule.onAllNodesWithTag("home_section_recent_transfers", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        )
+        org.junit.Assert.assertTrue(
+            composeTestRule.onAllNodesWithTag("home_recent_transfers_empty", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        )
 
         // Recent Files card must NOT appear on the Home Dashboard
         org.junit.Assert.assertTrue(

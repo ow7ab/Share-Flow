@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,11 +68,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.shareflow.core.common.ShareFlowBrandLogoImage
 import com.example.shareflow.core.common.ShareFlowFormatters
-import com.example.shareflow.core.designsystem.components.EmptyState
 import com.example.shareflow.core.designsystem.components.LoadingState
 import com.example.shareflow.core.designsystem.components.SFGlassCard
 import com.example.shareflow.core.designsystem.components.SFSectionHeader
-import com.example.shareflow.core.designsystem.components.SFRecentTransferCompactCard
 import com.example.shareflow.core.designsystem.components.StatusPill
 import com.example.shareflow.core.designsystem.components.StorageIndicator
 import com.example.shareflow.core.designsystem.theme.ShareFlowBrandGradients
@@ -305,41 +302,7 @@ fun HomeDashboardContent(
                         }
                     }
 
-                    // 4. Recent Transfers Section
-                    item(key = "recent_transfers_header", contentType = "section_header") {
-                        SFSectionHeader(
-                            title = stringResource(R.string.home_section_recent_transfers),
-                            actionLabel = stringResource(R.string.home_view_all),
-                            onActionClick = { onNavigateToRoute(ShareFlowRoutes.TRANSFER_HISTORY) },
-                            actionTestTag = "home_recent_transfers_view_all",
-                            modifier = Modifier.testTag("home_section_recent_transfers")
-                        )
-                    }
-
-                    if (uiState.recentTransfers.isEmpty()) {
-                        item(key = "recent_transfers_empty", contentType = "empty_state") {
-                            EmptyState(
-                                icon = Icons.Outlined.History,
-                                title = stringResource(R.string.history_empty_title),
-                                body = stringResource(R.string.history_empty_body),
-                                modifier = Modifier.testTag("home_recent_transfers_empty")
-                            )
-                        }
-                    } else {
-                        items(
-                            items = uiState.recentTransfers,
-                            key = { "transfer_${it.id}" },
-                            contentType = { "transfer_card" }
-                        ) { record ->
-                            SFRecentTransferCompactCard(
-                                record = record,
-                                onClick = { onNavigateToRoute(ShareFlowRoutes.TRANSFER_HISTORY) },
-                                modifier = Modifier.testTag("home_recent_transfer_${record.id}")
-                            )
-                        }
-                    }
-
-                    // 5. Storage Overview Section
+                    // 4. Storage Overview Section
                     item(key = "storage_overview", contentType = "storage_overview") {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(spacing.xs),

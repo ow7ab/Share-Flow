@@ -840,6 +840,17 @@
     <string name="history_route_received_format">%1$s ← %2$s</string>
     <string name="history_session_meta_format">جلسة %1$s • %2$d ملف</string>
     <string name="history_clear_files_safe_note">مسح سجل النقل يحذف سجلات التاريخ من ShareFlow فقط. لن يتم حذف ملفاتك الفعلية المرسلة أو المستلمة على الجهاز.</string>
+    <string name="history_device_to_format">إلى: %1$s</string>
+    <string name="history_device_from_format">من: %1$s</string>
+    <string name="history_select_action">تحديد</string>
+    <string name="history_selected_count_format">تم تحديد %1$d</string>
+    <string name="history_select_all_action">تحديد الكل</string>
+    <string name="history_deselect_all_action">إلغاء الكل</string>
+    <string name="history_delete_selected_action">حذف</string>
+    <string name="history_delete_selected_title">حذف السجلات المحددة؟</string>
+    <string name="history_delete_selected_body">هل تريد حذف %1$d سجل محدد من سجل النقل؟ لن يتم حذف الملفات الفعلية على الجهاز.</string>
+    <string name="history_send_selected_action">إرسال</string>
+    <string name="history_exit_selection_cd">إنهاء وضع التحديد</string>
 
     <!-- Extended Settings -->
     <string name="settings_device_id_label">معرّف الجهاز</string>
@@ -1419,8 +1430,11 @@
     <string name="updates_resume_download_action">استئناف التنزيل</string>
     <string name="updates_paused_progress_format">التنزيل متوقف مؤقتاً — %1$d%% (%2$s / %3$s)</string>
     <string name="updates_downloading_total_format">جارٍ التنزيل… %1$d%% (%2$s / %3$s)</string>
-    <string name="updates_history_section_title">سجل الإصدارات السابقة</string>
-    <string name="updates_history_empty">اضغط على «فحص التحديثات الآن» لعرض الإصدارات السابقة.</string>
+    <string name="updates_history_section_title">سجل التغييرات في التحديث الحالي</string>
+    <string name="updates_history_empty">لا تتوفر تفاصيل تغييرات للتحديث الحالي حالياً.</string>
+    <string name="updates_changelog_section_title">سجل التغييرات في التحديث الحالي</string>
+    <string name="updates_changelog_empty">لا تتوفر تفاصيل تغييرات للتحديث الحالي حالياً.</string>
+    <string name="updates_changelog_version_format">الإصدار %1$s</string>
     <string name="updates_history_prerelease_badge">إصدار تجريبي</string>
     <string name="updates_history_stable_badge">إصدار مستقر</string>
     <string name="updates_history_no_notes">تحسينات عامة في الأداء والاستقرار.</string>
@@ -1567,6 +1581,92 @@
     <string name="pdf_reader_title">قارئ PDF</string>
     <string name="tools_card_short_pdf_reader">فتح وقراءة ملفات PDF</string>
     <string name="tools_card_short_music_player">تشغيل الصوتيات المحلية</string>
+
+    <!-- PDF Reader Enhancements -->
+    <string name="pdf_night_mode_cd">تفعيل أو إيقاف الوضع الليلي للقراءة</string>
+    <string name="pdf_rotate_cd">تدوير الصفحات 90 درجة</string>
+    <string name="pdf_print_cd">طباعة ملف PDF</string>
+    <string name="pdf_print_unavailable">الطباعة غير متاحة لهذا الملف حالياً.</string>
+    <string name="pdf_resumed_page_format">تمت المتابعة من الصفحة %1$d</string>
+
+    <!-- Transfer History Category Filters & Batch Actions -->
+    <string name="history_type_all">كل الأنواع</string>
+    <string name="history_type_images">الصور</string>
+    <string name="history_type_videos">الفيديو</string>
+    <string name="history_type_documents">المستندات</string>
+    <string name="history_type_apps">التطبيقات</string>
+    <string name="history_type_archives">الأرشيف</string>
+    <string name="history_share_selected_action">مشاركة</string>
+    <string name="history_vault_selected_action">نقل للخزنة</string>
+    <string name="history_install_selected_action">تثبيت التطبيق</string>
+    <string name="history_vault_batch_success_format">تم نقل %1$d ملف إلى الخزنة الخاصة.</string>
+    <string name="history_vault_batch_partial_format">تم نقل %1$d من أصل %2$d ملف إلى الخزنة الخاصة.</string>
+    <string name="history_vault_locked_hint">يرجى فتح الخزنة الخاصة أولاً لنقل الملفات المحددة.</string>
+    <string name="history_share_unavailable">الملفات المحددة غير متوفرة محلياً للمشاركة.</string>
+
+    <!-- Vault Delete Original Option -->
+    <string name="viewer_vault_delete_original_title">حذف النسخة الأصلية؟</string>
+    <string name="viewer_vault_delete_original_body">تم حفظ نسخة مشفّرة ومحمية من «%1$s» داخل الخزنة الخاصة بأمان. هل ترغب في حذف النسخة الأصلية من جهازك؟</string>
+    <string name="viewer_vault_delete_original_confirm">حذف الأصلية</string>
+    <string name="viewer_vault_keep_original">الاحتفاظ بالأصلية</string>
+    <string name="viewer_vault_original_deleted">تم حذف النسخة الأصلية بعد الحفظ المشفّر.</string>
+    <string name="viewer_vault_original_delete_failed">تعذّر حذف النسخة الأصلية تلقائياً بسبب قيود صلاحيات التخزين في أندرويد.</string>
+
+    <!-- Local Current Changelog Fallback (v0.0.5) -->
+    <string name="updates_local_changelog_v005">تحسين بطاقات سجل النقل لإظهار أيقونة الملف مع سهم الإرسال/الاستلام والاسم والحجم واسم الجهاز فقط\nإضافة التحديد المتعدد مع تحديد الكل والمشاركة والنقل للخزنة وتثبيت APK والتصفية حسب نوع الملف\nتطوير قارئ PDF بحفظ آخر صفحة والوضع الليلي والتدوير وشريط التمرير السريع والطباعة\nإصلاح ظهور زر الإرسال داخل قارئ PDF أعلى شريط التنقل\nتفعيل حماية لقطات الشاشة (FLAG_SECURE) داخل الخزنة الخاصة مع خيار حذف النسخة الأصلية بعد التشفير\nاستبدال قائمة الإصدارات السابقة بسجل التغييرات في التحديث الحالي مع دعم العرض دون اتصال</string>
+
+    <!-- Large Files Multi-Selection & Open Original Location -->
+    <string name="large_files_select_action">تحديد</string>
+    <string name="large_files_select_all_action">تحديد الكل</string>
+    <string name="large_files_deselect_all_action">إلغاء الكل</string>
+    <string name="large_files_exit_selection_cd">إنهاء التحديد</string>
+    <string name="large_files_selected_count_size_format">تم تحديد %1$d • %2$s</string>
+    <string name="large_files_delete_selected_title">حذف الملفات المحددة؟</string>
+    <string name="large_files_delete_selected_body">هل تريد حذف %1$d ملف محدد (%2$s) نهائياً؟ لا يمكن التراجع عن هذا الإجراء.</string>
+    <string name="large_files_delete_selected_action">حذف</string>
+    <string name="large_files_share_selected_action">مشاركة</string>
+    <string name="large_files_open_location_action">فتح موقع الملف الأصلي</string>
+    <string name="large_files_open_location_short">فتح الموقع</string>
+    <string name="large_files_open_location_unavailable_format">تعذّر فتح المجلد تلقائياً. المسار: %1$s</string>
+    <string name="large_files_open_location_unknown">تعذّر فتح موقع الملف الأصلي على هذا الجهاز.</string>
+    <string name="large_files_share_unavailable">الملفات المحددة غير متوفرة للمشاركة حالياً.</string>
+    <string name="large_files_location_label">الموقع: %1$s</string>
+    <string name="large_files_cat_all">الكل</string>
+    <string name="large_files_cat_images">صور</string>
+    <string name="large_files_cat_videos">فيديو</string>
+    <string name="large_files_cat_documents">مستندات</string>
+    <string name="large_files_cat_audio">صوتيات</string>
+    <string name="large_files_cat_apks">تطبيقات</string>
+    <string name="large_files_cat_archives">أرشيفات</string>
+    <string name="large_files_sort_size">الأكبر</string>
+    <string name="large_files_sort_date">الأحدث</string>
+    <string name="large_files_sort_name">الاسم</string>
+
+    <!-- Duplicate Finder Preview -->
+    <string name="duplicates_preview_action">معاينة الملف</string>
+
+    <!-- PDF Bookmarks, Page Share & Thumbnails -->
+    <string name="pdf_bookmark_add_cd">إضافة إشارة مرجعية لهذه الصفحة</string>
+    <string name="pdf_bookmark_remove_cd">إزالة الإشارة المرجعية</string>
+    <string name="pdf_bookmarks_list_cd">عرض الإشارات المرجعية</string>
+    <string name="pdf_bookmarks_dialog_title">الصفحات المحفوظة</string>
+    <string name="pdf_bookmarks_empty">لا توجد إشارات مرجعية بعد. اضغط على زر الحفظ لإضافة صفحة.</string>
+    <string name="pdf_bookmark_page_item_format">صفحة %1$d</string>
+    <string name="pdf_share_page_cd">مشاركة الصفحة الحالية كصورة</string>
+    <string name="pdf_share_page_failed">تعذّر تصدير هذه الصفحة كصورة.</string>
+    <string name="pdf_thumbnails_cd">إظهار أو إخفاء مصغّرات الصفحات</string>
+
+    <!-- Transfer History CSV Export & Retry -->
+    <string name="history_export_csv_action">تصدير CSV</string>
+    <string name="history_export_csv_failed">تعذّر تصدير سجل النقل بصيغة CSV.</string>
+    <string name="history_retry_failed_action">إعادة المحاولة</string>
+    <string name="history_retry_unavailable">الملف الأصلي غير متوفر لإعادة المحاولة.</string>
+
+    <!-- Vault Encrypted Storage Usage -->
+    <string name="vault_encrypted_storage_label_format">المساحة المشفّرة المستخدمة: %1$s</string>
+
+    <!-- Local Current Changelog Fallback (v0.0.6) -->
+    <string name="updates_local_changelog_v006">إخفاء آخر عمليات النقل من الشاشة الرئيسية وإيقاف استعلامها الخلفي لتقليل استهلاك الموارد\nإضافة التحديد المتعدد وتصفية الأنواع والفرز وإظهار مسار المجلد المختصر في مكتشف الملفات الكبرى\nإضافة خيار فتح موقع الملف الأصلي في مكتشف الملفات الكبرى وتفاصيل الملف ومكتشف المكررات (مع المعاينة)\nترقية قارئ PDF بإشارات مرجعية محفوظة ومشاركة الصفحة الحالية كصورة وشريط مصغّرات اختياري\nإضافة إعادة المحاولة للملفات الفاشلة وتصدير سجل النقل بصيغة CSV الآمنة\nإضافة مؤشر المساحة المشفّرة المستهلكة داخل الخزنة الخاصة\nتنظيف تحذيرات الاختبارات ورفع الإصدار إلى 0.0.6</string>
 </resources>
 
 

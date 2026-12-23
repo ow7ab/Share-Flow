@@ -3,6 +3,7 @@ package com.example.shareflow.ui.viewer
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -83,12 +84,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -102,6 +105,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -283,8 +287,11 @@ fun CustomFileViewerDialog(
     var showVaultNotSetupDialog by remember { mutableStateOf(false) }
     var vaultPinError by remember { mutableStateOf<String?>(null) }
     var isUnlockingVault by remember { mutableStateOf(false) }
+    var pendingDeleteOriginalTarget by remember { mutableStateOf<LocalFileEntry?>(null) }
 
     val vaultMovedTemplate = stringResource(R.string.viewer_vault_moved_success)
+    val originalDeletedMsg = stringResource(R.string.viewer_vault_original_deleted)
+    val originalDeleteFailedMsg = stringResource(R.string.viewer_vault_original_delete_failed)
 
     suspend fun performVaultImport() {
         isMovingToVault = true
@@ -309,6 +316,7 @@ fun CustomFileViewerDialog(
                 vaultBannerMessage = msg
                 vaultBannerIsError = false
                 onMoveToVaultSuccess?.invoke(msg)
+                pendingDeleteOriginalTarget = target
             }
             is AppResult.Failure -> {
                 vaultBannerMessage = result.error.message
@@ -335,9 +343,19 @@ fun CustomFileViewerDialog(
     }
 
     val isMediaDarkStage = isImage || isVideo
-    // Capture real host Activity WindowInsets before entering the separate DialogWindow so both
-    // Gesture Navigation and 3-Button Navigation bars always receive exact system safe insets even
-    // on Android OEMs where DialogWindow initially reports zero navigation bar insets.
+    // Capture real unconsumed root Activity WindowInsets before entering the separate DialogWindow
+    // so both Gesture Navigation and 3-Button Navigation bars always receive exact safe insets even
+    // when a parent Scaffold has already consumed WindowInsets.navigationBars or OEM dialog themes
+    // report zero insets.
+    val hostView = LocalView.current
+    val density = LocalDensity.current
+    val rootInsetsCompat = remember(hostView) {
+        ViewCompat.getRootWindowInsets(hostView)?.getInsetsIgnoringVisibility(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+    }
+    val rootTopInsetDp = with(density) { (rootInsetsCompat?.top ?: 0).toDp() }
+    val rootBottomInsetDp = with(density) { (rootInsetsCompat?.bottom ?: 0).toDp() }
     val hostStatusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val hostCutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
     val hostNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -351,14 +369,23 @@ fun CustomFileViewerDialog(
     ) {
         val dialogView = LocalView.current
         val useLightSystemBars = !isMediaDarkStage && !semantic.isDark
-        LaunchedEffect(dialogView, useLightSystemBars) {
+        SideEffect {
             val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
             if (dialogWindow != null) {
-                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+                dialogWindow.setBackgroundDrawableResource(android.R.color.transparent)
+                dialogWindow.setGravity(Gravity.FILL)
                 dialogWindow.setLayout(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT
                 )
+                dialogWindow.clearFlags(
+                    WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                )
+                dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                @Suppress("DEPRECATION")
+                dialogWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
                 @Suppress("DEPRECATION")
                 dialogWindow.statusBarColor = android.graphics.Color.TRANSPARENT
                 @Suppress("DEPRECATION")
@@ -384,8 +411,8 @@ fun CustomFileViewerDialog(
         val dialogNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val dialogImeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
 
-        val effectiveTopInset = maxOf(dialogStatusTop, dialogCutoutTop, hostStatusTop, hostCutoutTop)
-        val effectiveBottomInset = maxOf(dialogNavBottom, dialogImeBottom, hostNavBottom)
+        val effectiveTopInset = maxOf(dialogStatusTop, dialogCutoutTop, hostStatusTop, hostCutoutTop, rootTopInsetDp)
+        val effectiveBottomInset = maxOf(dialogNavBottom, dialogImeBottom, hostNavBottom, rootBottomInsetDp)
 
         Surface(
             modifier = modifier
@@ -536,7 +563,8 @@ fun CustomFileViewerDialog(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .clipToBounds(),
                     contentAlignment = Alignment.Center
                 ) {
                     when {
@@ -611,9 +639,16 @@ fun CustomFileViewerDialog(
                                     isFullscreen = isDocumentFullscreen,
                                     onToggleFullscreen = { isDocumentFullscreen = !isDocumentFullscreen },
                                     onOpenExternal = onOpenExternal,
+                                    applyBottomNavInset = false,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .then(if (isDocumentFullscreen) Modifier.padding(top = effectiveTopInset) else Modifier)
+                                        .then(
+                                            if (isDocumentFullscreen) {
+                                                Modifier.padding(top = effectiveTopInset, bottom = effectiveBottomInset)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                 )
                                 docLoadResult is DocumentLoadResult.Word -> WordDocumentViewer(
                                     document = (docLoadResult as DocumentLoadResult.Word).document,
@@ -710,6 +745,7 @@ fun CustomFileViewerDialog(
                         MaterialTheme.colorScheme.surfaceContainerLow
                     },
                     tonalElevation = 3.dp,
+                    shadowElevation = 6.dp,
                     border = BorderStroke(
                         0.5.dp,
                         if (isMediaDarkStage) {
@@ -718,13 +754,15 @@ fun CustomFileViewerDialog(
                             MaterialTheme.colorScheme.outlineVariant
                         }
                     ),
-                    modifier = Modifier.testTag("viewer_bottom_action_dock")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("viewer_bottom_action_dock")
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = effectiveBottomInset)
-                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                            .padding(horizontal = spacing.screenHorizontal, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(spacing.xs)
                     ) {
                         if (isApk && onInstallApk != null) {
@@ -869,6 +907,67 @@ fun CustomFileViewerDialog(
                 dismissButton = {
                     TextButton(onClick = { showVaultNotSetupDialog = false }) {
                         Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            )
+        }
+
+        pendingDeleteOriginalTarget?.let { target ->
+            AlertDialog(
+                onDismissRequest = { pendingDeleteOriginalTarget = null },
+                modifier = Modifier.testTag("viewer_vault_delete_original_dialog"),
+                shape = ShareFlowDesign.shapes.dialog,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = ShareFlowDesign.elevation.modal,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                title = { Text(stringResource(R.string.viewer_vault_delete_original_title)) },
+                text = {
+                    Text(stringResource(R.string.viewer_vault_delete_original_body, target.displayName))
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            pendingDeleteOriginalTarget = null
+                            scope.launch {
+                                val deleted = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val parsed = Uri.parse(target.uriString)
+                                        when {
+                                            parsed.scheme.equals("file", ignoreCase = true) -> {
+                                                parsed.path?.let { File(it).delete() } == true
+                                            }
+                                            !target.uriString.contains("://") -> {
+                                                File(target.uriString).delete()
+                                            }
+                                            parsed.scheme.equals("content", ignoreCase = true) -> {
+                                                context.contentResolver.delete(parsed, null, null) > 0
+                                            }
+                                            else -> false
+                                        }
+                                    }.getOrDefault(false)
+                                }
+                                vaultBannerMessage = if (deleted) originalDeletedMsg else originalDeleteFailedMsg
+                                vaultBannerIsError = !deleted
+                            }
+                        },
+                        shape = ShareFlowDesign.shapes.button,
+                        modifier = Modifier.testTag("viewer_vault_delete_original_confirm")
+                    ) {
+                        Text(stringResource(R.string.viewer_vault_delete_original_confirm))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { pendingDeleteOriginalTarget = null },
+                        modifier = Modifier.testTag("viewer_vault_keep_original_button")
+                    ) {
+                        Text(stringResource(R.string.viewer_vault_keep_original))
                     }
                 }
             )

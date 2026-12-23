@@ -524,7 +524,7 @@ class SplitApkGroupingAndMetadataTest {
                     config = transferConfig,
                     offerApprovalCallback = { offer ->
                         // Offer must already persist the pre-transferred app icon BEFORE chunks stream
-                        assertTrue(offer.items.any { !it.iconCachePath.isNullOrBlank() && File(it.iconCachePath!!).exists() })
+                        assertTrue(offer.items.any { !it.iconCachePath.isNullOrBlank() && File(it.iconCachePath).exists() })
                         true
                     },
                     progressListener = {}

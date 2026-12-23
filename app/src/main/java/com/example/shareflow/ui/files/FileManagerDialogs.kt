@@ -1,9 +1,14 @@
 package com.example.shareflow.ui.files
 
+import android.app.DownloadManager
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +27,7 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -163,6 +169,221 @@ object FileSharesheetHelper {
             true
         }.getOrDefault(false)
     }
+
+    data class FileLocationOpenResult(
+        val opened: Boolean,
+        val displayPath: String?
+    )
+
+    private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+
+    /**
+     * Resolves a human-readable parent folder path for a file entry without requiring broad storage permissions.
+     */
+    fun resolveOriginalLocationDisplayPath(context: Context, entry: LocalFileEntry): String? {
+        val rawUri = entry.uriString.trim()
+        if (rawUri.isBlank()) return null
+        val parsed = runCatching { Uri.parse(rawUri) }.getOrNull()
+
+        // 1. Raw filesystem path or file:// URI
+        val localFilePath = when {
+            parsed?.scheme.equals("file", ignoreCase = true) -> parsed?.path
+            parsed?.scheme.isNullOrBlank() && rawUri.startsWith("/") -> rawUri
+            else -> null
+        }
+        if (!localFilePath.isNullOrBlank()) {
+            val parentDir = java.io.File(localFilePath).parentFile?.absolutePath ?: return null
+            return stripExternalStorageRoot(parentDir)
+        }
+
+        // 2. MediaStore content:// URI -> query RELATIVE_PATH (API 29+) or DATA column
+        if (parsed != null && parsed.scheme.equals("content", ignoreCase = true) &&
+            parsed.authority?.contains("media", ignoreCase = true) == true
+        ) {
+            val mediaPath = queryMediaStoreRelativeFolder(context, parsed)
+            if (!mediaPath.isNullOrBlank()) return mediaPath
+        }
+
+        // 3. SAF tree/document URI -> derive human-readable segment from parentUriString or docId
+        val docUriCandidate = entry.parentUriString?.takeIf { it.isNotBlank() }?.let {
+            runCatching { Uri.parse(it) }.getOrNull()
+        } ?: parsed
+        if (docUriCandidate != null && docUriCandidate.authority == EXTERNAL_STORAGE_AUTHORITY) {
+            val docId = runCatching {
+                when {
+                    DocumentsContract.isDocumentUri(context, docUriCandidate) ->
+                        DocumentsContract.getDocumentId(docUriCandidate)
+                    DocumentsContract.isTreeUri(docUriCandidate) ->
+                        DocumentsContract.getTreeDocumentId(docUriCandidate)
+                    else -> null
+                }
+            }.getOrNull()
+            if (!docId.isNullOrBlank()) {
+                val clean = docId.substringAfter(':', docId).trim('/')
+                if (clean.isNotBlank()) {
+                    val parent = if (docUriCandidate == parsed && clean.contains('/')) {
+                        clean.substringBeforeLast('/')
+                    } else {
+                        clean
+                    }
+                    if (parent.isNotBlank()) return parent
+                }
+            }
+        }
+
+        return entry.parentUriString
+            ?.takeIf { it.isNotBlank() && !it.startsWith("content://media/") }
+            ?.let { Uri.decode(it).substringAfterLast('/') }
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Attempts to open the parent directory containing [entry] using Android's Files / DocumentsUI
+     * or compatible file manager without exposing raw `file://` URIs.
+     */
+    fun openFileLocation(context: Context, entry: LocalFileEntry): FileLocationOpenResult {
+        val displayPath = resolveOriginalLocationDisplayPath(context, entry)
+        val candidates = buildOpenLocationIntents(context, entry, displayPath)
+
+        for (intent in candidates) {
+            val launched = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (launched) {
+                return FileLocationOpenResult(opened = true, displayPath = displayPath)
+            }
+        }
+        return FileLocationOpenResult(opened = false, displayPath = displayPath)
+    }
+
+    internal fun buildOpenLocationIntents(
+        context: Context,
+        entry: LocalFileEntry,
+        displayPath: String?
+    ): List<Intent> {
+        val intents = mutableListOf<Intent>()
+        val seenKeys = mutableSetOf<String>()
+        fun addUnique(intent: Intent) {
+            val key = "${intent.action}|${intent.dataString}|${intent.type}"
+            if (seenKeys.add(key)) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                intents += intent
+            }
+        }
+
+        val normalizedFolder = displayPath?.trim()?.trim('/')?.replace('\\', '/')
+            ?.takeIf { it.isNotBlank() && !it.startsWith("content:") && !it.startsWith("file:") }
+
+        // Reject unsafe traversal segments and absolute non-primary paths before building primary: URIs
+        val safeRelativeFolder = normalizedFolder?.takeUnless { path ->
+            path.startsWith("data/", ignoreCase = true) ||
+                path.startsWith("storage/", ignoreCase = true) ||
+                path.split('/').any { it == ".." || it == "." }
+        }
+
+        if (!safeRelativeFolder.isNullOrBlank()) {
+            // 1. Primary DocumentsUI / Files folder deep link (works on Android 7–16 without broad storage permission)
+            val extDocUri = runCatching {
+                DocumentsContract.buildDocumentUri(
+                    EXTERNAL_STORAGE_AUTHORITY,
+                    "primary:$safeRelativeFolder"
+                )
+            }.getOrNull()
+            if (extDocUri != null) {
+                addUnique(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(extDocUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                })
+                addUnique(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(extDocUri, "resource/folder")
+                })
+            }
+        }
+
+        // 2. Direct SAF parent directory URI (when entry came from a granted SAF tree/folder)
+        val parentUri = entry.parentUriString?.takeIf { it.isNotBlank() }?.let {
+            runCatching { Uri.parse(it) }.getOrNull()
+        }
+        if (parentUri != null && parentUri.scheme.equals("content", ignoreCase = true) &&
+            parentUri.authority != null && !parentUri.authority!!.contains("media", ignoreCase = true)
+        ) {
+            addUnique(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(parentUri, DocumentsContract.Document.MIME_TYPE_DIR)
+            })
+            addUnique(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(parentUri, "resource/folder")
+            })
+        }
+
+        // 3. Dedicated Downloads viewer when file resides in Downloads
+        val isDownloadsFolder = entry.isDownload ||
+            entry.category == FileCategory.DOWNLOADS ||
+            safeRelativeFolder.equals("Download", ignoreCase = true) ||
+            safeRelativeFolder?.startsWith("Download/", ignoreCase = true) == true
+        if (isDownloadsFolder) {
+            addUnique(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+        }
+
+        // 4. Root primary external storage folder fallback in Files app
+        if (safeRelativeFolder != null) {
+            val rootDocUri = runCatching {
+                DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:")
+            }.getOrNull()
+            if (rootDocUri != null) {
+                addUnique(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(rootDocUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                })
+            }
+        }
+
+        return intents
+    }
+
+    private fun queryMediaStoreRelativeFolder(context: Context, uri: Uri): String? {
+        return runCatching {
+            val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                arrayOf(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    @Suppress("DEPRECATION") MediaStore.MediaColumns.DATA
+                )
+            } else {
+                arrayOf(@Suppress("DEPRECATION") MediaStore.MediaColumns.DATA)
+            }
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val relIdx = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                    if (relIdx >= 0) {
+                        val rel = cursor.getString(relIdx)?.trim()?.trim('/')
+                        if (!rel.isNullOrBlank()) return@use rel
+                    }
+                }
+                val dataIdx = cursor.getColumnIndex(@Suppress("DEPRECATION") MediaStore.MediaColumns.DATA)
+                if (dataIdx >= 0) {
+                    val rawPath = cursor.getString(dataIdx)
+                    if (!rawPath.isNullOrBlank()) {
+                        val parent = java.io.File(rawPath).parentFile?.absolutePath
+                        if (!parent.isNullOrBlank()) {
+                            return@use stripExternalStorageRoot(parent)
+                        }
+                    }
+                }
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun stripExternalStorageRoot(absoluteDirPath: String): String {
+        val root = runCatching { Environment.getExternalStorageDirectory().absolutePath }.getOrNull()
+            ?.trimEnd('/')
+        val normalized = absoluteDirPath.trimEnd('/')
+        return when {
+            !root.isNullOrBlank() && normalized.equals(root, ignoreCase = true) -> ""
+            !root.isNullOrBlank() && normalized.startsWith("$root/", ignoreCase = true) ->
+                normalized.removePrefix("$root/").trim('/')
+            else -> normalized.removePrefix("/storage/emulated/0/").trim('/')
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -261,7 +482,41 @@ fun FileDetailsSheet(
             }
 
             if (!file.isDirectory) {
+                val context = LocalContext.current
+                val locationUnavailableFmt = stringResource(R.string.large_files_open_location_unavailable_format)
+                val locationUnknownMsg = stringResource(R.string.large_files_open_location_unknown)
+                val resolvedLocation = remember(file.uriString, file.parentUriString) {
+                    FileSharesheetHelper.resolveOriginalLocationDisplayPath(context, file)
+                }
+                if (!resolvedLocation.isNullOrBlank()) {
+                    DetailRow(
+                        stringResource(R.string.large_files_open_location_short),
+                        resolvedLocation
+                    )
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SecondaryActionButton(
+                    text = stringResource(R.string.large_files_open_location_action),
+                    onClick = {
+                        val result = FileSharesheetHelper.openFileLocation(context, file)
+                        if (!result.opened) {
+                            val message = if (!result.displayPath.isNullOrBlank()) {
+                                String.format(locale, locationUnavailableFmt, result.displayPath)
+                            } else {
+                                locationUnknownMsg
+                            }
+                            android.widget.Toast.makeText(
+                                context,
+                                message,
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    },
+                    leadingIcon = Icons.Outlined.FolderOpen,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("file_details_open_location")
+                )
                 if (sha256 != null) {
                     DetailRow(stringResource(R.string.files_details_sha256_label), sha256)
                 } else {

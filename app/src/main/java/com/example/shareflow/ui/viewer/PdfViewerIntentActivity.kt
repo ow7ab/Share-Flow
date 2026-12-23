@@ -273,6 +273,7 @@ internal fun PdfIntentViewerContent(
                     isFullscreen = isFullscreen,
                     onToggleFullscreen = { isFullscreen = !isFullscreen },
                     onOpenExternal = openExternalAction,
+                    applyBottomNavInset = false,
                     modifier = Modifier.fillMaxSize()
                 )
             }

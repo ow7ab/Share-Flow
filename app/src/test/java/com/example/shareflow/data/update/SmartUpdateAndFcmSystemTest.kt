@@ -4,9 +4,11 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -761,6 +763,11 @@ class SmartUpdateAndFcmSystemTest {
             .performScrollToNode(hasTestTag("updates_resume_download_button"))
         composeTestRule.onNodeWithTag("updates_resume_download_button").performClick()
         assertTrue(resumeClicked)
+        composeTestRule.onNodeWithTag("updates_list")
+            .performScrollToNode(hasTestTag("updates_changelog_card"))
+        composeTestRule.onNodeWithTag("updates_changelog_card").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Instant FCM update system").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("updates_history_item_V1.0.12").assertDoesNotExist()
     }
 
     @Test
@@ -937,6 +944,42 @@ class SmartUpdateAndFcmSystemTest {
         composeTestRule.onNodeWithTag("updates_install_verified_button").performClick()
 
         assertEquals(listOf(expectedApkPath, expectedApkPath), installedPaths)
+    }
+
+    @Test
+    fun `UpdatesScreenContent renders offline bundled changelog card when releaseHistory is empty`() {
+        composeTestRule.setContent {
+            ShareFlowTheme(themeMode = ThemeMode.LIGHT) {
+                UpdatesScreenContent(
+                    updateState = CloudUpdateState.UpToDate(
+                        currentVersionName = "0.0.6",
+                        currentVersionCode = 6
+                    ),
+                    diagnostics = UpdateDiagnosticsSnapshot(
+                        lastCheckEpochMillis = 1_764_000_000_000L,
+                        serverStatus = UpdateServerConnectionStatus.OFFLINE,
+                        activeSourceLabel = "GitHub Releases",
+                        fcmSubscriptionState = FcmSubscriptionState.SUBSCRIBED
+                    ),
+                    releaseHistory = emptyList(),
+                    autoCheckEnabled = true,
+                    hasNotificationsPermission = true,
+                    onNavigateBack = {},
+                    onCheckForUpdates = {},
+                    onDownloadOrResume = {},
+                    onPauseDownload = {},
+                    onCancelDownload = {},
+                    onInstallVerifiedUpdate = {},
+                    onAutoCheckChanged = {},
+                    onRequestNotificationPermission = {},
+                    onOpenExternalReleaseUrl = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("updates_list")
+            .performScrollToNode(hasTestTag("updates_changelog_card"))
+        composeTestRule.onNodeWithTag("updates_changelog_card").assertIsDisplayed()
     }
 }
 

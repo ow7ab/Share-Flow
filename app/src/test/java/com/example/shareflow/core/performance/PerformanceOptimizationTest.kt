@@ -137,10 +137,11 @@ class PerformanceOptimizationTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
     fun `application memory trim callbacks safely clear or trim caches under RAM pressure`() {
         val app = context as com.example.ShareFlowApplication
         // Must not crash or eagerly instantiate Coil when called before any image load
-        app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
         app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
         app.onLowMemory()
 
@@ -148,7 +149,7 @@ class PerformanceOptimizationTest {
         val loader = app.newImageLoader()
         assertNotNull("Adaptive Coil ImageLoader must initialize cleanly", loader)
         app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
-        app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+        app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
         app.onLowMemory()
     }
 

@@ -619,6 +619,7 @@ class VersionPrecedenceAndApkVerificationTest {
         assertTrue(shouldShowUpdateErrorDetail(CloudUpdateErrorReason.DUPLICATE_VERSION_CONFLICT))
     }
 
+    @Suppress("DEPRECATION")
     @Test
     fun `Android 9+ MIUI quirk - null signingInfo on primary archive query recovers via GET_SIGNATURES and direct APK Signing Block fallback while rejecting mismatched certs`() {
         val installedPkg = makePackageInfo(versionCode = 28, versionName = "28", signature = prodSignature)
