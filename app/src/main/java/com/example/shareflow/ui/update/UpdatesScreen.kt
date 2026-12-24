@@ -591,7 +591,7 @@ fun UpdatesScreenContent(
                     val changelogVersion = activeManifest?.versionName?.takeIf { it.isNotBlank() }
                         ?: currentReleaseItem?.versionName?.takeIf { it.isNotBlank() }
                         ?: BuildConfig.VERSION_NAME
-                    val bundledFallbackNotes = stringResource(R.string.updates_local_changelog_v006)
+                    val bundledFallbackNotes = stringResource(R.string.updates_local_changelog_v007)
                     val remoteNotes = if (activeManifest != null) {
                         if (isArabicLocale) {
                             activeManifest.releaseNotesAr.ifBlank { activeManifest.releaseNotesEn }

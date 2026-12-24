@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.Close
@@ -43,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,12 +79,18 @@ import com.example.shareflow.core.designsystem.components.StorageIndicator
 import com.example.shareflow.core.designsystem.theme.ShareFlowBrandGradients
 import com.example.shareflow.core.designsystem.theme.ShareFlowDesign
 import com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors
+import com.example.shareflow.core.common.AppResult
 import com.example.shareflow.core.di.LocalAppContainer
 import com.example.shareflow.core.di.shareFlowViewModelFactory
+import com.example.shareflow.data.invite.InvitePackageInfo
+import com.example.shareflow.data.invite.InviteShareFlowLaunchResult
+import com.example.shareflow.data.invite.ShareFlowInviteHelper
 import com.example.shareflow.domain.model.ConnectionState
 import com.example.shareflow.domain.model.LocalFileEntry
 import com.example.shareflow.navigation.ShareFlowRoutes
 import com.example.shareflow.network.DeviceNetworkStatus
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeDashboardScreen(
@@ -110,6 +119,13 @@ fun HomeDashboardScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showInviteSheet by remember { mutableStateOf(false) }
+    var invitePackageInfo by remember { mutableStateOf<InvitePackageInfo?>(null) }
+    var activeInviteOption by remember { mutableStateOf<InviteOption?>(null) }
+    var inviteStatusMessage by remember { mutableStateOf<String?>(null) }
+    var inviteIsError by remember { mutableStateOf(false) }
+
     val onSelectRecentFile = remember(viewModel, onNavigateToRoute) {
         { file: LocalFileEntry ->
             viewModel.selectFileForSend(file)
@@ -126,17 +142,193 @@ fun HomeDashboardScreen(
             Unit
         }
     }
+    val onInviteClick = remember(context, container) {
+        {
+            inviteStatusMessage = null
+            inviteIsError = false
+            activeInviteOption = null
+            showInviteSheet = true
+            if (invitePackageInfo == null) {
+                scope.launch {
+                    invitePackageInfo = withContext(container.dispatchers.io) {
+                        ShareFlowInviteHelper.resolveSelfPackageInfo(context)
+                    }
+                }
+            }
+            Unit
+        }
+    }
 
     HomeDashboardContent(
         uiState = uiState,
         onNavigateToRoute = onNavigateToRoute,
         onSelectRecentFile = onSelectRecentFile,
         onOpenWifiPanel = onOpenWifiPanel,
+        onInviteClick = onInviteClick,
         activeTransferCount = activeTransferCount,
         topBarClearance = topBarClearance,
         bottomBarClearance = bottomBarClearance,
         modifier = modifier
     )
+
+    if (showInviteSheet) {
+        val preparingApkMsg = stringResource(R.string.invite_preparing_apk)
+        val resolvingLinkMsg = stringResource(R.string.invite_resolving_link)
+        val chooserTitle = stringResource(R.string.invite_share_chooser_title)
+        val apkErrorMsg = stringResource(R.string.invite_feedback_error_apk)
+        val noHandlerMsg = stringResource(R.string.invite_feedback_error_no_handler)
+        val quickShareFallbackMsg = stringResource(R.string.invite_feedback_quick_share_fallback)
+        val bluetoothFallbackMsg = stringResource(R.string.invite_feedback_bluetooth_fallback)
+        val splitBundleNoteMsg = stringResource(R.string.invite_feedback_split_bundle_note)
+        val linkFallbackMsg = stringResource(R.string.invite_feedback_link_fallback)
+        val linkReadyMsg = stringResource(R.string.invite_feedback_link_ready)
+        val startedShareFlowMsg = stringResource(R.string.invite_feedback_started_shareflow)
+        val queuedShareFlowMsg = stringResource(R.string.invite_feedback_queued_shareflow)
+
+        InviteShareSheet(
+            packageInfo = invitePackageInfo,
+            activeOption = activeInviteOption,
+            statusMessage = inviteStatusMessage,
+            isErrorMessage = inviteIsError,
+            onDismissRequest = {
+                if (activeInviteOption == null) {
+                    showInviteSheet = false
+                }
+            },
+            onSelectOption = { option ->
+                if (activeInviteOption != null) return@InviteShareSheet
+                activeInviteOption = option
+                inviteIsError = false
+                scope.launch {
+                    try {
+                        when (option) {
+                            InviteOption.SHAREFLOW -> {
+                                inviteStatusMessage = preparingApkMsg
+                                val result = ShareFlowInviteHelper.shareViaShareFlow(
+                                    context = context,
+                                    appSharingRepository = container.appSharingRepository,
+                                    localSessionController = container.localSessionController,
+                                    transferManager = container.transferManager,
+                                    connectionRepository = container.connectionRepository,
+                                    ioDispatcher = container.dispatchers.io
+                                )
+                                when (result) {
+                                    is InviteShareFlowLaunchResult.StartedLiveTransfer -> {
+                                        inviteStatusMessage = startedShareFlowMsg
+                                        showInviteSheet = false
+                                        onNavigateToRoute(result.route)
+                                    }
+                                    is InviteShareFlowLaunchResult.QueuedForTransfer -> {
+                                        inviteStatusMessage = queuedShareFlowMsg
+                                        showInviteSheet = false
+                                        onNavigateToRoute(result.route)
+                                    }
+                                    is InviteShareFlowLaunchResult.Failure -> {
+                                        inviteIsError = true
+                                        inviteStatusMessage = result.message.ifBlank { apkErrorMsg }
+                                    }
+                                }
+                            }
+
+                            InviteOption.QUICK_SHARE, InviteOption.BLUETOOTH -> {
+                                inviteStatusMessage = preparingApkMsg
+                                when (val preparedRes = ShareFlowInviteHelper.prepareExternalSharePackage(
+                                    context = context,
+                                    appSharingRepository = container.appSharingRepository,
+                                    checksumVerifier = container.checksumVerifier,
+                                    ioDispatcher = container.dispatchers.io
+                                )) {
+                                    is AppResult.Failure -> {
+                                        inviteIsError = true
+                                        inviteStatusMessage = preparedRes.error.message.ifBlank { apkErrorMsg }
+                                    }
+                                    is AppResult.Success -> {
+                                        val prepared = preparedRes.data
+                                        invitePackageInfo = prepared.info
+                                        val intentResult = if (option == InviteOption.QUICK_SHARE) {
+                                            ShareFlowInviteHelper.buildQuickShareIntent(
+                                                context = context,
+                                                prepared = prepared,
+                                                chooserTitle = chooserTitle
+                                            )
+                                        } else {
+                                            ShareFlowInviteHelper.buildBluetoothShareIntent(
+                                                context = context,
+                                                prepared = prepared,
+                                                chooserTitle = chooserTitle
+                                            )
+                                        }
+                                        val launched = runCatching {
+                                            context.startActivity(intentResult.intent)
+                                        }.isSuccess
+                                        if (launched) {
+                                            val noteParts = buildList {
+                                                if (intentResult.usedChooserFallback) {
+                                                    add(
+                                                        if (option == InviteOption.QUICK_SHARE) quickShareFallbackMsg
+                                                        else bluetoothFallbackMsg
+                                                    )
+                                                }
+                                                if (prepared.isBundleArchive) {
+                                                    add(splitBundleNoteMsg)
+                                                }
+                                            }
+                                            inviteStatusMessage = noteParts.joinToString(" ").ifBlank { null }
+                                            if (!prepared.isBundleArchive) {
+                                                showInviteSheet = false
+                                            }
+                                        } else {
+                                            inviteIsError = true
+                                            inviteStatusMessage = noHandlerMsg
+                                        }
+                                    }
+                                }
+                            }
+
+                            InviteOption.DOWNLOAD_LINK -> {
+                                inviteStatusMessage = resolvingLinkMsg
+                                val link = withContext(container.dispatchers.io) {
+                                    ShareFlowInviteHelper.resolveLatestDownloadLink(
+                                        updateManager = container.updateManager
+                                    )
+                                }
+                                val message = if (!link.versionName.isNullOrBlank()) {
+                                    context.getString(
+                                        R.string.invite_download_share_message,
+                                        link.versionName,
+                                        link.url
+                                    )
+                                } else {
+                                    context.getString(
+                                        R.string.invite_download_share_message_latest,
+                                        link.url
+                                    )
+                                }
+                                val shareIntent = ShareFlowInviteHelper.buildDownloadLinkShareIntent(
+                                    message = message,
+                                    chooserTitle = chooserTitle
+                                )
+                                val launched = runCatching {
+                                    context.startActivity(shareIntent)
+                                }.isSuccess
+                                if (launched) {
+                                    inviteStatusMessage = if (link.isLiveResolved) linkReadyMsg else linkFallbackMsg
+                                    if (link.isLiveResolved) {
+                                        showInviteSheet = false
+                                    }
+                                } else {
+                                    inviteIsError = true
+                                    inviteStatusMessage = noHandlerMsg
+                                }
+                            }
+                        }
+                    } finally {
+                        activeInviteOption = null
+                    }
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -145,6 +337,7 @@ fun HomeDashboardContent(
     onNavigateToRoute: (String) -> Unit,
     onSelectRecentFile: (LocalFileEntry) -> Unit = {},
     onOpenWifiPanel: () -> Unit = {},
+    onInviteClick: () -> Unit = {},
     activeTransferCount: Int = 0,
     topBarClearance: Dp = 0.dp,
     bottomBarClearance: Dp = 0.dp,
@@ -191,11 +384,10 @@ fun HomeDashboardContent(
                     ),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // 1. Minimal One UI + Liquid Glass Brand Header + Live Status Pill
+                    // 1. Minimal One UI + Liquid Glass Brand Header + Invite Button
                     item(key = "compact_header", contentType = "header") {
                         CompactHomeHeaderRow(
-                            connectionState = uiState.connectionState,
-                            networkStatus = uiState.networkStatus
+                            onInviteClick = onInviteClick
                         )
                     }
 
@@ -393,61 +585,10 @@ fun HomeDashboardContent(
 
 @Composable
 private fun CompactHomeHeaderRow(
-    connectionState: ConnectionState,
-    networkStatus: DeviceNetworkStatus,
+    onInviteClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val semantic = ShareFlowDesign.semanticColors
     val glass = ShareFlowDesign.glass
-    val locale = ShareFlowDesign.locale
-
-    val isConnectedOrActive = connectionState is ConnectionState.Connected ||
-        connectionState is ConnectionState.Advertising ||
-        networkStatus.isWifiConnected
-
-    val statusLabel = when (connectionState) {
-        is ConnectionState.Connected -> stringResource(
-            R.string.home_status_connected,
-            connectionState.peer.displayName
-        )
-        is ConnectionState.Advertising -> stringResource(
-            R.string.home_status_receiving,
-            ShareFlowFormatters.formatInteger(connectionState.port.toLong(), locale)
-        )
-        is ConnectionState.Discovering -> stringResource(R.string.home_status_discovering)
-        else -> if (networkStatus.isWifiConnected) {
-            stringResource(R.string.home_status_connected_short)
-        } else {
-            stringResource(R.string.home_status_idle)
-        }
-    }
-
-    val statusDescription = when (connectionState) {
-        is ConnectionState.Connected -> statusLabel
-        is ConnectionState.Advertising -> statusLabel
-        is ConnectionState.Discovering -> statusLabel
-        else -> if (networkStatus.isWifiConnected) {
-            stringResource(R.string.home_status_wifi_ready)
-        } else {
-            stringResource(R.string.home_status_idle)
-        }
-    }
-
-    val pillBgColor = when {
-        connectionState is ConnectionState.Connected || networkStatus.isWifiConnected ->
-            semantic.successContainer.copy(alpha = if (glass.isDark) 0.78f else 0.90f)
-        connectionState is ConnectionState.Advertising ->
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-        connectionState is ConnectionState.Discovering ->
-            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
-        else -> glass.cardBackground
-    }
-    val pillContentColor = when {
-        connectionState is ConnectionState.Connected || networkStatus.isWifiConnected -> semantic.success
-        connectionState is ConnectionState.Advertising -> MaterialTheme.colorScheme.onPrimaryContainer
-        connectionState is ConnectionState.Discovering -> MaterialTheme.colorScheme.onTertiaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
 
     val headerBorderStroke = remember(glass) {
         if (glass.isDark) {
@@ -470,32 +611,34 @@ private fun CompactHomeHeaderRow(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .padding(end = 8.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
                     .background(glass.cardElevatedBackground)
                     .border(
                         border = headerBorderStroke,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(13.dp)
                     )
             ) {
                 ShareFlowBrandLogoImage(
                     drawableResId = R.drawable.ic_shareflow_foreground_art,
                     contentDescription = stringResource(R.string.cd_app_logo),
-                    targetSize = 36.dp,
+                    targetSize = 34.dp,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(34.dp)
                         .testTag("home_brand_logo")
                 )
             }
             Text(
                 text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineMedium.copy(
+                style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.Bold
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
@@ -506,39 +649,55 @@ private fun CompactHomeHeaderRow(
         }
 
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .padding(start = 8.dp)
+                .minimumInteractiveComponentSize()
+                .heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
                 .clip(CircleShape)
-                .background(pillBgColor)
-                .border(
-                    border = headerBorderStroke,
-                    shape = CircleShape
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(bounded = false, radius = 24.dp),
+                    onClick = onInviteClick
                 )
-                .semantics { contentDescription = statusDescription }
-                .testTag("home_connection_status")
-                .padding(horizontal = 12.dp, vertical = 7.dp)
+                .testTag("home_invite_button")
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (glass.isDark) {
+                            ShareFlowMarpleColors.Ruby.copy(alpha = 0.24f)
+                        } else {
+                            ShareFlowMarpleColors.Ruby.copy(alpha = 0.11f)
+                        }
+                    )
+                    .border(
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = ShareFlowMarpleColors.Ruby.copy(alpha = if (glass.isDark) 0.45f else 0.28f)
+                        ),
+                        shape = CircleShape
+                    )
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isConnectedOrActive) pillContentColor
-                            else pillContentColor.copy(alpha = 0.55f)
-                        )
+                Icon(
+                    imageVector = Icons.Outlined.Share,
+                    contentDescription = stringResource(R.string.home_invite_button_cd),
+                    tint = if (glass.isDark) ShareFlowMarpleColors.Coral else ShareFlowMarpleColors.Ruby,
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = statusLabel,
+                    text = stringResource(R.string.home_invite_button),
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     ),
-                    color = pillContentColor,
+                    color = if (glass.isDark) ShareFlowMarpleColors.Coral else ShareFlowMarpleColors.Ruby,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false
                 )
             }
         }

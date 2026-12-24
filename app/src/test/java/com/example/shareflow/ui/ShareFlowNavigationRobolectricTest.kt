@@ -71,9 +71,10 @@ class ShareFlowNavigationRobolectricTest {
                 .isEmpty()
         )
 
-        // Compact Header: brand wordmark + network status indicator pill
+        // Compact Header: brand wordmark + compact invite button (connection status pill removed)
         composeTestRule.onNodeWithTag("home_brand_title").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("home_connection_status").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_invite_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_connection_status").assertDoesNotExist()
 
         // Main actions: Prominent equal-size Send & Receive (usage hint removed per user request)
         composeTestRule.onNodeWithTag("home_send_button").assertIsDisplayed()

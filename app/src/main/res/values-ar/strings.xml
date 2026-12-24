@@ -1667,6 +1667,40 @@
 
     <!-- Local Current Changelog Fallback (v0.0.6) -->
     <string name="updates_local_changelog_v006">إخفاء آخر عمليات النقل من الشاشة الرئيسية وإيقاف استعلامها الخلفي لتقليل استهلاك الموارد\nإضافة التحديد المتعدد وتصفية الأنواع والفرز وإظهار مسار المجلد المختصر في مكتشف الملفات الكبرى\nإضافة خيار فتح موقع الملف الأصلي في مكتشف الملفات الكبرى وتفاصيل الملف ومكتشف المكررات (مع المعاينة)\nترقية قارئ PDF بإشارات مرجعية محفوظة ومشاركة الصفحة الحالية كصورة وشريط مصغّرات اختياري\nإضافة إعادة المحاولة للملفات الفاشلة وتصدير سجل النقل بصيغة CSV الآمنة\nإضافة مؤشر المساحة المشفّرة المستهلكة داخل الخزنة الخاصة\nتنظيف تحذيرات الاختبارات ورفع الإصدار إلى 0.0.6</string>
+
+    <!-- Local Current Changelog Fallback (v0.0.7) -->
+    <string name="updates_local_changelog_v007">إضافة زر «دعوة» في الشريط العلوي للشاشة الرئيسية\nإضافة نافذة مشاركة تطبيق ShareFlow عبر محرك التطبيق، المشاركة عن قرب، البلوتوث، ورابط التحميل الرسمي الديناميكي\nدعم حزم Split APK بتجميع جميع الأجزاء في أرشيف (.apks) مع التحقق SHA-256 ومشاركة آمنة عبر FileProvider\nتعريب خيارات المشاركة عن قرب والبلوتوث بالكامل داخل نافذة الدعوة\nإزالة عنصر حالة الاتصال من أعلى الشاشة الرئيسية لتصميم أنظف وأبسط\nرفع رقم الإصدار إلى 0.0.7</string>
+
+    <!-- ShareFlow Invite Feature -->
+    <string name="home_invite_button_cd">دعوة الأصدقاء لاستخدام ShareFlow</string>
+    <string name="invite_sheet_title">مشاركة تطبيق ShareFlow</string>
+    <string name="invite_sheet_subtitle">شارك التطبيق مع أصحابك بسهولة</string>
+    <string name="invite_version_badge_format">v%1$s</string>
+    <string name="invite_split_apk_badge_format">Split APK • %1$d أجزاء</string>
+    <string name="invite_verified_sha256_badge">تم التحقق SHA-256</string>
+    <string name="invite_option_shareflow_title">مشاركة عبر ShareFlow</string>
+    <string name="invite_option_shareflow_desc">إرسال مباشر للأجهزة القريبة باستخدام محرك ShareFlow</string>
+    <string name="invite_option_quick_share_title">المشاركة عن قرب</string>
+    <string name="invite_option_quick_share_desc">إرسال ملف التطبيق بأمان عبر المشاركة عن قرب</string>
+    <string name="invite_option_bluetooth_title">البلوتوث</string>
+    <string name="invite_option_bluetooth_desc">مشاركة ملف التطبيق عبر البلوتوث أو نافذة النظام</string>
+    <string name="invite_option_download_link_title">رابط التحميل</string>
+    <string name="invite_option_download_link_desc">مشاركة أحدث رابط رسمي من GitHub Releases</string>
+    <string name="invite_preparing_apk">جارٍ تجهيز حزمة APK والتحقق منها…</string>
+    <string name="invite_resolving_link">جارٍ جلب أحدث رابط تحميل رسمي…</string>
+    <string name="invite_share_chooser_title">مشاركة تطبيق ShareFlow</string>
+    <string name="invite_download_share_message">حمّل تطبيق ShareFlow الإصدار v%1$s (مشاركة ملفات سريعة بدون إنترنت):\n%2$s</string>
+    <string name="invite_download_share_message_latest">حمّل أحدث إصدار من تطبيق ShareFlow (مشاركة ملفات سريعة بدون إنترنت):\n%1$s</string>
+    <string name="invite_feedback_queued_shareflow">تم تجهيز حزمة ShareFlow وإضافتها للإرسال.</string>
+    <string name="invite_feedback_started_shareflow">بدأ إرسال ShareFlow عبر الاتصال النشط.</string>
+    <string name="invite_feedback_quick_share_fallback">جارٍ فتح نافذة المشاركة لإرسال التطبيق عن قرب.</string>
+    <string name="invite_feedback_bluetooth_fallback">تعذّر فتح البلوتوث مباشرة؛ جارٍ فتح نافذة مشاركة النظام.</string>
+    <string name="invite_feedback_split_bundle_note">التطبيق مثبت بحزمة مقسّمة — تم تجميع جميع الأجزاء معاً (.apks).</string>
+    <string name="invite_feedback_link_fallback">لا يوجد اتصال — تم استخدام صفحة الإصدارات الرسمية على GitHub.</string>
+    <string name="invite_feedback_link_ready">رابط التحميل الرسمي الأحدث جاهز للمشاركة.</string>
+    <string name="invite_feedback_error_apk">تعذّر تجهيز ملف APK الخاص بتطبيق ShareFlow على هذا الجهاز.</string>
+    <string name="invite_feedback_error_no_handler">لم يتم العثور على تطبيق مشاركة متوافق على هذا الجهاز.</string>
+    <string name="invite_feedback_close_cd">إغلاق نافذة الدعوة</string>
 </resources>
 
 

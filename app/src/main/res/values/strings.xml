@@ -1667,6 +1667,41 @@
 
     <!-- Local Current Changelog Fallback (v0.0.6) -->
     <string name="updates_local_changelog_v006">Hidden Recent Transfers from the Home screen and stopped background Home database reads for it\nAdded multi-selection, category filters, sorting, and short folder paths to Large Files Finder\nAdded Open Original File Location to Large Files Finder, File Details, and Duplicate Finder (with preview)\nUpgraded PDF Reader with saved page bookmarks, share current page as image, and optional page thumbnails strip\nAdded Retry for failed transfers and safe CSV export to Transfer History\nAdded encrypted storage usage indicator to Private Vault\nCleaned up test warnings and bumped version to 0.0.6</string>
+
+    <!-- Local Current Changelog Fallback (v0.0.7) -->
+    <string name="updates_local_changelog_v007">Added compact Invite button ("دعوة") to the Home screen top bar\nAdded ShareFlow Invite bottom sheet with Share via ShareFlow, Quick Share, Bluetooth, and dynamic official GitHub Releases download link\nAdded Split APK bundling (.apks), SHA-256 verification, and secure FileProvider URI sharing\nFully localized Nearby Share and Bluetooth options in Arabic inside the Invite sheet\nRemoved the connection status pill from the Home screen top bar for a cleaner layout\nBumped version to 0.0.7</string>
+
+    <!-- ShareFlow Invite Feature -->
+    <string name="home_invite_button" translatable="false">دعوة</string>
+    <string name="home_invite_button_cd">Invite friends to ShareFlow</string>
+    <string name="invite_sheet_title">Share ShareFlow</string>
+    <string name="invite_sheet_subtitle">Share the app with your friends easily</string>
+    <string name="invite_version_badge_format">v%1$s</string>
+    <string name="invite_split_apk_badge_format">Split APK • %1$d parts</string>
+    <string name="invite_verified_sha256_badge">SHA-256 Verified</string>
+    <string name="invite_option_shareflow_title">Share via ShareFlow</string>
+    <string name="invite_option_shareflow_desc">Send directly to nearby devices with ShareFlow</string>
+    <string name="invite_option_quick_share_title">Quick Share</string>
+    <string name="invite_option_quick_share_desc">Send APK securely via Quick Share</string>
+    <string name="invite_option_bluetooth_title">Bluetooth</string>
+    <string name="invite_option_bluetooth_desc">Send APK over Bluetooth or system share sheet</string>
+    <string name="invite_option_download_link_title">Download Link</string>
+    <string name="invite_option_download_link_desc">Share the latest official GitHub Releases link</string>
+    <string name="invite_preparing_apk">Preparing &amp; verifying APK package…</string>
+    <string name="invite_resolving_link">Fetching latest release link…</string>
+    <string name="invite_share_chooser_title">Share ShareFlow</string>
+    <string name="invite_download_share_message">Download ShareFlow v%1$s (fast offline file sharing):\n%2$s</string>
+    <string name="invite_download_share_message_latest">Download the latest ShareFlow release (fast offline file sharing):\n%1$s</string>
+    <string name="invite_feedback_queued_shareflow">ShareFlow package prepared and ready to send.</string>
+    <string name="invite_feedback_started_shareflow">Sending ShareFlow over the active connection.</string>
+    <string name="invite_feedback_quick_share_fallback">Opening Android Share Sheet to send via Quick Share.</string>
+    <string name="invite_feedback_bluetooth_fallback">Bluetooth handler not available directly; opening Share Sheet.</string>
+    <string name="invite_feedback_split_bundle_note">Split APK install detected — all parts packaged together (.apks).</string>
+    <string name="invite_feedback_link_fallback">Offline — sharing official GitHub Releases page link.</string>
+    <string name="invite_feedback_link_ready">Ready to share the latest official download link.</string>
+    <string name="invite_feedback_error_apk">Could not prepare ShareFlow APK package on this device.</string>
+    <string name="invite_feedback_error_no_handler">No compatible sharing app was found on this device.</string>
+    <string name="invite_feedback_close_cd">Close invite sheet</string>
 </resources>
 
 
