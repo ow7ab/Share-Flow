@@ -831,10 +831,10 @@
     <!-- Enhanced Transfer History -->
     <string name="history_search_hint">ابحث عن ملف أو جهاز أو جلسة…</string>
     <string name="history_filter_all">الكل</string>
-    <string name="history_filter_sent">المُرسَلة</string>
-    <string name="history_filter_received">المُستلَمة</string>
-    <string name="history_filter_failed">الفاشلة</string>
-    <string name="history_filter_cancelled">الملغاة</string>
+    <string name="history_filter_sent">إرسال</string>
+    <string name="history_filter_received">استقبال</string>
+    <string name="history_filter_failed">فاشل</string>
+    <string name="history_filter_cancelled">ملغي</string>
     <string name="history_summary_format">%1$d عملية نقل • %2$d جلسة • الإجمالي %3$s</string>
     <string name="history_route_sent_format">%1$s ← %2$s</string>
     <string name="history_route_received_format">%1$s ← %2$s</string>
@@ -1701,6 +1701,59 @@
     <string name="invite_feedback_error_apk">تعذّر تجهيز ملف APK الخاص بتطبيق ShareFlow على هذا الجهاز.</string>
     <string name="invite_feedback_error_no_handler">لم يتم العثور على تطبيق مشاركة متوافق على هذا الجهاز.</string>
     <string name="invite_feedback_close_cd">إغلاق نافذة الدعوة</string>
+
+    <!-- Transfer History Redesign -->
+    <string name="history_filter_completed">مكتمل</string>
+    <string name="history_filter_active">قيد النقل</string>
+    <string name="history_sort_label">ترتيب</string>
+    <string name="history_sort_date_desc">الأحدث أولاً</string>
+    <string name="history_sort_date_asc">الأقدم أولاً</string>
+    <string name="history_sort_status">حسب الحالة</string>
+    <string name="history_settings_cd">الإعدادات</string>
+    <string name="history_menu_cd">خيارات العملية</string>
+    <string name="history_file_count_single">ملف واحد</string>
+    <string name="history_file_count_format">%1$d ملفات</string>
+    <string name="history_active_files_progress_format">%1$d / %2$d ملف</string>
+    <string name="history_status_completed">مكتمل</string>
+    <string name="history_status_active">قيد النقل</string>
+    <string name="history_status_paused">متوقف مؤقتاً</string>
+    <string name="history_status_queued">بانتظار الإرسال</string>
+    <string name="history_status_verifying">جارٍ التحقق</string>
+    <string name="history_status_failed">فشل</string>
+    <string name="history_status_cancelled">ملغي</string>
+    <string name="history_status_connecting">جارٍ الاتصال</string>
+    <string name="history_conn_connected_encrypted">متصل • مشفّر</string>
+    <string name="history_conn_connected">متصل</string>
+    <string name="history_conn_connecting">جارٍ الاتصال…</string>
+    <string name="history_conn_awaiting_approval">بانتظار الموافقة</string>
+    <string name="history_conn_disconnected">يلزم إعادة الاتصال</string>
+    <string name="history_action_cancel">إلغاء</string>
+    <string name="history_action_pause">إيقاف</string>
+    <string name="history_action_resume">استئناف</string>
+    <string name="history_action_details">التفاصيل</string>
+    <string name="history_action_preview">فتح الملف</string>
+    <string name="history_action_send_again">إرسال مجدداً</string>
+    <string name="history_action_delete_record">حذف السجل</string>
+    <string name="history_delete_single_title">حذف هذا السجل؟</string>
+    <string name="history_delete_single_body">هل تريد حذف «%1$s» من سجل النقل؟ لن يتم حذف الملف الفعلي على الجهاز.</string>
+    <string name="history_reason_label">السبب</string>
+    <string name="history_details_title">تفاصيل عملية النقل</string>
+    <string name="history_detail_direction">الاتجاه</string>
+    <string name="history_detail_status">الحالة</string>
+    <string name="history_detail_peer">الجهاز الآخر</string>
+    <string name="history_detail_size">الحجم</string>
+    <string name="history_detail_files">عدد الملفات</string>
+    <string name="history_detail_time">الوقت والتاريخ</string>
+    <string name="history_detail_session">معرّف الجلسة</string>
+    <string name="history_detail_package">الحزمة</string>
+    <string name="history_detail_version">الإصدار</string>
+    <string name="history_detail_speed">متوسط السرعة</string>
+    <string name="history_detail_checksum">SHA-256</string>
+    <string name="history_detail_components">أجزاء الحزمة</string>
+    <string name="history_active_section_title">عمليات نشطة</string>
+    <string name="history_past_section_title">السجل</string>
+    <string name="history_toggle_type_filters_cd">تصفية حسب نوع الملف</string>
+    <string name="history_clear_search_cd">مسح البحث</string>
 </resources>
 
 

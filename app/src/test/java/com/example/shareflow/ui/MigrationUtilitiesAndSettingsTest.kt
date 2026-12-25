@@ -249,10 +249,10 @@ class MigrationUtilitiesAndSettingsTest {
             }
         }
 
-        composeRule.onNodeWithTag("history_filter_sent").assertIsDisplayed()
-        composeRule.onNodeWithTag("history_filter_received").assertIsDisplayed()
-        composeRule.onNodeWithTag("history_filter_failed").assertIsDisplayed()
-        composeRule.onNodeWithTag("history_filter_cancelled").assertIsDisplayed()
+        composeRule.onNodeWithTag("history_filter_sent").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("history_filter_received").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("history_filter_failed").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("history_filter_cancelled").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("history_clear_button").performClick()
         composeRule.onNodeWithTag("history_confirm_clear_button").performClick()
         assertTrue(cleared)

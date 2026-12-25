@@ -1702,6 +1702,59 @@
     <string name="invite_feedback_error_apk">Could not prepare ShareFlow APK package on this device.</string>
     <string name="invite_feedback_error_no_handler">No compatible sharing app was found on this device.</string>
     <string name="invite_feedback_close_cd">Close invite sheet</string>
+
+    <!-- Transfer History Redesign -->
+    <string name="history_filter_completed">Completed</string>
+    <string name="history_filter_active">Active</string>
+    <string name="history_sort_label">Sort</string>
+    <string name="history_sort_date_desc">Newest first</string>
+    <string name="history_sort_date_asc">Oldest first</string>
+    <string name="history_sort_status">By status</string>
+    <string name="history_settings_cd">Settings</string>
+    <string name="history_menu_cd">Transfer options</string>
+    <string name="history_file_count_single">1 file</string>
+    <string name="history_file_count_format">%1$d files</string>
+    <string name="history_active_files_progress_format">%1$d / %2$d files</string>
+    <string name="history_status_completed">Completed</string>
+    <string name="history_status_active">Transferring</string>
+    <string name="history_status_paused">Paused</string>
+    <string name="history_status_queued">Waiting</string>
+    <string name="history_status_verifying">Verifying</string>
+    <string name="history_status_failed">Failed</string>
+    <string name="history_status_cancelled">Cancelled</string>
+    <string name="history_status_connecting">Connecting</string>
+    <string name="history_conn_connected_encrypted">Connected • Encrypted</string>
+    <string name="history_conn_connected">Connected</string>
+    <string name="history_conn_connecting">Connecting…</string>
+    <string name="history_conn_awaiting_approval">Awaiting approval</string>
+    <string name="history_conn_disconnected">Reconnecting needed</string>
+    <string name="history_action_cancel">Cancel</string>
+    <string name="history_action_pause">Pause</string>
+    <string name="history_action_resume">Resume</string>
+    <string name="history_action_details">Details</string>
+    <string name="history_action_preview">Open file</string>
+    <string name="history_action_send_again">Send again</string>
+    <string name="history_action_delete_record">Delete record</string>
+    <string name="history_delete_single_title">Delete this record?</string>
+    <string name="history_delete_single_body">Remove "%1$s" from transfer history? Your actual file on this device will NOT be deleted.</string>
+    <string name="history_reason_label">Reason</string>
+    <string name="history_details_title">Transfer Details</string>
+    <string name="history_detail_direction">Direction</string>
+    <string name="history_detail_status">Status</string>
+    <string name="history_detail_peer">Other device</string>
+    <string name="history_detail_size">Size</string>
+    <string name="history_detail_files">Files</string>
+    <string name="history_detail_time">Date &amp; time</string>
+    <string name="history_detail_session">Session ID</string>
+    <string name="history_detail_package">Package</string>
+    <string name="history_detail_version">Version</string>
+    <string name="history_detail_speed">Avg. speed</string>
+    <string name="history_detail_checksum">SHA-256</string>
+    <string name="history_detail_components">Package parts</string>
+    <string name="history_active_section_title">In progress</string>
+    <string name="history_past_section_title">History</string>
+    <string name="history_toggle_type_filters_cd">Filter by file type</string>
+    <string name="history_clear_search_cd">Clear search</string>
 </resources>
 
 

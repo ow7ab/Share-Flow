@@ -1099,7 +1099,8 @@ private fun ShareFlowNavHost(
             TransferHistoryScreen(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToSend = { navigateToRoute(ShareFlowRoutes.SEND) },
-                onOpenVault = { navigateToRoute(ShareFlowRoutes.PRIVATE_VAULT) }
+                onOpenVault = { navigateToRoute(ShareFlowRoutes.PRIVATE_VAULT) },
+                onNavigateToSettings = { navigateToRoute(ShareFlowRoutes.SETTINGS) }
             )
         }
         composable(route = ShareFlowRoutes.TRANSFER_PROGRESS) {
