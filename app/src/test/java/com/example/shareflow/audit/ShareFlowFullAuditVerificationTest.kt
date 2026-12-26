@@ -356,10 +356,13 @@ class ShareFlowFullAuditVerificationTest {
     }
 
     @Test
-    fun `official semantic version V0_0_7 and legacy tag normalization work seamlessly with versionCode precedence`() {
+    fun `official semantic version V0_0_8 and legacy tag normalization work seamlessly with versionCode precedence`() {
         assertEquals("com.share.ow7ab", BuildConfig.APPLICATION_ID)
-        assertEquals(7, BuildConfig.VERSION_CODE)
-        assertEquals("0.0.7", BuildConfig.VERSION_NAME)
+        assertEquals(8, BuildConfig.VERSION_CODE)
+        assertEquals("0.0.8", BuildConfig.VERSION_NAME)
+        assertEquals("0.0.8", GitHubReleasesParser.normalizeVersionName("V0.0.8"))
+        assertEquals("0.0.8", GitHubReleasesParser.normalizeVersionName("v0.0.8"))
+        assertEquals("v0.0.8", GitHubReleasesParser.formatVersionToken("0.0.8"))
         assertEquals("0.0.7", GitHubReleasesParser.normalizeVersionName("V0.0.7"))
         assertEquals("0.0.7", GitHubReleasesParser.normalizeVersionName("v0.0.7"))
         assertEquals("v0.0.7", GitHubReleasesParser.formatVersionToken("0.0.7"))
@@ -381,6 +384,7 @@ class ShareFlowFullAuditVerificationTest {
         assertEquals("0.0.1", GitHubReleasesParser.normalizeVersionName("V0.0.1"))
         assertEquals("0.0.1", GitHubReleasesParser.normalizeVersionName("v0.0.1"))
         assertEquals("v0.0.1", GitHubReleasesParser.formatVersionToken("0.0.1"))
+        assertTrue(GitHubReleasesParser.compareSemanticVersions("0.0.8", "0.0.7") > 0)
         assertTrue(GitHubReleasesParser.compareSemanticVersions("0.0.7", "0.0.6") > 0)
         assertTrue(GitHubReleasesParser.compareSemanticVersions("0.0.6", "0.0.5") > 0)
         assertTrue(GitHubReleasesParser.compareSemanticVersions("0.0.5", "0.0.4") > 0)

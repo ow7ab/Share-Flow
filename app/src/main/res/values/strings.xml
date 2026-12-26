@@ -1706,6 +1706,9 @@
     <!-- Local Current Changelog Fallback (v0.0.7) -->
     <string name="updates_local_changelog_v007">Added compact Invite button ("دعوة") to the Home screen top bar\nAdded ShareFlow Invite bottom sheet with Share via ShareFlow, Quick Share, Bluetooth, and dynamic official GitHub Releases download link\nAdded Split APK bundling (.apks), SHA-256 verification, and secure FileProvider URI sharing\nFully localized Nearby Share and Bluetooth options in Arabic inside the Invite sheet\nRemoved the connection status pill from the Home screen top bar for a cleaner layout\nBumped version to 0.0.7</string>
 
+    <!-- Local Current Changelog Fallback (v0.0.8) -->
+    <string name="updates_local_changelog_v008">Redesigned Transfer History screen with Minimal Modern iOS-inspired layout, horizontal filters, search, sorting, and compact completed cards\nFixed lag, memory pressure, and unexpected restarts while receiving files by adding bounded backpressure queues, stricter frame limits, receive-loop crash guards, and coalesced storage/notification updates\nRedesigned APK App Details viewer with Material Design 3 pastel-pink hero card, real PackageManager metadata, signature verification banner, permissions summary, overflow menu, and safe navigation bar padding\nBumped version to 0.0.8</string>
+
     <!-- ShareFlow Invite Feature -->
     <string name="home_invite_button" translatable="false">دعوة</string>
     <string name="home_invite_button_cd">Invite friends to ShareFlow</string>

@@ -26,8 +26,8 @@ android {
     applicationId = "com.share.ow7ab"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "0.0.7"
+    versionCode = 8
+    versionName = "0.0.8"
 
     buildConfigField(
       "String",
