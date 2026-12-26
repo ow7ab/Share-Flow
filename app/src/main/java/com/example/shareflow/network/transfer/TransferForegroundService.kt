@@ -485,10 +485,32 @@ class TransferForegroundService : Service() {
                 }
 
                 trackedActiveSessionIds.addAll(active.map { it.sessionId })
+                if (isInForeground && shouldSkipSnapshotFormatting(active)) {
+                    return@collectLatest
+                }
                 val snapshot = TransferNotificationBuilder.buildSnapshot(this@TransferForegroundService, active)
                 updateNotificationThrottled(snapshot)
             }
         }
+    }
+
+    private fun shouldSkipSnapshotFormatting(active: List<TransferSession>): Boolean {
+        val elapsed = System.currentTimeMillis() - lastNotifyEpochMs
+        if (elapsed >= MIN_NOTIFICATION_UPDATE_INTERVAL_MS) return false
+        val primary = active.firstOrNull { it.state == TransferState.TRANSFERRING || it.state == TransferState.VERIFYING }
+            ?: active.firstOrNull()
+            ?: return false
+        val currentFileName = primary.activeItem?.fileName?.takeIf { it.isNotBlank() }
+            ?: primary.peer.displayName
+        val quickStateKey = "${primary.state.name}_${primary.direction.name}_${active.size}|$currentFileName"
+        val totalBytes = active.sumOf { it.totalBytes.coerceAtLeast(0L) }
+        val transferredBytes = active.sumOf { it.transferredBytes.coerceAtLeast(0L) }
+        val quickPercent = if (totalBytes > 0L) {
+            ((transferredBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+        } else {
+            -1
+        }
+        return quickStateKey == lastSnapshotKey && quickPercent != 100
     }
 
     private fun promoteToForeground(snapshot: TransferNotificationSnapshot) {

@@ -109,8 +109,12 @@ class EncryptedPeerChannel(
                     throw SecurityException("Out-of-order or replayed encrypted frame sequence: expected=$expectedSeq actual=$seq")
                 }
                 val cipherLen = input.readInt()
-                if (cipherLen < GCM_TAG_BYTES || cipherLen > maxPlaintextBytes + GCM_TAG_BYTES) {
-                    throw SecurityException("Invalid encrypted frame size: $cipherLen")
+                val frameTypeLimit = maxPlaintextBytesForFrameType(frameType)
+                val effectiveMaxPlaintextBytes = minOf(maxPlaintextBytes, frameTypeLimit)
+                if (cipherLen < GCM_TAG_BYTES || cipherLen > effectiveMaxPlaintextBytes + GCM_TAG_BYTES) {
+                    throw SecurityException(
+                        "Invalid encrypted frame size: $cipherLen (type=$frameType limit=$effectiveMaxPlaintextBytes)"
+                    )
                 }
                 val cipherText = ByteArray(cipherLen)
                 input.readFully(cipherText)
@@ -127,10 +131,13 @@ class EncryptedPeerChannel(
         }.fold(
             onSuccess = { AppResult.Success(it) },
             onFailure = { err ->
-                if (err is java.io.IOException) {
-                    AppResult.Failure(AppError.Network("Encrypted peer connection closed or timed out", err))
-                } else {
-                    AppResult.Failure(AppError.Security("Encrypted frame verification failed", err))
+                when (err) {
+                    is java.io.IOException ->
+                        AppResult.Failure(AppError.Network("Encrypted peer connection closed or timed out", err))
+                    is OutOfMemoryError ->
+                        AppResult.Failure(AppError.Storage("Insufficient memory to receive incoming frame", err))
+                    else ->
+                        AppResult.Failure(AppError.Security("Encrypted frame verification failed", err))
                 }
             }
         )
@@ -156,6 +163,9 @@ class EncryptedPeerChannel(
         private const val GCM_TAG_BYTES = 16
         private const val MAX_FRAME_BYTES = 2 * 1024 * 1024
         const val MAX_OFFER_FRAME_BYTES = 8 * 1024 * 1024
+        const val MAX_OFFER_RESPONSE_BYTES = 2 * 1024 * 1024
+        const val MAX_CHUNK_FRAME_BYTES = 512 * 1024 + 4 * 1024
+        const val MAX_CONTROL_FRAME_BYTES = 64 * 1024
 
         const val FRAME_AUTH_CONFIRM: Byte = 0x01
         const val FRAME_PING: Byte = 0x02
@@ -170,6 +180,14 @@ class EncryptedPeerChannel(
         const val FRAME_TRANSFER_CONTROL: Byte = 0x26
         const val FRAME_TRANSFER_SESSION_DONE: Byte = 0x27
         const val FRAME_DISCONNECT: Byte = 0x7F
+
+        internal fun maxPlaintextBytesForFrameType(frameType: Byte): Int = when (frameType) {
+            FRAME_TRANSFER_OFFER -> MAX_OFFER_FRAME_BYTES
+            FRAME_TRANSFER_OFFER_RESPONSE -> MAX_OFFER_RESPONSE_BYTES
+            FRAME_TRANSFER_CHUNK -> MAX_CHUNK_FRAME_BYTES
+            FRAME_APP_DATA -> MAX_FRAME_BYTES
+            else -> MAX_CONTROL_FRAME_BYTES
+        }
     }
 }
 

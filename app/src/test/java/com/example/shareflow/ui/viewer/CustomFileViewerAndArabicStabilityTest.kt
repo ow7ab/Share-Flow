@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import com.example.shareflow.core.common.ShareFlowFormatters
@@ -155,6 +156,76 @@ class CustomFileViewerAndArabicStabilityTest {
             assertNotNull(entry.uriString)
         } finally {
             sampleFile.delete()
+            runCatching { container.database.close() }
+        }
+    }
+
+    @Test
+    fun `CustomFileViewerDialog renders redesigned APK App Details screen with actions and overflow menu`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val container = DefaultAppContainer(context)
+        val sampleApk = File(context.cacheDir, "1Tap Cleaner_${System.nanoTime()}.apk").apply {
+            writeBytes(ByteArray(256) { 1 })
+        }
+        val entry = LocalFileEntry(
+            uriString = android.net.Uri.fromFile(sampleApk).toString(),
+            displayName = "1Tap Cleaner.apk",
+            mimeType = "application/vnd.android.package-archive",
+            sizeBytes = 14_800_000L,
+            lastModifiedEpochMillis = sampleApk.lastModified(),
+            category = FileCategory.APKS,
+            isDirectory = false
+        )
+
+        var installClicked = false
+        var sendClicked = false
+        var externalClicked = false
+
+        try {
+            composeTestRule.setContent {
+                CompositionLocalProvider(LocalAppContainer provides container) {
+                    ShareFlowTheme(appLanguage = AppLanguage.ENGLISH) {
+                        CustomFileViewerDialog(
+                            file = entry,
+                            onSendWithShareFlow = { sendClicked = true },
+                            onShareExternal = {},
+                            onOpenExternal = { externalClicked = true },
+                            onInstallApk = { installClicked = true },
+                            onDismiss = {}
+                        )
+                    }
+                }
+            }
+
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("viewer_apk_header_title").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_file_card").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_apk_app_title").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_apk_security_banner")
+                .assertExists()
+                .performScrollTo()
+                .assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_apk_package_tile")
+                .performScrollTo()
+                .assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_apk_permissions_tile")
+                .performScrollTo()
+                .assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_action_install_apk").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_action_send").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("viewer_action_move_to_vault").assertIsDisplayed()
+
+            composeTestRule.onNodeWithTag("viewer_action_install_apk").performClick()
+            composeTestRule.onNodeWithTag("viewer_action_send").performClick()
+            assertTrue("Install callback should fire", installClicked)
+            assertTrue("Send callback should fire", sendClicked)
+
+            composeTestRule.onNodeWithTag("viewer_apk_overflow_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("viewer_action_open_external").performClick()
+            assertTrue("Open external menu action should fire", externalClicked)
+        } finally {
+            sampleApk.delete()
             runCatching { container.database.close() }
         }
     }

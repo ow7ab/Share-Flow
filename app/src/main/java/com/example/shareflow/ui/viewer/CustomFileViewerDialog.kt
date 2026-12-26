@@ -34,10 +34,12 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Archive
@@ -45,11 +47,12 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.InstallMobile
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -58,7 +61,10 @@ import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,6 +92,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -95,6 +102,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -219,6 +227,8 @@ fun CustomFileViewerDialog(
     val isApk = file.category == FileCategory.APKS ||
         file.displayName.endsWith(".apk", ignoreCase = true) ||
         file.mimeType.equals("application/vnd.android.package-archive", ignoreCase = true)
+    val apkMetadata = if (isApk) rememberApkPreviewMetadata(context = context, file = file) else null
+    var showApkOverflowMenu by remember(file.uriString) { mutableStateOf(false) }
     val isOfficeOrPdfCandidate = !isImage && !isVideo && !isAudio && !isApk &&
         DocumentReaderEngine.isCandidateDocument(file.mimeType, file.displayName)
     val isText = !isImage && !isVideo && !isAudio && !isApk && !isOfficeOrPdfCandidate &&
@@ -414,6 +424,22 @@ fun CustomFileViewerDialog(
         val effectiveTopInset = maxOf(dialogStatusTop, dialogCutoutTop, hostStatusTop, hostCutoutTop, rootTopInsetDp)
         val effectiveBottomInset = maxOf(dialogNavBottom, dialogImeBottom, hostNavBottom, rootBottomInsetDp)
 
+        val apkStageBackground = Brush.verticalGradient(
+            colors = if (semantic.isDark) {
+                listOf(
+                    MaterialTheme.colorScheme.background,
+                    MaterialTheme.colorScheme.surfaceContainerLowest,
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.16f)
+                )
+            } else {
+                listOf(
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f),
+                    MaterialTheme.colorScheme.background,
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                )
+            }
+        )
+
         Surface(
             modifier = modifier
                 .fillMaxSize()
@@ -424,22 +450,26 @@ fun CustomFileViewerDialog(
                 MaterialTheme.colorScheme.background
             }
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isApk) Modifier.background(apkStageBackground) else Modifier)
+            ) {
                 // Top Bar (hidden during immersive document fullscreen reading)
                 if (!isDocumentFullscreen) {
                 Surface(
-                    color = if (isMediaDarkStage) {
-                        com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors.DarkSurface.copy(alpha = 0.85f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
+                    color = when {
+                        isMediaDarkStage -> com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors.DarkSurface.copy(alpha = 0.85f)
+                        isApk -> Color.Transparent
+                        else -> MaterialTheme.colorScheme.surfaceContainerLow
                     },
-                    tonalElevation = if (isMediaDarkStage) 0.dp else 2.dp
+                    tonalElevation = if (isMediaDarkStage || isApk) 0.dp else 2.dp
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = effectiveTopInset)
-                            .padding(horizontal = spacing.xs, vertical = spacing.xs),
+                            .padding(horizontal = spacing.xs, vertical = if (isApk) 8.dp else spacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                     ) {
@@ -456,31 +486,63 @@ fun CustomFileViewerDialog(
                             )
                         }
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeFile.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (isMediaDarkStage) Color.White else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("viewer_file_title")
-                            )
-                            Text(
-                                text = buildString {
-                                    if (isImage && imagePagerItems.size > 1) {
-                                        append("${imagePagerState.currentPage + 1} / ${imagePagerItems.size} • ")
-                                    }
-                                    append(ShareFlowFormatters.formatBytes(activeFile.sizeBytes, locale))
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isMediaDarkStage) {
-                                    Color.White.copy(alpha = 0.76f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        if (isApk) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.viewer_apk_header_title),
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("viewer_apk_header_title")
+                                )
+                                Text(
+                                    text = apkMetadata?.appLabel ?: activeFile.displayName,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("viewer_file_title")
+                                )
+                                Text(
+                                    text = ShareFlowFormatters.formatBytes(activeFile.sizeBytes, locale),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeFile.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (isMediaDarkStage) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("viewer_file_title")
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (isImage && imagePagerItems.size > 1) {
+                                            append("${imagePagerState.currentPage + 1} / ${imagePagerItems.size} • ")
+                                        }
+                                        append(ShareFlowFormatters.formatBytes(activeFile.sizeBytes, locale))
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isMediaDarkStage) {
+                                        Color.White.copy(alpha = 0.76f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
                         if (onShareExternal != null) {
@@ -498,7 +560,58 @@ fun CustomFileViewerDialog(
                             }
                         }
 
-                        if (onOpenExternal != null) {
+                        if (isApk) {
+                            Box {
+                                IconButton(
+                                    onClick = { showApkOverflowMenu = true },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("viewer_apk_overflow_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.viewer_apk_menu_more),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showApkOverflowMenu,
+                                    onDismissRequest = { showApkOverflowMenu = false }
+                                ) {
+                                    if (onOpenExternal != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.files_action_open_external)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                                    contentDescription = null
+                                                )
+                                            },
+                                            onClick = {
+                                                showApkOverflowMenu = false
+                                                onOpenExternal()
+                                            },
+                                            modifier = Modifier.testTag("viewer_action_open_external")
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(primaryShareLabel ?: stringResource(R.string.viewer_action_send_shareflow))
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        onClick = {
+                                            showApkOverflowMenu = false
+                                            onSendWithShareFlow()
+                                        }
+                                    )
+                                }
+                            }
+                        } else if (onOpenExternal != null) {
                             IconButton(
                                 onClick = onOpenExternal,
                                 modifier = Modifier
@@ -713,6 +826,24 @@ fun CustomFileViewerDialog(
                             )
                         }
 
+                        isApk && apkMetadata != null -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ApkDetailsPreviewCard(
+                                    file = file,
+                                    metadata = apkMetadata,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = spacing.maxContentWidth)
+                                        .padding(horizontal = spacing.screenHorizontal, vertical = 14.dp)
+                                )
+                            }
+                        }
+
                         else -> {
                             Box(
                                 modifier = Modifier
@@ -738,110 +869,229 @@ fun CustomFileViewerDialog(
                 // Bottom Action Dock: Send via ShareFlow + Move to Private Vault (+ Install APK)
                 // Hidden during fullscreen document reading so full viewport is dedicated to content.
                 if (!isDocumentFullscreen) {
-                Surface(
-                    color = if (isMediaDarkStage) {
-                        com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors.DarkSurface
+                    val safeBottomPad = maxOf(effectiveBottomInset, 12.dp)
+                    val dockShape = if (isApk) {
+                        RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    tonalElevation = 3.dp,
-                    shadowElevation = 6.dp,
-                    border = BorderStroke(
-                        0.5.dp,
-                        if (isMediaDarkStage) {
-                            com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors.DarkBorder
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        }
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("viewer_bottom_action_dock")
-                ) {
-                    Column(
+                        RoundedCornerShape(0.dp)
+                    }
+                    Surface(
+                        shape = dockShape,
+                        color = when {
+                            isMediaDarkStage -> com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors.DarkSurface
+                            isApk && !semantic.isDark -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.96f)
+                            else -> MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        tonalElevation = if (isApk) 1.dp else 3.dp,
+                        shadowElevation = if (isApk) 12.dp else 6.dp,
+                        border = BorderStroke(
+                            if (isApk) 0.75.dp else 0.5.dp,
+                            if (isMediaDarkStage) {
+                                com.example.shareflow.core.designsystem.theme.ShareFlowMarpleColors.DarkBorder
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isApk) 0.5f else 1f)
+                            }
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = effectiveBottomInset)
-                            .padding(horizontal = spacing.screenHorizontal, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(spacing.xs)
+                            .testTag("viewer_bottom_action_dock")
                     ) {
-                        if (isApk && onInstallApk != null) {
-                            OutlinedButton(
-                                onClick = onInstallApk,
+                        if (isApk) {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("viewer_action_install_apk")
+                                    .padding(bottom = safeBottomPad)
+                                    .padding(horizontal = spacing.screenHorizontal, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.InstallMobile,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.size(8.dp))
-                                Text(text = stringResource(R.string.viewer_action_install_apk))
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilledTonalButton(
-                                onClick = { requestMoveToVault() },
-                                enabled = !isMovingToVault,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("viewer_action_move_to_vault")
-                            ) {
-                                if (isMovingToVault) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Filled.Lock,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                val installAction = onInstallApk ?: onOpenExternal
+                                if (installAction != null) {
+                                    Button(
+                                        onClick = installAction,
+                                        shape = RoundedCornerShape(50),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ),
+                                        elevation = ButtonDefaults.buttonElevation(
+                                            defaultElevation = 3.dp,
+                                            pressedElevation = 1.dp
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(54.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("viewer_action_install_apk")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.viewer_action_install_apk),
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Icon(
+                                            imageVector = Icons.Filled.Download,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
-                                Spacer(modifier = Modifier.size(6.dp))
-                                Text(
-                                    text = if (isMovingToVault) {
-                                        stringResource(R.string.viewer_vault_moving)
-                                    } else {
-                                        stringResource(R.string.viewer_action_move_to_vault)
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
 
-                            Button(
-                                onClick = onSendWithShareFlow,
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onSendWithShareFlow,
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        ),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("viewer_action_send")
+                                    ) {
+                                        Text(
+                                            text = primaryShareLabel ?: stringResource(R.string.viewer_action_send_shareflow),
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Send,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { requestMoveToVault() },
+                                        enabled = !isMovingToVault,
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        ),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("viewer_action_move_to_vault")
+                                    ) {
+                                        Text(
+                                            text = if (isMovingToVault) {
+                                                stringResource(R.string.viewer_vault_moving)
+                                            } else {
+                                                stringResource(R.string.viewer_action_move_to_vault)
+                                            },
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        if (isMovingToVault) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Filled.Lock,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("viewer_action_send")
+                                    .fillMaxWidth()
+                                    .padding(bottom = safeBottomPad)
+                                    .padding(horizontal = spacing.screenHorizontal, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xs)
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.size(6.dp))
-                                Text(
-                                    text = primaryShareLabel ?: stringResource(R.string.viewer_action_send_shareflow),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = { requestMoveToVault() },
+                                        enabled = !isMovingToVault,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("viewer_action_move_to_vault")
+                                    ) {
+                                        if (isMovingToVault) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Filled.Lock,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(
+                                            text = if (isMovingToVault) {
+                                                stringResource(R.string.viewer_vault_moving)
+                                            } else {
+                                                stringResource(R.string.viewer_action_move_to_vault)
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Button(
+                                        onClick = onSendWithShareFlow,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("viewer_action_send")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Send,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(
+                                            text = primaryShareLabel ?: stringResource(R.string.viewer_action_send_shareflow),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                }
                 }
             }
         }

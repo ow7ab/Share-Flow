@@ -8,12 +8,14 @@ import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -38,20 +40,18 @@ class TransferChannelRouter(
     val channel: EncryptedPeerChannel,
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val keepaliveIntervalMs: Long = DEFAULT_KEEPALIVE_INTERVAL_MS
+    private val keepaliveIntervalMs: Long = DEFAULT_KEEPALIVE_INTERVAL_MS,
+    private val inboundQueueCapacity: Int = INBOUND_QUEUE_CAPACITY,
+    private val outgoingReplyQueueCapacity: Int = OUTGOING_REPLY_QUEUE_CAPACITY
 ) : Closeable {
-
-    private sealed interface RoutedItem {
-        data class Frame(val frame: DecryptedFrame) : RoutedItem
-        data class Failure(val error: AppError) : RoutedItem
-    }
 
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val lastActivityEpochMs = AtomicLong(System.currentTimeMillis())
+    private val terminalError = AtomicReference<AppError?>(null)
 
-    private val outgoingReplyQueue = Channel<RoutedItem>(Channel.UNLIMITED)
-    private val inboundReceiveQueue = Channel<RoutedItem>(Channel.UNLIMITED)
+    private val outgoingReplyQueue = Channel<DecryptedFrame>(outgoingReplyQueueCapacity.coerceAtLeast(1))
+    private val inboundReceiveQueue = Channel<DecryptedFrame>(inboundQueueCapacity.coerceAtLeast(1))
 
     private val activeOutgoingControlCallbacks =
         ConcurrentHashMap<String, ((TransferWireProtocol.ControlMessage) -> Unit)>()
@@ -158,21 +158,21 @@ class TransferChannelRouter(
     }
 
     private suspend fun receiveFromQueue(
-        queue: Channel<RoutedItem>,
+        queue: Channel<DecryptedFrame>,
         timeoutMillis: Long,
         timeoutMessage: String
     ): AppResult<DecryptedFrame> {
-        val item: RoutedItem? = if (timeoutMillis <= 0L || timeoutMillis == Long.MAX_VALUE) {
+        val frame: DecryptedFrame? = if (timeoutMillis <= 0L || timeoutMillis == Long.MAX_VALUE) {
             queue.receiveCatching().getOrNull()
         } else {
             withTimeoutOrNull(timeoutMillis) {
                 queue.receiveCatching().getOrNull()
             } ?: return AppResult.Failure(AppError.Network(timeoutMessage))
         }
-        return when (item) {
-            is RoutedItem.Frame -> AppResult.Success(item.frame)
-            is RoutedItem.Failure -> AppResult.Failure(item.error)
-            null -> AppResult.Failure(AppError.Network("Peer connection closed"))
+        return if (frame != null) {
+            AppResult.Success(frame)
+        } else {
+            AppResult.Failure(terminalError.get() ?: AppError.Network("Peer connection closed"))
         }
     }
 
@@ -188,36 +188,33 @@ class TransferChannelRouter(
             EncryptedPeerChannel.FRAME_TRANSFER_OFFER_RESPONSE,
             EncryptedPeerChannel.FRAME_TRANSFER_CHUNK_ACK,
             EncryptedPeerChannel.FRAME_TRANSFER_FILE_VERIFIED -> {
-                outgoingReplyQueue.trySend(RoutedItem.Frame(frame))
-                return true
+                return enqueueOutgoingReply(frame)
             }
 
             EncryptedPeerChannel.FRAME_TRANSFER_OFFER,
             EncryptedPeerChannel.FRAME_TRANSFER_CHUNK,
             EncryptedPeerChannel.FRAME_TRANSFER_FILE_DONE,
             EncryptedPeerChannel.FRAME_TRANSFER_SESSION_DONE -> {
-                inboundReceiveQueue.trySend(RoutedItem.Frame(frame))
-                return true
+                return enqueueInboundFrame(frame)
             }
 
             EncryptedPeerChannel.FRAME_TRANSFER_CONTROL -> {
                 val decoded = TransferWireProtocol.decodeControl(frame.payload)
                 val ctrl = (decoded as? AppResult.Success)?.data
-                if (ctrl != null) {
+                return if (ctrl != null) {
                     if (activeOutgoingSessions.contains(ctrl.sessionId)) {
                         activeOutgoingControlCallbacks[ctrl.sessionId]?.invoke(ctrl)
-                        outgoingReplyQueue.trySend(RoutedItem.Frame(frame))
+                        enqueueOutgoingReply(frame)
                     } else if (activeIncomingSessions.contains(ctrl.sessionId)) {
-                        inboundReceiveQueue.trySend(RoutedItem.Frame(frame))
+                        enqueueInboundFrame(frame)
                     } else if (activeIncomingSessions.isNotEmpty()) {
-                        inboundReceiveQueue.trySend(RoutedItem.Frame(frame))
+                        enqueueInboundFrame(frame)
                     } else {
-                        outgoingReplyQueue.trySend(RoutedItem.Frame(frame))
+                        enqueueOutgoingReply(frame)
                     }
                 } else {
-                    inboundReceiveQueue.trySend(RoutedItem.Frame(frame))
+                    enqueueInboundFrame(frame)
                 }
-                return true
             }
 
             EncryptedPeerChannel.FRAME_DISCONNECT -> {
@@ -233,10 +230,51 @@ class TransferChannelRouter(
         }
     }
 
+    private suspend fun enqueueInboundFrame(frame: DecryptedFrame): Boolean {
+        if (closed.get()) return false
+        val fastPath = inboundReceiveQueue.trySend(frame)
+        if (fastPath.isSuccess) return true
+        if (fastPath.isClosed) return false
+
+        // Unidirectional receive: apply true TCP backpressure so socket reads pause until
+        // the receiver drains frames to disk, preventing GC thrashing and OOM crashes.
+        if (activeOutgoingSessions.isEmpty()) {
+            return try {
+                inboundReceiveQueue.send(frame)
+                true
+            } catch (_: ClosedSendChannelException) {
+                false
+            }
+        }
+
+        // Simultaneous duplex: do not suspend the shared demultiplexer reader indefinitely
+        // or outgoing ACK replies could starve and deadlock both peers.
+        propagateTerminalFailure(AppError.Network("Inbound transfer queue overflow during duplex transfer"))
+        return false
+    }
+
+    private suspend fun enqueueOutgoingReply(frame: DecryptedFrame): Boolean {
+        if (closed.get()) return false
+        val fastPath = outgoingReplyQueue.trySend(frame)
+        if (fastPath.isSuccess) return true
+        if (fastPath.isClosed) return false
+
+        if (activeIncomingSessions.isEmpty()) {
+            return try {
+                outgoingReplyQueue.send(frame)
+                true
+            } catch (_: ClosedSendChannelException) {
+                false
+            }
+        }
+
+        propagateTerminalFailure(AppError.Network("Outgoing reply queue overflow during duplex transfer"))
+        return false
+    }
+
     private fun propagateTerminalFailure(error: AppError) {
         if (closed.compareAndSet(false, true)) {
-            outgoingReplyQueue.trySend(RoutedItem.Failure(error))
-            inboundReceiveQueue.trySend(RoutedItem.Failure(error))
+            terminalError.compareAndSet(null, error)
             outgoingReplyQueue.close()
             inboundReceiveQueue.close()
         }
@@ -250,5 +288,7 @@ class TransferChannelRouter(
 
     companion object {
         private const val DEFAULT_KEEPALIVE_INTERVAL_MS = 15_000L
+        const val INBOUND_QUEUE_CAPACITY = 16
+        const val OUTGOING_REPLY_QUEUE_CAPACITY = 64
     }
 }

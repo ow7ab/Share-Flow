@@ -88,6 +88,9 @@ import com.example.shareflow.ui.discovery.SmartConnectionPhasePill
 import com.example.shareflow.ui.discovery.shareQrCodeImage
 import com.example.shareflow.ui.discovery.smartStrategyLabelRes
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
@@ -149,19 +152,30 @@ fun ReceiveScreen(
         }
     }
 
-    val allTransferSessions by container.transferManager.allSessions
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-    val recentReceivedNonApkItems = remember(allTransferSessions) {
-        allTransferSessions
-            .filter {
-                !it.state.isActive &&
-                    !it.isResumable &&
-                    it.direction == TransferDirection.RECEIVED &&
-                    it.state == TransferState.COMPLETED
+    val recentReceivedNonApkItemsFlow = remember(container) {
+        container.transferManager.allSessions
+            .map { sessions ->
+                sessions.filter {
+                    !it.state.isActive &&
+                        !it.isResumable &&
+                        it.direction == TransferDirection.RECEIVED &&
+                        it.state == TransferState.COMPLETED
+                }
             }
-            .flatMap { com.example.shareflow.ui.common.TransferDisplayPresentation.groupTransferItemsForDisplay(it.transferItems) }
-            .filter { !it.isApp && !it.localUri.isNullOrBlank() }
+            .distinctUntilChanged()
+            .map { completed ->
+                completed
+                    .flatMap {
+                        com.example.shareflow.ui.common.TransferDisplayPresentation
+                            .groupTransferItemsForDisplay(it.transferItems)
+                    }
+                    .filter { !it.isApp && !it.localUri.isNullOrBlank() }
+            }
+            .distinctUntilChanged()
+            .flowOn(container.dispatchers.default)
     }
+    val recentReceivedNonApkItems by recentReceivedNonApkItemsFlow
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     var previewReceivedFile by remember { mutableStateOf<com.example.shareflow.domain.model.LocalFileEntry?>(null) }
 
     var autoNavigatedTransferId by rememberSaveable { mutableStateOf<String?>(null) }

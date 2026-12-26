@@ -22,6 +22,7 @@ import com.example.shareflow.network.security.EncryptedPeerChannel
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -508,44 +509,65 @@ class TransferManager(
     ) {
         receiverListenerJob?.cancel()
         receiverListenerJob = scope.launch {
+            var consecutiveUnexpectedErrors = 0
             while (isActive && channel.isOpen && router.isOpen) {
                 val handle = TransferControlHandle()
                 var activeReceiveSessionId: String? = null
-
-                val result = transferReceiver.receiveNextSession(
-                    channel = channel,
-                    destinationRoot = destinationRootProvider(),
-                    controlHandle = handle,
-                    offerApprovalCallback = { offer ->
-                        activeReceiveSessionId = offer.sessionId
-                        controlHandles[offer.sessionId] = handle
-                        if (!requireExplicitOfferApproval) {
-                            true
-                        } else {
-                            val deferred = CompletableDeferred<Boolean>()
-                            pendingOfferDecisions[offer.sessionId] = deferred
-                            _pendingIncomingOffer.value = offer
-                            try {
-                                deferred.await()
-                            } finally {
-                                pendingOfferDecisions.remove(offer.sessionId)
-                                if (_pendingIncomingOffer.value?.sessionId == offer.sessionId) {
-                                    _pendingIncomingOffer.value = null
+                val result = try {
+                    val outcome = transferReceiver.receiveNextSession(
+                        channel = channel,
+                        destinationRoot = destinationRootProvider(),
+                        controlHandle = handle,
+                        offerApprovalCallback = { offer ->
+                            activeReceiveSessionId = offer.sessionId
+                            controlHandles[offer.sessionId] = handle
+                            if (!requireExplicitOfferApproval) {
+                                true
+                            } else {
+                                val deferred = CompletableDeferred<Boolean>()
+                                pendingOfferDecisions[offer.sessionId] = deferred
+                                _pendingIncomingOffer.value = offer
+                                try {
+                                    deferred.await()
+                                } finally {
+                                    pendingOfferDecisions.remove(offer.sessionId)
+                                    if (_pendingIncomingOffer.value?.sessionId == offer.sessionId) {
+                                        _pendingIncomingOffer.value = null
+                                    }
                                 }
                             }
+                        },
+                        router = router
+                    ) { updated ->
+                        activeReceiveSessionId = updated.sessionId
+                        controlHandles.putIfAbsent(updated.sessionId, handle)
+                        publishLiveSession(updated)
+                    }
+                    consecutiveUnexpectedErrors = 0
+                    outcome
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    consecutiveUnexpectedErrors++
+                    val isFatalError = t is Error || consecutiveUnexpectedErrors >= MAX_CONSECUTIVE_RECEIVE_ERRORS
+                    val msg = t.message ?: t.javaClass.simpleName
+                    if (isFatalError || !channel.isOpen || !router.isOpen) {
+                        AppResult.Failure(AppError.Network("Inbound receive loop stopped: $msg", t))
+                    } else {
+                        AppResult.Failure(AppError.Storage("Unexpected receive error: $msg", t))
+                    }
+                } finally {
+                    activeReceiveSessionId?.let { sessionId ->
+                        controlHandles.remove(sessionId)
+                        pendingOfferDecisions.remove(sessionId)?.complete(false)
+                        if (_pendingIncomingOffer.value?.sessionId == sessionId) {
+                            _pendingIncomingOffer.value = null
                         }
-                    },
-                    router = router
-                ) { updated ->
-                    activeReceiveSessionId = updated.sessionId
-                    controlHandles.putIfAbsent(updated.sessionId, handle)
-                    publishLiveSession(updated)
+                    }
                 }
 
-                activeReceiveSessionId?.let { controlHandles.remove(it) }
-
                 if (result is AppResult.Failure && result.error is AppError.Network) {
-                    // Socket closed or dropped; exit loop cleanly until next connection
+                    // Socket closed, fatal error, or dropped; exit loop cleanly until next connection
                     break
                 }
             }
@@ -593,5 +615,6 @@ class TransferManager(
 
     companion object {
         private const val MAX_IN_MEMORY_LIVE_SESSIONS = 24
+        private const val MAX_CONSECUTIVE_RECEIVE_ERRORS = 3
     }
 }

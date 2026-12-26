@@ -356,6 +356,29 @@ class TransferReceiver(
             publish(s, e, r, c)
         }
 
+        var lastFilePublishedNotifyEpochMs = 0L
+        var hasUnflushedPublishedFile = false
+
+        fun notifyFilePublishedThrottled() {
+            val nowMs = clock.nowEpochMillis()
+            hasUnflushedPublishedFile = true
+            if (lastFilePublishedNotifyEpochMs == 0L ||
+                (nowMs - lastFilePublishedNotifyEpochMs) >= FILE_PUBLISHED_NOTIFY_INTERVAL_MS
+            ) {
+                lastFilePublishedNotifyEpochMs = nowMs
+                hasUnflushedPublishedFile = false
+                runCatching { onFilePublished() }
+            }
+        }
+
+        fun flushFilePublishedNotify() {
+            if (hasUnflushedPublishedFile) {
+                hasUnflushedPublishedFile = false
+                lastFilePublishedNotifyEpochMs = clock.nowEpochMillis()
+                runCatching { onFilePublished() }
+            }
+        }
+
         var inboundReadTimeoutMs = TRANSFER_IO_TIMEOUT_MS.toLong()
         if (router == null) {
             channel.setReadTimeout(TRANSFER_IO_TIMEOUT_MS)
@@ -491,7 +514,7 @@ class TransferReceiver(
                                     error = null,
                                     isResumable = true,
                                     completedAt = null,
-                                    forceEmit = writtenBytes >= item.fileSizeBytes
+                                    forceEmit = mutableItems.size == 1 && writtenBytes >= item.fileSizeBytes
                                 )
                                 val ackRes = sendChunkAck(channel, pkt.itemId, pkt.chunkIndex, writtenBytes, true, "", windowCredits)
                                 if (ackRes is AppResult.Failure) {
@@ -526,9 +549,21 @@ class TransferReceiver(
                             itemIndex = idx,
                             destinationRoot = destinationRoot,
                             receivedChunkCount = contiguousVerifiedCount,
+                            onPublished = { notifyFilePublishedThrottled() },
                             onUpdateItem = { updated ->
                                 mutableItems[idx] = updated
-                                publish(updated.state, updated.errorMessage, updated.isRecoverable, null)
+                                // Keep the session state active until FRAME_TRANSFER_SESSION_DONE
+                                // confirms all files completed so TransferForegroundService never
+                                // stops and restarts between files in a multi-file batch.
+                                val hasOtherIncomplete = mutableItems.indices.any { i ->
+                                    i != idx && mutableItems[i].state != TransferState.COMPLETED
+                                }
+                                val nextSessionState = when {
+                                    updated.state == TransferState.COMPLETED -> TransferState.TRANSFERRING
+                                    hasOtherIncomplete && updated.state == TransferState.VERIFYING -> TransferState.TRANSFERRING
+                                    else -> updated.state
+                                }
+                                publish(nextSessionState, updated.errorMessage, updated.isRecoverable, null)
                             }
                         )
                         if (verifyOutcome is AppResult.Failure) {
@@ -610,6 +645,7 @@ class TransferReceiver(
 
                     EncryptedPeerChannel.FRAME_TRANSFER_SESSION_DONE -> {
                         closeAllStagingHandles()
+                        flushFilePublishedNotify()
                         val allCompleted = mutableItems.all { it.state == TransferState.COMPLETED }
                         val finalState = if (allCompleted) TransferState.COMPLETED else TransferState.FAILED
                         val completedAt = if (allCompleted) clock.nowEpochMillis() else null
@@ -663,6 +699,7 @@ class TransferReceiver(
                 }
             }
         } finally {
+            flushFilePublishedNotify()
             closeAllStagingHandles()
             router?.unregisterIncomingSession(offer.sessionId)
         }
@@ -682,6 +719,7 @@ class TransferReceiver(
         itemIndex: Int,
         destinationRoot: File,
         receivedChunkCount: Int,
+        onPublished: () -> Unit,
         onUpdateItem: (TransferItem) -> Unit
     ): AppResult<TransferItem> {
         val item = allSessionItems[itemIndex]
@@ -843,8 +881,8 @@ class TransferReceiver(
             return commitRes
         }
 
-        // All 4 preconditions succeeded -> notify storage observers, sender & UI
-        runCatching { onFilePublished() }
+        // All 4 preconditions succeeded -> notify storage observers (coalesced), sender & UI
+        onPublished()
         onUpdateItem(completedItem)
         sendFileVerified(channel, item.itemId, true, verifiedHash, "")
         return AppResult.Success(completedItem)
@@ -1054,6 +1092,7 @@ class TransferReceiver(
         private const val MAX_IN_FLIGHT_WINDOW_BYTES = 1024 * 1024
         private const val CHECKPOINT_INTERVAL_BYTES = 2L * 1024L * 1024L
         private const val CHECKPOINT_INTERVAL_MS = 1_500L
-        private const val PROGRESS_EMIT_INTERVAL_MS = 120L
+        private const val PROGRESS_EMIT_INTERVAL_MS = 250L
+        private const val FILE_PUBLISHED_NOTIFY_INTERVAL_MS = 2_000L
     }
 }
